@@ -1,0 +1,116 @@
+package com.monobeam.app.data
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+class MonoBeamStore(context: Context) {
+    private val prefs = context.getSharedPreferences("monobeam_prefs", Context.MODE_PRIVATE)
+
+    private val _mapTheme = MutableStateFlow(
+        runCatching { MapTheme.valueOf(prefs.getString("map_theme", MapTheme.DARK_MONO.name)!!) }
+            .getOrDefault(MapTheme.DARK_MONO)
+    )
+    val mapTheme: StateFlow<MapTheme> = _mapTheme.asStateFlow()
+
+    private val _voiceMode = MutableStateFlow(
+        runCatching { VoiceMode.valueOf(prefs.getString("voice_mode", VoiceMode.VOICE_AND_CHIMES.name)!!) }
+            .getOrDefault(VoiceMode.VOICE_AND_CHIMES)
+    )
+    val voiceMode: StateFlow<VoiceMode> = _voiceMode.asStateFlow()
+
+    private val _tomTomApiKey = MutableStateFlow(prefs.getString("tomtom_api_key", "") ?: "")
+    val tomTomApiKey: StateFlow<String> = _tomTomApiKey.asStateFlow()
+
+    private val _liveTrafficEnabled = MutableStateFlow(prefs.getBoolean("live_traffic_enabled", false))
+    val liveTrafficEnabled: StateFlow<Boolean> = _liveTrafficEnabled.asStateFlow()
+
+    private val _autoUpdateWifiOnly = MutableStateFlow(prefs.getBoolean("auto_update_wifi", true))
+    val autoUpdateWifiOnly: StateFlow<Boolean> = _autoUpdateWifiOnly.asStateFlow()
+
+    private val _savedPlaces = MutableStateFlow(loadSavedPlaces())
+    val savedPlaces: StateFlow<List<SavedPlace>> = _savedPlaces.asStateFlow()
+
+    fun toggleMapTheme() {
+        val next = if (_mapTheme.value == MapTheme.DARK_MONO) MapTheme.LIGHT_MONO else MapTheme.DARK_MONO
+        _mapTheme.value = next
+        prefs.edit().putString("map_theme", next.name).apply()
+    }
+
+    fun setVoiceMode(mode: VoiceMode) {
+        _voiceMode.value = mode
+        prefs.edit().putString("voice_mode", mode.name).apply()
+    }
+
+    fun setTomTomApiKey(key: String) {
+        val trimmed = key.trim()
+        _tomTomApiKey.value = trimmed
+        prefs.edit().putString("tomtom_api_key", trimmed).apply()
+        if (trimmed.isEmpty()) setLiveTrafficEnabled(false)
+    }
+
+    fun setLiveTrafficEnabled(enabled: Boolean) {
+        val actual = enabled && _tomTomApiKey.value.isNotBlank()
+        _liveTrafficEnabled.value = actual
+        prefs.edit().putBoolean("live_traffic_enabled", actual).apply()
+    }
+
+    fun setAutoUpdateWifiOnly(enabled: Boolean) {
+        _autoUpdateWifiOnly.value = enabled
+        prefs.edit().putBoolean("auto_update_wifi", enabled).apply()
+    }
+
+    fun savePlace(place: SavedPlace) {
+        val updated = (_savedPlaces.value.filterNot { it.id == place.id } + place)
+        _savedPlaces.value = updated
+        persistSavedPlaces(updated)
+    }
+
+    fun removePlace(id: String) {
+        val updated = _savedPlaces.value.filterNot { it.id == id }
+        _savedPlaces.value = updated
+        persistSavedPlaces(updated)
+    }
+
+    fun getPackUpdatedAt(slug: String): String? = prefs.getString("pack_date_$slug", null)
+
+    fun setPackUpdatedAt(slug: String, updatedAt: String?) {
+        val e = prefs.edit()
+        if (updatedAt == null) e.remove("pack_date_$slug") else e.putString("pack_date_$slug", updatedAt)
+        e.apply()
+    }
+
+    private fun loadSavedPlaces(): List<SavedPlace> {
+        val raw = prefs.getString("saved_places_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                SavedPlace(
+                    id = o.getString("id"),
+                    name = o.getString("name"),
+                    subtitle = o.optString("subtitle", ""),
+                    lat = o.getDouble("lat"),
+                    lon = o.getDouble("lon")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistSavedPlaces(list: List<SavedPlace>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("name", p.name)
+                put("subtitle", p.subtitle)
+                put("lat", p.lat)
+                put("lon", p.lon)
+            })
+        }
+        prefs.edit().putString("saved_places_json", arr.toString()).apply()
+    }
+}

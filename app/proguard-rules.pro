@@ -1,0 +1,4 @@
+-keep class org.maplibre.** { *; }
+-keep class com.graphhopper.** { *; }
+-dontwarn com.graphhopper.**
+-dontwarn org.slf4j.**

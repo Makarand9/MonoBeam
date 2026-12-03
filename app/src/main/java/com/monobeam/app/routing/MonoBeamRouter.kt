@@ -1,0 +1,267 @@
+package com.monobeam.app.routing
+
+import com.graphhopper.GHRequest
+import com.graphhopper.GraphHopper
+import com.graphhopper.config.Profile
+import com.monobeam.app.data.LatLon
+import com.monobeam.app.data.MonoBeamStore
+import com.monobeam.app.data.NavRoute
+import com.monobeam.app.data.RouteStep
+import com.monobeam.app.data.SearchResult
+import com.monobeam.app.data.TravelMode
+import com.monobeam.app.offline.OfflinePackManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
+import java.util.Locale
+import java.util.concurrent.TimeUnit
+
+class MonoBeamRouter(
+    private val store: MonoBeamStore,
+    private val packManager: OfflinePackManager
+) {
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(25, TimeUnit.SECONDS)
+        .build()
+
+    private var cachedHopperDir: String? = null
+    private var cachedHopper: GraphHopper? = null
+
+    suspend fun searchPlaces(query: String, bias: LatLon?): List<SearchResult> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+
+        val savedMatches = store.savedPlaces.value
+            .filter { it.name.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true) }
+            .map { SearchResult(it.name, "Saved · ${it.subtitle}", it.lat, it.lon) }
+
+        val online = runCatching {
+            val encoded = URLEncoder.encode(q, "UTF-8")
+            val biasPart = if (bias != null) "&lat=${bias.lat}&lon=${bias.lon}" else ""
+            val url = "https://photon.komoot.io/api/?q=$encoded&limit=8$biasPart"
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
+            val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
+            val features = JSONObject(body).optJSONArray("features") ?: return@runCatching emptyList()
+            (0 until features.length()).mapNotNull { i ->
+                val f = features.getJSONObject(i)
+                val props = f.getJSONObject("properties")
+                val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
+                val name = props.optString("name").ifBlank { props.optString("street") }.ifBlank { return@mapNotNull null }
+                val sub = listOf(props.optString("city"), props.optString("state"), props.optString("country"))
+                    .filter { it.isNotBlank() }.joinToString(", ")
+                SearchResult(name, sub.ifBlank { "OpenStreetMap" }, coords.getDouble(1), coords.getDouble(0))
+            }
+        }.getOrDefault(emptyList())
+
+        (savedMatches + online).distinctBy { "${it.name}:${"%.3f".format(it.lat)}" }
+    }
+
+    suspend fun calculateRoute(
+        from: LatLon,
+        to: LatLon,
+        mode: TravelMode
+    ): Pair<NavRoute?, String?> = withContext(Dispatchers.IO) {
+        // 1. If user entered personal TomTom key & enabled Live Traffic, use TomTom Traffic Routing first
+        val key = store.tomTomApiKey.value
+        if (store.liveTrafficEnabled.value && key.isNotBlank()) {
+            val tomTom = runCatching { routeViaTomTom(from, to, mode, key) }.getOrNull()
+            if (tomTom != null) return@withContext tomTom to null
+        }
+
+        // 2. Try on-device GraphHopper offline routing inside downloaded state packs
+        val offline = tryOfflineGraphHopper(from, to, mode)
+        if (offline != null) return@withContext offline to null
+
+        // 3. Online OSRM fallback (with friendly notice if user has offline packs but route left them)
+        val osrm = runCatching { routeViaOsrm(from, to, mode) }.getOrNull()
+        val warning = if (packManager.hasAnyDownloadedPack()) {
+            "Your route goes past your saved offline maps. Want to grab the missing area in Offline?"
+        } else null
+        if (osrm != null) return@withContext osrm to warning
+
+        null to if (packManager.hasAnyDownloadedPack()) {
+            "Your route leaves your saved maps and you're offline. Download the missing area to route offline."
+        } else {
+            "Couldn't find a route right now. Download an offline map or check your connection."
+        }
+    }
+
+    private fun tryOfflineGraphHopper(from: LatLon, to: LatLon, mode: TravelMode): NavRoute? {
+        val profileName = when (mode) {
+            TravelMode.DRIVE -> "car"
+            TravelMode.BIKE -> "bike"
+            TravelMode.WALK -> "foot"
+        }
+        for (dir in packManager.activeRoutingDirs()) {
+            val graphDir = findGraphDir(dir) ?: continue
+            val route = runCatching {
+                val hopper = getOrOpenHopper(graphDir)
+                val req = GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile(profileName).setLocale(Locale.ENGLISH)
+                val rsp = hopper.route(req)
+                if (rsp.hasErrors()) return@runCatching null
+                val path = rsp.best
+                val pts = path.points.map { LatLon(it.lat, it.lon) }
+                val steps = path.instructions.map { inst ->
+                    val firstPt = if (inst.points.size() > 0) LatLon(inst.points.getLat(0), inst.points.getLon(0)) else to
+                    RouteStep(
+                        instruction = inst.getTurnDescription(hopper.translationMap.getWithFallBack(Locale.ENGLISH)),
+                        roadName = inst.name.orEmpty(),
+                        maneuverType = if (inst.sign == 4) "arrive" else "turn",
+                        modifier = signToModifier(inst.sign),
+                        distanceMeters = inst.distance,
+                        durationSeconds = inst.time / 1000.0,
+                        location = firstPt
+                    )
+                }
+                NavRoute(pts, steps, path.distance, path.time / 1000.0, "Offline pack")
+            }.getOrNull()
+            if (route != null) return route
+        }
+        return null
+    }
+
+    private fun findGraphDir(dir: File): File? {
+        if (File(dir, "properties").exists()) return dir
+        return dir.listFiles()?.firstOrNull { it.isDirectory && File(it, "properties").exists() }
+    }
+
+    @Synchronized
+    private fun getOrOpenHopper(dir: File): GraphHopper {
+        if (cachedHopperDir == dir.absolutePath && cachedHopper != null) return cachedHopper!!
+        cachedHopper?.close()
+        val gh = GraphHopper().apply {
+            graphHopperLocation = dir.absolutePath
+            setProfiles(listOf(Profile("car"), Profile("bike"), Profile("foot")))
+            setAllowWrites(false)
+            load()
+        }
+        cachedHopper = gh
+        cachedHopperDir = dir.absolutePath
+        return gh
+    }
+
+    private fun signToModifier(sign: Int): String = when (sign) {
+        -3 -> "sharp left"
+        -2 -> "left"
+        -1 -> "slight left"
+        1 -> "slight right"
+        2 -> "right"
+        3 -> "sharp right"
+        6 -> "roundabout"
+        else -> "straight"
+    }
+
+    private fun routeViaTomTom(from: LatLon, to: LatLon, mode: TravelMode, key: String): NavRoute? {
+        val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json" +
+            "?travelMode=${mode.tomTomMode}&traffic=true&instructionsType=text&language=en-GB&key=$key"
+        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
+        val body = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            resp.body?.string().orEmpty()
+        }
+        val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+        val summary = routeObj.getJSONObject("summary")
+        val leg = routeObj.getJSONArray("legs").getJSONObject(0)
+        val ptsArr = leg.getJSONArray("points")
+        val pts = (0 until ptsArr.length()).map { i ->
+            val p = ptsArr.getJSONObject(i)
+            LatLon(p.getDouble("latitude"), p.getDouble("longitude"))
+        }
+        val instArr = routeObj.optJSONObject("guidance")?.optJSONArray("instructions")
+        val steps = mutableListOf<RouteStep>()
+        if (instArr != null) {
+            for (i in 0 until instArr.length()) {
+                val ins = instArr.getJSONObject(i)
+                val pt = ins.getJSONObject("point")
+                val msg = ins.optString("message", "Continue")
+                val road = ins.optString("street", "")
+                val nextDist = if (i + 1 < instArr.length()) {
+                    (instArr.getJSONObject(i + 1).optDouble("routeOffsetInMeters", 0.0) -
+                        ins.optDouble("routeOffsetInMeters", 0.0)).coerceAtLeast(0.0)
+                } else 0.0
+                steps.add(
+                    RouteStep(
+                        instruction = msg,
+                        roadName = road,
+                        maneuverType = if (ins.optString("maneuver") == "ARRIVE") "arrive" else "turn",
+                        modifier = ins.optString("maneuver", "straight").lowercase(),
+                        distanceMeters = nextDist,
+                        durationSeconds = 0.0,
+                        location = LatLon(pt.getDouble("latitude"), pt.getDouble("longitude"))
+                    )
+                )
+            }
+        }
+        return NavRoute(
+            points = pts,
+            steps = steps.ifEmpty { listOf(RouteStep("Head toward destination", "", "straight", "straight", summary.getDouble("lengthInMeters"), summary.getDouble("travelTimeInSeconds"), to)) },
+            totalDistanceMeters = summary.getDouble("lengthInMeters"),
+            totalDurationSeconds = summary.getDouble("travelTimeInSeconds"),
+            sourceLabel = "Live traffic",
+            trafficDelaySeconds = summary.optInt("trafficDelayInSeconds", 0)
+        )
+    }
+
+    private fun routeViaOsrm(from: LatLon, to: LatLon, mode: TravelMode): NavRoute? {
+        val url = "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/" +
+            "${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true"
+        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
+        val body = client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return null
+            resp.body?.string().orEmpty()
+        }
+        val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+        val coords = routeObj.getJSONObject("geometry").getJSONArray("coordinates")
+        val pts = (0 until coords.length()).map { i ->
+            val c = coords.getJSONArray(i)
+            LatLon(c.getDouble(1), c.getDouble(0))
+        }
+        val leg = routeObj.getJSONArray("legs").getJSONObject(0)
+        val stepsArr = leg.getJSONArray("steps")
+        val steps = (0 until stepsArr.length()).map { i ->
+            val s = stepsArr.getJSONObject(i)
+            val m = s.getJSONObject("maneuver")
+            val loc = m.getJSONArray("location")
+            val type = m.optString("type", "turn")
+            val mod = m.optString("modifier", "straight")
+            val road = s.optString("name", "")
+            val text = buildHumanInstruction(type, mod, road)
+            RouteStep(
+                instruction = text,
+                roadName = road,
+                maneuverType = type,
+                modifier = mod,
+                distanceMeters = s.optDouble("distance", 0.0),
+                durationSeconds = s.optDouble("duration", 0.0),
+                location = LatLon(loc.getDouble(1), loc.getDouble(0))
+            )
+        }
+        return NavRoute(
+            points = pts,
+            steps = steps,
+            totalDistanceMeters = routeObj.getDouble("distance"),
+            totalDurationSeconds = routeObj.getDouble("duration"),
+            sourceLabel = "OpenStreetMap"
+        )
+    }
+
+    private fun buildHumanInstruction(type: String, mod: String, road: String): String {
+        val onRoad = if (road.isNotBlank()) " onto $road" else ""
+        return when (type) {
+            "arrive" -> "You're here"
+            "depart" -> if (road.isNotBlank()) "Head out on $road" else "Head out on your route"
+            "roundabout", "rotary" -> "Take the roundabout$onRoad"
+            else -> when {
+                mod.contains("left") -> "Turn left$onRoad"
+                mod.contains("right") -> "Turn right$onRoad"
+                mod == "uturn" -> "Make a U-turn$onRoad"
+                else -> if (road.isNotBlank()) "Continue on $road" else "Continue straight"
+            }
+        }
+    }
+}
