@@ -45,6 +45,7 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -133,7 +134,7 @@ class OledNavActivity : ComponentActivity() {
                                     isLogoEnabled = false
                                     isAttributionEnabled = false
                                     isTiltGesturesEnabled = false
-                                }
+                                m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
                                 m.setStyle(styleUri) { style ->
                                     style.addSource(GeoJsonSource("oled-route-src"))
                                     style.addLayer(
