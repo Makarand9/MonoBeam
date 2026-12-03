@@ -39,7 +39,30 @@ class MonoBeamRouter(
             .filter { it.name.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true) }
             .map { SearchResult(it.name, "Saved · ${it.subtitle}", it.lat, it.lon) }
 
-        val online = runCatching {
+        val tomTomKey = store.tomTomApiKey.value
+        val tomTomResults = if (tomTomKey.isNotBlank()) {
+            runCatching {
+                val encoded = URLEncoder.encode(q, "UTF-8")
+                val biasPart = if (bias != null) "&lat=${bias.lat}&lon=${bias.lon}" else ""
+                val url = "https://api.tomtom.com/search/2/search/$encoded.json?limit=8$biasPart&key=$tomTomKey"
+                val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.1").build()
+                val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
+                val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+                (0 until arr.length()).mapNotNull { i ->
+                    val r = arr.getJSONObject(i)
+                    val poi = r.optJSONObject("poi")
+                    val addr = r.optJSONObject("address")
+                    val pos = r.getJSONObject("position")
+                    val name = poi?.optString("name")?.ifBlank { null }
+                        ?: addr?.optString("freeformAddress")?.ifBlank { null }
+                        ?: return@mapNotNull null
+                    val sub = addr?.optString("freeformAddress") ?: "TomTom Places"
+                    SearchResult(name, sub, pos.getDouble("lat"), pos.getDouble("lon"))
+                }
+            }.getOrDefault(emptyList())
+        } else emptyList()
+
+        val online = if (tomTomResults.isNotEmpty()) tomTomResults else runCatching {
             val encoded = URLEncoder.encode(q, "UTF-8")
             val biasPart = if (bias != null) "&lat=${bias.lat}&lon=${bias.lon}" else ""
             val url = "https://photon.komoot.io/api/?q=$encoded&limit=8$biasPart"

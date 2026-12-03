@@ -136,6 +136,14 @@ class NavigationController(
         val firstLine = route.steps.firstOrNull()?.instruction ?: "Head out on your route"
         audio.speak("All set. $firstLine", MonoChime.ROUTE_READY)
 
+        WearSyncManager.sendNavState(
+            context = context,
+            navigating = true,
+            instruction = firstLine,
+            distanceText = formatDistance(route.steps.firstOrNull()?.distanceMeters ?: route.totalDistanceMeters),
+            remainingText = formatDuration(route.totalDurationSeconds),
+            modifier = route.steps.firstOrNull()?.modifier ?: "straight"
+        )
         val svc = Intent(context, MonoBeamNavService::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
         else context.startService(svc)
@@ -143,6 +151,7 @@ class NavigationController(
 
     fun stopNavigation() {
         _state.update { it.copy(navigating = false, arrived = false) }
+        WearSyncManager.sendNavState(context, false, "Ready when you are", "", "", "straight")
         context.stopService(Intent(context, MonoBeamNavService::class.java))
     }
 
@@ -203,6 +212,15 @@ class NavigationController(
                 remainingSeconds = remSec
             )
         }
+
+        WearSyncManager.sendNavState(
+            context = context,
+            navigating = true,
+            instruction = targetStep?.roadName?.ifBlank { targetStep.instruction } ?: "Continue",
+            distanceText = formatDistance(distToTurn),
+            remainingText = "${formatDuration(remSec)} · ${formatDistance(remDist)}",
+            modifier = targetStep?.modifier ?: "straight"
+        )
 
         // Calm Microsoft-style distance-staged voice cues
         if (targetStep != null) {

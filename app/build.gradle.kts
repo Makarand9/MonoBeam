@@ -12,8 +12,8 @@ android {
         applicationId = "com.monobeam.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 100001
-        versionName = "1.0.0"
+        versionCode = 100100
+        versionName = "1.1.0"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
@@ -71,6 +71,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     implementation("androidx.core:core-ktx:1.15.0")
+    implementation("com.google.android.gms:play-services-wearable:18.2.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")

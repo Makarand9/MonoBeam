@@ -179,6 +179,7 @@ class OfflinePackManager(
                 it.copy(downloaded = true, updateAvailable = false, downloading = false, progress = 1f)
             }
             audio.playChime(MonoChime.PACK_DONE)
+            com.monobeam.app.nav.WearSyncManager.sendOfflinePackManifest(context, _packs.value)
             _catalogueStatus.value = "All set. ${pack.displayName} is ready offline."
         } catch (e: Exception) {
             updatePackState(pack.slug) { it.copy(downloading = false, progress = 0f) }
@@ -192,6 +193,7 @@ class OfflinePackManager(
         store.setPackUpdatedAt(pack.slug, null)
         updatePackState(pack.slug) { it.copy(downloaded = false, updateAvailable = false, progress = 0f) }
         _catalogueStatus.value = "Removed ${pack.displayName} from this device."
+        com.monobeam.app.nav.WearSyncManager.sendOfflinePackManifest(context, _packs.value)
     }
 
     fun scheduleAutoUpdates(enabled: Boolean) {

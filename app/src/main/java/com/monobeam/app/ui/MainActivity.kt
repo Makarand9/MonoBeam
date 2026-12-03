@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.data.*
 import com.monobeam.app.map.MonoBeamStyles
+import com.monobeam.app.map.MonoPoiSprites
 import com.monobeam.app.nav.NavigationController
 import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
@@ -252,6 +253,7 @@ private fun MapTabScreen(
     LaunchedEffect(styleUri, mapRef) {
         val m = mapRef ?: return@LaunchedEffect
         m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
+            MonoPoiSprites.registerAll(style, mapTheme)
             style.addSource(GeoJsonSource("mb-route-src"))
             style.addSource(GeoJsonSource("mb-me-src"))
             val routeHex = if (mapTheme == MapTheme.DARK_MONO) "#FFFFFF" else "#111316"
@@ -316,6 +318,19 @@ private fun MapTabScreen(
                             .target(LatLng(19.8762, 75.3433))
                             .zoom(11.5)
                             .build()
+                        m.addOnMapClickListener { latLng ->
+                            val screenPt = m.projection.toScreenLocation(latLng)
+                            val hit = m.queryRenderedFeatures(screenPt, "poi-labels", "place-labels").firstOrNull()
+                            val hitName = hit?.getStringProperty("name:en")?.ifBlank { null }
+                                ?: hit?.getStringProperty("name")?.ifBlank { null }
+                            if (hitName != null) {
+                                val cat = hit.getStringProperty("class")?.replaceFirstChar { it.uppercase() } ?: "Place"
+                                app.navController.selectDestination(
+                                    SearchResult(name = hitName, subtitle = cat, lat = latLng.latitude, lon = latLng.longitude)
+                                )
+                                true
+                            } else false
+                        }
                         m.addOnMapLongClickListener { latLng ->
                             app.navController.selectDestination(
                                 SearchResult(
