@@ -2,7 +2,6 @@ package com.monobeam.app.routing
 
 import com.graphhopper.GHRequest
 import com.graphhopper.GraphHopper
-import com.graphhopper.config.Profile
 import com.monobeam.app.data.LatLon
 import com.monobeam.app.data.MonoBeamStore
 import com.monobeam.app.data.NavRoute
@@ -105,14 +104,18 @@ class MonoBeamRouter(
                 val rsp = hopper.route(req)
                 if (rsp.hasErrors()) return@runCatching null
                 val path = rsp.best
-                val pts = path.points.map { LatLon(it.lat, it.lon) }
+                val pl = path.points
+                val pts = (0 until pl.size()).map { i -> LatLon(pl.getLat(i), pl.getLon(i)) }
                 val steps = path.instructions.map { inst ->
                     val firstPt = if (inst.points.size() > 0) LatLon(inst.points.getLat(0), inst.points.getLon(0)) else to
+                    val mType = if (inst.sign == 4) "arrive" else "turn"
+                    val mod = signToModifier(inst.sign)
+                    val road = inst.name.orEmpty()
                     RouteStep(
-                        instruction = inst.getTurnDescription(hopper.translationMap.getWithFallBack(Locale.ENGLISH)),
-                        roadName = inst.name.orEmpty(),
-                        maneuverType = if (inst.sign == 4) "arrive" else "turn",
-                        modifier = signToModifier(inst.sign),
+                        instruction = buildHumanInstruction(mType, mod, road),
+                        roadName = road,
+                        maneuverType = mType,
+                        modifier = mod,
                         distanceMeters = inst.distance,
                         durationSeconds = inst.time / 1000.0,
                         location = firstPt
@@ -136,7 +139,6 @@ class MonoBeamRouter(
         cachedHopper?.close()
         val gh = GraphHopper().apply {
             graphHopperLocation = dir.absolutePath
-            setProfiles(listOf(Profile("car"), Profile("bike"), Profile("foot")))
             setAllowWrites(false)
             load()
         }
