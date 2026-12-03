@@ -102,8 +102,6 @@ namespace MonoBeamW10M.Services
         }
 
                 private void VibrateSoft() { }
-}
-        }
     }
 
     public class MonoBeamNetworkService
