@@ -134,8 +134,8 @@ class OledNavActivity : ComponentActivity() {
                                     isLogoEnabled = false
                                     isAttributionEnabled = false
                                     isTiltGesturesEnabled = false
+                                }
                                 m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
-                                m.setStyle(styleUri) { style ->
                                     style.addSource(GeoJsonSource("oled-route-src"))
                                     style.addLayer(
                                         LineLayer("oled-route-layer", "oled-route-src").withProperties(
