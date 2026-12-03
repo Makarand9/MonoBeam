@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "MonoBeam"
-include(":app")
+include(":app", ":wear")

@@ -10,9 +10,9 @@ android {
 
     defaultConfig {
         applicationId = "com.monobeam.app"
-        minSdk = 26
+        minSdk = 24
         targetSdk = 35
-        versionCode = 1
+        versionCode = 100001
         versionName = "1.0.0"
 
         ndk {
@@ -79,8 +79,11 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Universal 32-bit + 64-bit OpenGL ES MapLibre Native
-    implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
+    // Universal 32-bit + 64-bit OpenGL ES MapLibre Native (Kotlin 2.0.x compatible)
+    implementation("org.maplibre.gl:android-sdk-opengl:12.3.1")
+
+    // Android Auto Navigation Car App Library
+    implementation("androidx.car.app:app:1.4.0")
 
     // On-device offline routing engine (GraphHopper)
     implementation("com.graphhopper:graphhopper-core:9.1") {

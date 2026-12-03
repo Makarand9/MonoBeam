@@ -44,6 +44,8 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
+import android.app.Activity
+import android.speech.RecognizerIntent
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
@@ -176,6 +178,70 @@ private fun MapTabScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var tilted by remember { mutableStateOf(false) }
+    val compass = remember { com.monobeam.app.nav.CompassManager(context) }
+    val compassHeading by compass.azimuthDegrees.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) {
+        compass.start()
+        onDispose { compass.stop() }
+    }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                val lower = spoken.lowercase()
+                when {
+                    lower.contains("oled") || lower.contains("lights down") || lower.contains("power saving") -> {
+                        context.startActivity(Intent(context, OledNavActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    }
+                    lower.contains("stop navigation") || lower.contains("end navigation") -> {
+                        app.navController.stopNavigation()
+                    }
+                    lower.contains("mute") && !lower.contains("unmute") -> {
+                        app.store.setVoiceMode(VoiceMode.MUTED)
+                    }
+                    lower.contains("unmute") -> {
+                        app.store.setVoiceMode(VoiceMode.VOICE_AND_CHIMES)
+                    }
+                    lower.contains("how much longer") || lower.contains("eta") -> {
+                        val etaText = NavigationController.formatDuration(state.remainingSeconds)
+                        app.audio.speak("About $etaText left on your route.")
+                    }
+                    lower.startsWith("find ") -> {
+                        val poi = lower.removePrefix("find ").removeSuffix(" nearby").removeSuffix(" along route").trim()
+                        searchQuery = poi
+                        scope.launch {
+                            searchResults = app.router.searchPlaces(poi, state.currentLocation)
+                            app.audio.speak("Showing $poi nearby.")
+                        }
+                    }
+                    else -> {
+                        val cleaned = lower.removePrefix("navigate to ").removePrefix("go to ").trim().ifBlank { spoken }
+                        searchQuery = cleaned
+                        scope.launch {
+                            val results = app.router.searchPlaces(cleaned, state.currentLocation)
+                            searchResults = results
+                            if (lower.startsWith("navigate to ") && results.isNotEmpty()) {
+                                searchResults = emptyList()
+                                app.navController.selectDestination(results.first())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun launchVoiceInput() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Where would you like to go?")
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
+        runCatching { voiceLauncher.launch(intent) }
+    }
 
     val styleUri = remember(mapTheme, liveTraffic, tomTomKey) {
         MonoBeamStyles.buildNormalStyleUri(
@@ -184,8 +250,8 @@ private fun MapTabScreen(
     }
 
     LaunchedEffect(styleUri, mapRef) {
+        val m = mapRef ?: return@LaunchedEffect
         m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
-        m.setStyle(styleUri) { style ->
             style.addSource(GeoJsonSource("mb-route-src"))
             style.addSource(GeoJsonSource("mb-me-src"))
             val routeHex = if (mapTheme == MapTheme.DARK_MONO) "#FFFFFF" else "#111316"
@@ -311,6 +377,9 @@ private fun MapTabScreen(
                                 Icon(Icons.Default.Close, "Clear")
                             }
                         }
+                        IconButton(onClick = { launchVoiceInput() }) {
+                            Icon(Icons.Default.Mic, "Voice search")
+                        }
                     }
                 }
 
@@ -375,6 +444,8 @@ private fun MapTabScreen(
                             step?.instruction ?: "Continue straight",
                             fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(6.dp))
+                        LaneGuidanceBar(step?.modifier ?: "straight")
                     }
                 }
             }
@@ -423,6 +494,19 @@ private fun MapTabScreen(
                     m.animateCamera(
                         CameraUpdateFactory.newCameraPosition(
                             CameraPosition.Builder(m.cameraPosition).tilt(if (tilted) 45.0 else 0.0).build()
+                        ), 300
+                    )
+                }
+            )
+
+            // Hardware Compass Rose (tap to reset north-up)
+            MonoCompassBadge(
+                headingDegrees = if (state.navigating) state.headingDegrees else compassHeading,
+                onClick = {
+                    val m = mapRef ?: return@MonoCompassBadge
+                    m.animateCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()
                         ), 300
                     )
                 }
