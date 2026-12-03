@@ -1,0 +1,51 @@
+name: MonoBeam Build
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unpack MonoBeam source ZIP if present
+        run: |
+          ZIP=$(find . -maxdepth 1 -iname "monobeam_v1_source*.zip" | head -n 1)
+          if [ -n "$ZIP" ]; then
+            unzip -o "$ZIP"
+            rm -f "$ZIP"
+            git config [invalid URL] "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Unpack MonoBeam v1.0 source" || true
+            git push
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build universal APK and Play Store AAB
+        run: gradle assembleDebug bundleRelease --no-daemon
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0-latest
+          name: MonoBeam v1.0
+          body: Universal 32-bit + 64-bit MonoBeam APK (direct install) and AAB (Google Play Store).
+          files: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/bundle/release/app-release.aab
+            
