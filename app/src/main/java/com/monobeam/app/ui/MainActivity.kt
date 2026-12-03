@@ -324,7 +324,7 @@ private fun MapTabScreen(
                             val hitName = hit?.getStringProperty("name:en")?.ifBlank { null }
                                 ?: hit?.getStringProperty("name")?.ifBlank { null }
                             if (hitName != null) {
-                                val cat = hit.getStringProperty("class")?.replaceFirstChar { it.uppercase() } ?: "Place"
+                                val cat = hit?.getStringProperty("class")?.replaceFirstChar { it.uppercase() } ?: "Place"
                                 app.navController.selectDestination(
                                     SearchResult(name = hitName, subtitle = cat, lat = latLng.latitude, lon = latLng.longitude)
                                 )
