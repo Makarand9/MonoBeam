@@ -45,6 +45,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
@@ -183,7 +184,7 @@ private fun MapTabScreen(
     }
 
     LaunchedEffect(styleUri, mapRef) {
-        val m = mapRef ?: return@LaunchedEffect
+        m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
         m.setStyle(styleUri) { style ->
             style.addSource(GeoJsonSource("mb-route-src"))
             style.addSource(GeoJsonSource("mb-me-src"))
