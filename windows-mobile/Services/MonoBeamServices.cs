@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Net.Http;
+using System.Threading.Tasks;
+using Windows.Data.Json;
+using Windows.Devices.Geolocation;
+using Windows.Foundation.Metadata;
+using Windows.Media.SpeechSynthesis;
+using Windows.Storage;
+using Windows.UI.Xaml.Controls;
+
+namespace MonoBeamW10M.Services
+{
+    public class PlaceItem
+    {
+        public string Name { get; set; }
+        public string Subtitle { get; set; }
+        public double Lat { get; set; }
+        public double Lon { get; set; }
+        public override string ToString() { return Name + "  (" + Subtitle + ")"; }
+    }
+
+    public class RouteStepItem
+    {
+        public string Instruction { get; set; }
+        public string Road { get; set; }
+        public string Modifier { get; set; }
+        public double DistanceMeters { get; set; }
+        public double Lat { get; set; }
+        public double Lon { get; set; }
+    }
+
+    public class NavRouteResult
+    {
+        public List<BasicGeoposition> Points { get; set; }
+        public List<RouteStepItem> Steps { get; set; }
+        public double TotalDistanceMeters { get; set; }
+        public double TotalDurationSeconds { get; set; }
+        public string SourceLabel { get; set; }
+    }
+
+    public class OfflineRegionItem
+    {
+        public string Slug { get; set; }
+        public string DisplayName { get; set; }
+        public string DownloadUrl { get; set; }
+        public long SizeBytes { get; set; }
+        public string UpdatedAt { get; set; }
+        public bool IsDownloaded { get; set; }
+        public string StatusLine
+        {
+            get
+            {
+                double mb = SizeBytes / (1024.0 * 1024.0);
+                string tag = IsDownloaded ? "Ready offline" : "Tap to download";
+                return string.Format("{0:0.0} MB · {1} · {2}", mb, UpdatedAt, tag);
+            }
+        }
+    }
+
+    public class MonoBeamAudioService
+    {
+        private readonly SpeechSynthesizer _synth = new SpeechSynthesizer();
+        private readonly MediaElement _voicePlayer;
+        private readonly MediaElement _chimePlayer;
+
+        public bool Muted { get; set; }
+        public bool ChimesOnly { get; set; }
+
+        public MonoBeamAudioService(MediaElement voicePlayer, MediaElement chimePlayer)
+        {
+            _voicePlayer = voicePlayer;
+            _chimePlayer = chimePlayer;
+        }
+
+        public void PlayChime(string wavName)
+        {
+            if (Muted) return;
+            try
+            {
+                _chimePlayer.Source = new Uri("ms-appx:///Assets/Audio/" + wavName);
+                _chimePlayer.Play();
+                VibrateSoft();
+            }
+            catch { }
+        }
+
+        public async Task SpeakAsync(string message, string chimeFirst = null)
+        {
+            if (Muted) return;
+            if (!string.IsNullOrEmpty(chimeFirst)) PlayChime(chimeFirst);
+            if (ChimesOnly || string.IsNullOrWhiteSpace(message)) return;
+            try
+            {
+                SpeechSynthesisStream stream = await _synth.SynthesizeTextToStreamAsync(message);
+                _voicePlayer.SetSource(stream, stream.ContentType);
+                _voicePlayer.Play();
+            }
+            catch { }
+        }
+
+        private void VibrateSoft()
+        {
+            try
+            {
+                if (ApiInformation.IsTypePresent("Windows.Phone.Devices.Notification.VibrationDevice"))
+                {
+                    Windows.Phone.Devices.Notification.VibrationDevice.GetDefault().Vibrate(TimeSpan.FromMilliseconds(45));
+                }
+            }
+            catch { }
+        }
+    }
+
+    public class MonoBeamNetworkService
+    {
+        private readonly HttpClient _http = new HttpClient();
+
+        public MonoBeamNetworkService()
+        {
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.1");
+        }
+
+        public async Task<List<PlaceItem>> SearchAsync(string query, double lat, double lon, string tomTomKey)
+        {
+            var results = new List<PlaceItem>();
+            if (string.IsNullOrWhiteSpace(query)) return results;
+
+            if (!string.IsNullOrWhiteSpace(tomTomKey))
+            {
+                try
+                {
+                    string url = string.Format(
+                        "https://api.tomtom.com/search/2/search/{0}.json?limit=8&lat={1}&lon={2}&key={3}",
+                        Uri.EscapeDataString(query), lat, lon, Uri.EscapeDataString(tomTomKey));
+                    string raw = await _http.GetStringAsync(url);
+                    JsonObject root = JsonObject.Parse(raw);
+                    JsonArray arr = root.GetNamedArray("results");
+                    for (uint i = 0; i < arr.Count; i++)
+                    {
+                        JsonObject r = arr.GetObjectAt(i);
+                        JsonObject pos = r.GetNamedObject("position");
+                        string name = query;
+                        if (r.ContainsKey("poi") && r.GetNamedObject("poi").ContainsKey("name"))
+                            name = r.GetNamedObject("poi").GetNamedString("name");
+                        string sub = "TomTom Places";
+                        if (r.ContainsKey("address") && r.GetNamedObject("address").ContainsKey("freeformAddress"))
+                            sub = r.GetNamedObject("address").GetNamedString("freeformAddress");
+                        results.Add(new PlaceItem
+                        {
+                            Name = name,
+                            Subtitle = sub,
+                            Lat = pos.GetNamedNumber("lat"),
+                            Lon = pos.GetNamedNumber("lon")
+                        });
+                    }
+                    if (results.Count > 0) return results;
+                }
+                catch { }
+            }
+
+            try
+            {
+                string url = string.Format(
+                    "https://photon.komoot.io/api/?q={0}&limit=8&lat={1}&lon={2}",
+                    Uri.EscapeDataString(query), lat, lon);
+                string raw = await _http.GetStringAsync(url);
+                JsonObject root = JsonObject.Parse(raw);
+                JsonArray feats = root.GetNamedArray("features");
+                for (uint i = 0; i < feats.Count; i++)
+                {
+                    JsonObject f = feats.GetObjectAt(i);
+                    JsonObject props = f.GetNamedObject("properties");
+                    JsonArray coords = f.GetNamedObject("geometry").GetNamedArray("coordinates");
+                    string name = props.ContainsKey("name") ? props.GetNamedString("name") : query;
+                    string city = props.ContainsKey("city") ? props.GetNamedString("city") : "";
+                    string state = props.ContainsKey("state") ? props.GetNamedString("state") : "";
+                    string sub = (city + " " + state).Trim();
+                    results.Add(new PlaceItem
+                    {
+                        Name = name,
+                        Subtitle = string.IsNullOrEmpty(sub) ? "OpenStreetMap" : sub,
+                        Lat = coords.GetNumberAt(1),
+                        Lon = coords.GetNumberAt(0)
+                    });
+                }
+            }
+            catch { }
+
+            return results;
+        }
+
+        public async Task<NavRouteResult> CalculateRouteAsync(double fLat, double fLon, double tLat, double tLon, string mode, string tomTomKey)
+        {
+            if (!string.IsNullOrWhiteSpace(tomTomKey))
+            {
+                try
+                {
+                    string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Bike" ? "bicycle" : "car");
+                    string url = string.Format(
+                        "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}&traffic=true&instructionsType=text&key={5}",
+                        fLat, fLon, tLat, tLon, ttMode, Uri.EscapeDataString(tomTomKey));
+                    string raw = await _http.GetStringAsync(url);
+                    JsonObject root = JsonObject.Parse(raw);
+                    JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
+                    JsonObject summary = r0.GetNamedObject("summary");
+                    JsonArray ptsArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("points");
+                    var pts = new List<BasicGeoposition>();
+                    for (uint i = 0; i < ptsArr.Count; i++)
+                    {
+                        JsonObject p = ptsArr.GetObjectAt(i);
+                        pts.Add(new BasicGeoposition { Latitude = p.GetNamedNumber("latitude"), Longitude = p.GetNamedNumber("longitude") });
+                    }
+                    var steps = new List<RouteStepItem>();
+                    if (r0.ContainsKey("guidance") && r0.GetNamedObject("guidance").ContainsKey("instructions"))
+                    {
+                        JsonArray ins = r0.GetNamedObject("guidance").GetNamedArray("instructions");
+                        for (uint i = 0; i < ins.Count; i++)
+                        {
+                            JsonObject s = ins.GetObjectAt(i);
+                            JsonObject p = s.GetNamedObject("point");
+                            steps.Add(new RouteStepItem
+                            {
+                                Instruction = s.ContainsKey("message") ? s.GetNamedString("message") : "Continue",
+                                Road = s.ContainsKey("street") ? s.GetNamedString("street") : "",
+                                Modifier = s.ContainsKey("maneuver") ? s.GetNamedString("maneuver").ToLowerInvariant() : "straight",
+                                DistanceMeters = 0,
+                                Lat = p.GetNamedNumber("latitude"),
+                                Lon = p.GetNamedNumber("longitude")
+                            });
+                        }
+                    }
+                    return new NavRouteResult
+                    {
+                        Points = pts,
+                        Steps = steps,
+                        TotalDistanceMeters = summary.GetNamedNumber("lengthInMeters"),
+                        TotalDurationSeconds = summary.GetNamedNumber("travelTimeInSeconds"),
+                        SourceLabel = "Live traffic"
+                    };
+                }
+                catch { }
+            }
+
+            try
+            {
+                string prof = mode == "Walk" ? "foot" : (mode == "Bike" ? "cycling" : "driving");
+                string url = string.Format(
+                    "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true",
+                    prof, fLon, fLat, tLon, tLat);
+                string raw = await _http.GetStringAsync(url);
+                JsonObject root = JsonObject.Parse(raw);
+                JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
+                JsonArray coords = r0.GetNamedObject("geometry").GetNamedArray("coordinates");
+                var pts = new List<BasicGeoposition>();
+                for (uint i = 0; i < coords.Count; i++)
+                {
+                    JsonArray c = coords.GetArrayAt(i);
+                    pts.Add(new BasicGeoposition { Latitude = c.GetNumberAt(1), Longitude = c.GetNumberAt(0) });
+                }
+                var steps = new List<RouteStepItem>();
+                JsonArray sArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("steps");
+                for (uint i = 0; i < sArr.Count; i++)
+                {
+                    JsonObject s = sArr.GetObjectAt(i);
+                    JsonObject m = s.GetNamedObject("maneuver");
+                    JsonArray loc = m.GetNamedArray("location");
+                    string mod = m.ContainsKey("modifier") ? m.GetNamedString("modifier") : "straight";
+                    string road = s.ContainsKey("name") ? s.GetNamedString("name") : "";
+                    string txt = mod.Contains("left") ? "Turn left" : (mod.Contains("right") ? "Turn right" : "Continue straight");
+                    if (!string.IsNullOrEmpty(road)) txt += " onto " + road;
+                    steps.Add(new RouteStepItem
+                    {
+                        Instruction = txt,
+                        Road = road,
+                        Modifier = mod,
+                        DistanceMeters = s.GetNamedNumber("distance"),
+                        Lat = loc.GetNumberAt(1),
+                        Lon = loc.GetNumberAt(0)
+                    });
+                }
+                return new NavRouteResult
+                {
+                    Points = pts,
+                    Steps = steps,
+                    TotalDistanceMeters = r0.GetNamedNumber("distance"),
+                    TotalDurationSeconds = r0.GetNamedNumber("duration"),
+                    SourceLabel = "OpenStreetMap"
+                };
+            }
+            catch { return null; }
+        }
+
+        public async Task<List<OfflineRegionItem>> FetchOfflineCatalogueAsync()
+        {
+            var list = new List<OfflineRegionItem>();
+            StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
+            try
+            {
+                string raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
+                JsonObject root = JsonObject.Parse(raw);
+                JsonArray assets = root.GetNamedArray("assets");
+                for (uint i = 0; i < assets.Count; i++)
+                {
+                    JsonObject a = assets.GetObjectAt(i);
+                    string name = a.GetNamedString("name");
+                    if (!name.EndsWith("-tiles.pmtiles") && !name.EndsWith(".mbtiles")) continue;
+                    string slug = name.Replace("-tiles.pmtiles", "").Replace(".mbtiles", "");
+                    string nice = slug.Replace("-", " ");
+                    nice = char.ToUpper(nice[0]) + nice.Substring(1);
+                    IStorageItem existing = await folder.TryGetItemAsync(name);
+                    list.Add(new OfflineRegionItem
+                    {
+                        Slug = slug,
+                        DisplayName = nice,
+                        DownloadUrl = a.GetNamedString("browser_download_url"),
+                        SizeBytes = (long)a.GetNamedNumber("size"),
+                        UpdatedAt = a.GetNamedString("updated_at").Substring(0, 10),
+                        IsDownloaded = existing != null
+                    });
+                }
+            }
+            catch { }
+            return list;
+        }
+
+        public async Task<bool> DownloadOfflinePackAsync(OfflineRegionItem item)
+        {
+            try
+            {
+                StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
+                string fileName = item.Slug + "-tiles.pmtiles";
+                StorageFile file = await folder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
+                byte[] bytes = await _http.GetByteArrayAsync(item.DownloadUrl);
+                await FileIO.WriteBytesAsync(file, bytes);
+                item.IsDownloaded = true;
+                return true;
+            }
+            catch { return false; }
+        }
+    }
+}
