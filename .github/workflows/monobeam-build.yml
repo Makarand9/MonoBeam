@@ -16,7 +16,7 @@ jobs:
 
       - name: Unpack MonoBeam Unified v2 ZIP if present
         run: |
-          ZIP=$(find . -maxdepth 1 -iname "monobeam_unified_v2*.zip" | head -n 1)
+          ZIP=$(find . -maxdepth 1 -iname "monobeam_ultimate_v1_1*.zip" | head -n 1)
           if [ -n "$ZIP" ]; then
             unzip -o "$ZIP"
             rm -f "$ZIP"
