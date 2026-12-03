@@ -101,16 +101,8 @@ namespace MonoBeamW10M.Services
             catch { }
         }
 
-        private void VibrateSoft()
-        {
-            try
-            {
-                if (ApiInformation.IsTypePresent("Windows.Phone.Devices.Notification.VibrationDevice"))
-                {
-                    Windows.Phone.Devices.Notification.VibrationDevice.GetDefault().Vibrate(TimeSpan.FromMilliseconds(45));
-                }
-            }
-            catch { }
+                private void VibrateSoft() { }
+}
         }
     }
 
