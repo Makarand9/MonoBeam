@@ -43,6 +43,7 @@
     <Compile Include="MainPage.xaml.cs"><DependentUpon>MainPage.xaml</DependentUpon></Compile>
     <Compile Include="Services\MonoBeamServices.cs" />
     <Compile Include="Services\OfflineTileEngine.cs" />
+    <Compile Include="Services\LiveTileService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -53,6 +54,7 @@
     <Content Include="Assets\Square44x44Logo.png" />
     <Content Include="Assets\Square150x150Logo.png" />
     <Content Include="Assets\Wide310x150Logo.png" />
+    <Content Include="Assets\Square310x310Logo.png" />
     <Content Include="Assets\SplashScreen.png" />
     <Content Include="Assets\Audio\mb_route_ready.wav" />
     <Content Include="Assets\Audio\mb_turn_prompt.wav" />

@@ -82,6 +82,7 @@ namespace MonoBeamW10M
             LoadSettings();
             ApplyThemeAndLoadMap();
             InitLocation();
+            PushLiveTileUpdate();
         }
 
         private void LoadSettings()
@@ -827,6 +828,7 @@ namespace MonoBeamW10M
                 OledDistText.Text = mins + " min";
                 OledEtaText.Text = string.Format("{0} min", mins);
                 OledSubText.Text = FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t");
+                PushLiveTileUpdate();
                 await _audio.SpeakAsync("All set. " + first, "mb_route_ready.wav");
             }
             else
@@ -836,6 +838,7 @@ namespace MonoBeamW10M
                 SearchBarPanel.Visibility = Visibility.Visible;
                 NavTopBanner.Visibility = Visibility.Collapsed;
                 ResetOledIdleText();
+                PushLiveTileUpdate();
             }
         }
 
@@ -845,6 +848,27 @@ namespace MonoBeamW10M
             if (!_savedPlaces.Any(p => p.Name == _selectedPlace.Name)) _savedPlaces.Add(_selectedPlace);
             _audio.PlayChime("mb_pack_done.wav");
             ShowMapStatus("Saved " + _selectedPlace.Name);
+        }
+
+        private DateTime _lastTilePushUtc = DateTime.MinValue;
+
+        private void PushLiveTileUpdate()
+        {
+            try
+            {
+                var saved = _tiles.GetDownloadedDistricts();
+                string offSummary = saved.Count == 0
+                    ? ""
+                    : string.Join(", ", saved.Take(3).Select(d => d.DisplayName));
+                string modeLbl = _oledActive ? "OLED" : (_isDark ? "Dark Mono" : "Light Mono");
+                string dest = _selectedPlace != null ? _selectedPlace.Name : "MonoBeam";
+                string turn = _navigating ? OledStreetText.Text : "";
+                string eta = _navigating ? OledEtaText.Text : "";
+                string dist = (_navigating && _currentRoute != null) ? FormatDistanceClean(_currentRoute.TotalDistanceMeters) : "";
+                string spd = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
+                LiveTileService.UpdateLiveTile(_navigating, dest, turn, eta, dist, modeLbl, saved.Count, offSummary, spd);
+            }
+            catch { }
         }
 
         private void ResetOledIdleText()
@@ -864,6 +888,7 @@ namespace MonoBeamW10M
             NavTopBanner.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Visible;
             ResetOledIdleText();
+            PushLiveTileUpdate();
             SyncMapStateToJs();
         }
 
@@ -883,6 +908,7 @@ namespace MonoBeamW10M
             if (_geolocator != null) try { _geolocator.MovementThreshold = 10; } catch { }
             ApplyThemeAndLoadMap();
             if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
+            PushLiveTileUpdate();
             else ResetOledIdleText();
         }
 
@@ -946,6 +972,11 @@ namespace MonoBeamW10M
             NavInstructionText.Text = distLabel + " · " + instr;
             OledEtaText.Text = remMins + " min";
             OledSubText.Text = remDistLabel + " · " + DateTime.Now.AddMinutes(remMins).ToString("t");
+            if ((DateTime.UtcNow - _lastTilePushUtc).TotalSeconds >= 15)
+            {
+                _lastTilePushUtc = DateTime.UtcNow;
+                PushLiveTileUpdate();
+            }
 
             if (!_announced500 && distTurn <= 520.0 && distTurn > 160.0)
             {
@@ -1180,6 +1211,7 @@ namespace MonoBeamW10M
                 OfflineStatusText.Text = "Download paused or cancelled. Check Wi-Fi and try again.";
             }
             ShowOfflineLevel(_offlineLevel);
+            PushLiveTileUpdate();
         }
 
         private void DeleteOfflinePack_Click(object sender, RoutedEventArgs e)
@@ -1190,6 +1222,7 @@ namespace MonoBeamW10M
             _tiles.DeleteDistrict(slug);
             OfflineStatusText.Text = "Removed offline district from this phone.";
             ShowOfflineLevel(_offlineLevel);
+            PushLiveTileUpdate();
             SyncMapStateToJs();
         }
 
