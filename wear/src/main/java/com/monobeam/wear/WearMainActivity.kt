@@ -161,7 +161,21 @@ class WearMainActivity : ComponentActivity(), LocationListener {
     }
 
     override fun onLocationChanged(location: Location) {
-        locationState.value = LatLng(location.latitude, location.longitude)
+        val raw = LatLng(location.latitude, location.longitude)
+        val prev = locationState.value
+        val acc = location.accuracy
+        if (prev != null && acc > 45f) return
+        val movedM = prev?.distanceTo(raw) ?: 999.0
+        val moving = location.hasSpeed() && location.speed >= 1.2f
+        if (prev != null && !moving && movedM < 8.0) return
+        if (prev != null && movedM > 250.0 && acc > 25f) return
+        locationState.value = if (prev == null) raw else {
+            val alpha = if (moving) 0.55 else 0.30
+            LatLng(
+                prev.latitude + (raw.latitude - prev.latitude) * alpha,
+                prev.longitude + (raw.longitude - prev.longitude) * alpha
+            )
+        }
     }
 }
 
@@ -978,7 +992,7 @@ private fun WatchMapScreen(
             // Minimal translucent bottom turn card: tap = Trip controls, long-press = toggle Dark/OLED/Light!
             val isOled = mode == WatchMapMode.OLED
             val cardBg = if (isOled) Color(0xCC000000) else Color(0x800C0E12)
-            val cardBorder = if (isOled) Color(0x2EFFFFFF) else Color(0x45FFB000)
+            val cardBorder = if (isOled) Color(0x18FFFFFF) else Color(0x1CFFB000)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
@@ -1009,16 +1023,27 @@ private fun WatchMapScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            when {
-                                nav.modifier.contains("left") -> Icons.Default.TurnLeft
-                                nav.modifier.contains("right") -> Icons.Default.TurnRight
-                                else -> Icons.Default.Straight
-                            },
-                            null,
-                            tint = if (isOled) Color(0xFFEAEAEA) else Color(0xD9FFFFFF),
-                            modifier = Modifier.size(19.dp)
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                when {
+                                    nav.modifier.contains("left") -> Icons.Default.TurnLeft
+                                    nav.modifier.contains("right") -> Icons.Default.TurnRight
+                                    else -> Icons.Default.Straight
+                                },
+                                null,
+                                tint = if (isOled) Color(0xFFEAEAEA) else Color(0xD9FFFFFF),
+                                modifier = Modifier.size(17.dp)
+                            )
+                            if (nav.remainingDist.isNotBlank()) {
+                                Text(
+                                    nav.remainingDist,
+                                    color = if (isOled) Color(0xFF9E9E9E) else Color(0xB3C8CDD4),
+                                    fontSize = 8.5.sp,
+                                    lineHeight = 9.sp,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         Column {
                             if (nav.distance.isNotBlank()) {
                                 Text(
@@ -1212,17 +1237,23 @@ private fun WatchMapScreen(
             }
         }
 
-        // Google Maps Wear OS Right "Locate" crosshair button (browse mode only)
+        // Google Maps Wear OS Right "Locate" crosshair button (browse mode: tap = recenter, long-press = switch Dark/OLED/Light!)
         if (!nav.navigating) Surface(
-            onClick = {
-                onLocate()
-                val loc = currentLatLng
-                if (loc != null) mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5), 350)
-            },
             shape = CircleShape,
             color = Color(0x660C0E12),
             border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
-            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(34.dp)
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 10.dp)
+                .size(34.dp)
+                .combinedClickable(
+                    onClick = {
+                        onLocate()
+                        val loc = currentLatLng
+                        if (loc != null) mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5), 350)
+                    },
+                    onLongClick = onCycleMode
+                )
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.MyLocation, "My location", tint = Color.White, modifier = Modifier.size(18.dp))

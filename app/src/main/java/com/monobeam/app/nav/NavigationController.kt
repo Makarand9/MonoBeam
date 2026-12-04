@@ -269,16 +269,44 @@ class NavigationController(
     }
 
     override fun onLocationChanged(location: Location) {
-        val pos = LatLon(location.latitude, location.longitude)
-        val speedKmh = (location.speed * 3.6f).roundToInt().coerceAtLeast(0)
-        val bearing = if (location.hasBearing()) location.bearing else _state.value.headingDegrees
+        val raw = LatLon(location.latitude, location.longitude)
+        val prev = _state.value.currentLocation
+        val acc = location.accuracy
+        // 1. Reject noisy indoor/multipath spikes once we already have a GPS lock
+        if (prev != null && acc > 45f) return
+
+        val movedM = if (prev != null) haversineMeters(prev, raw) else 999.0
+        val moving = location.hasSpeed() && location.speed >= 1.2f
+
+        // 2. Stationary deadband: if barely moving (<4.3 km/h) and drift < 8m, hold position & heading rock-steady!
+        val pos = when {
+            prev == null -> raw
+            !moving && movedM < 8.0 -> prev
+            movedM > 250.0 && acc > 25f -> return // ignore impossible teleport glitch
+            else -> {
+                // Smooth EMA blend to eliminate micro-jitter while keeping road tracking snappy
+                val alpha = if (moving) 0.55 else 0.30
+                LatLon(
+                    prev.lat + (raw.lat - prev.lat) * alpha,
+                    prev.lon + (raw.lon - prev.lon) * alpha
+                )
+            }
+        }
+
+        val speedKmh = if (moving) (location.speed * 3.6f).roundToInt().coerceAtLeast(0) else 0
+        // 3. Only update compass/map bearing when actually moving (>= 5.4 km/h) so map never spins at traffic lights!
+        val bearing = if (location.hasBearing() && location.hasSpeed() && location.speed >= 1.5f) {
+            location.bearing
+        } else {
+            _state.value.headingDegrees
+        }
 
         _state.update {
             it.copy(
                 currentLocation = pos,
                 speedKmh = speedKmh,
                 headingDegrees = bearing,
-                gpsAccuracyMeters = location.accuracy,
+                gpsAccuracyMeters = acc,
                 gpsReady = true,
                 statusMessage = if (it.navigating) it.statusMessage else "Ready"
             )
