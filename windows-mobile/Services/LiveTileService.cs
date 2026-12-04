@@ -1,5 +1,4 @@
 using System;
-using System.Security;
 using Windows.Data.Xml.Dom;
 using Windows.UI.Notifications;
 
@@ -10,7 +9,7 @@ namespace MonoBeamW10M.Services
         private static string Esc(string s)
         {
             if (string.IsNullOrEmpty(s)) return "";
-            return SecurityElement.Escape(s);
+            return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;").Replace("'", "&apos;");
         }
 
         public static void UpdateLiveTile(
