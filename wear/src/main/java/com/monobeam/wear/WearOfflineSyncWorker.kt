@@ -98,7 +98,59 @@ object WatchOfflineDownloader {
                         }
                     }
                 }
-                catalogue.value = list.sortedBy { it.tilesSizeBytes }
+                // Expand to explicitly list all 36 Indian States & Union Territories (mapped to their covering pack)
+                val bySlug = list.associateBy { it.slug }
+                val allIndiaMap = linkedMapOf(
+                    "Andaman & Nicobar" to "eastern-zone",
+                    "Andhra Pradesh" to "andhra-pradesh",
+                    "Arunachal Pradesh" to "north-eastern-zone",
+                    "Assam" to "assam",
+                    "Bihar" to "bihar",
+                    "Chandigarh" to "northern-zone",
+                    "Chhattisgarh" to "chhattisgarh",
+                    "Dadra & Daman" to "western-zone",
+                    "Delhi" to "delhi-ncr",
+                    "Goa" to "goa",
+                    "Gujarat" to "gujarat",
+                    "Haryana" to "haryana",
+                    "Himachal Pradesh" to "himachal-pradesh",
+                    "Jammu & Kashmir" to "northern-zone",
+                    "Jharkhand" to "jharkhand",
+                    "Karnataka" to "karnataka",
+                    "Kerala" to "kerala",
+                    "Ladakh" to "northern-zone",
+                    "Lakshadweep" to "kerala",
+                    "Madhya Pradesh" to "madhya-pradesh",
+                    "Maharashtra" to "maharashtra",
+                    "Manipur" to "north-eastern-zone",
+                    "Meghalaya" to "north-eastern-zone",
+                    "Mizoram" to "north-eastern-zone",
+                    "Nagaland" to "north-eastern-zone",
+                    "Odisha" to "odisha",
+                    "Puducherry" to "tamil-nadu",
+                    "Punjab" to "punjab",
+                    "Rajasthan" to "rajasthan",
+                    "Sikkim" to "north-eastern-zone",
+                    "Tamil Nadu" to "tamil-nadu",
+                    "Telangana" to "telangana",
+                    "Tripura" to "north-eastern-zone",
+                    "Uttar Pradesh" to "uttar-pradesh",
+                    "Uttarakhand" to "uttarakhand",
+                    "West Bengal" to "west-bengal"
+                )
+                val expanded = mutableListOf<WatchRemotePack>()
+                allIndiaMap.forEach { (stateLabel, slug) ->
+                    val base = bySlug[slug]
+                    if (base != null) {
+                        val zoneNote = if (slug.endsWith("-zone") || (stateLabel == "Puducherry") || (stateLabel == "Lakshadweep")) {
+                            "$stateLabel (${base.name})"
+                        } else {
+                            stateLabel
+                        }
+                        expanded.add(base.copy(name = zoneNote))
+                    }
+                }
+                catalogue.value = if (expanded.isNotEmpty()) expanded else list.sortedBy { it.tilesSizeBytes }
                 if (list.isEmpty()) {
                     WearNavBus.syncStatus.value = "No map packs found online."
                 }

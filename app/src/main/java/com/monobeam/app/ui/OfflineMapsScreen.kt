@@ -14,12 +14,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -28,7 +30,9 @@ import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.data.OfflinePack
 import kotlinx.coroutines.launch
 
-private enum class BrowseLevel { DOWNLOADED, WORLD, CONTINENT, COUNTRY }
+private enum class BrowseLevel { DOWNLOADED, WORLD, CONTINENT, COUNTRY, STATE }
+
+private data class IndiaDistrictEntry(val district: String, val state: String)
 
 private val WORLD_CONTINENTS = linkedMapOf(
     "Asia" to listOf("India", "Japan", "Singapore", "Thailand", "United Arab Emirates"),
@@ -39,8 +43,49 @@ private val WORLD_CONTINENTS = linkedMapOf(
     "Australia & Oceania" to listOf("Australia", "New Zealand")
 )
 
+// Maps all 36 Indian States & Union Territories to their covering full-vector + GraphHopper pack slug
+private val INDIA_STATE_TO_PACK_SLUG = linkedMapOf(
+    "Andaman and Nicobar Islands" to "eastern-zone",
+    "Andhra Pradesh" to "andhra-pradesh",
+    "Arunachal Pradesh" to "north-eastern-zone",
+    "Assam" to "assam",
+    "Bihar" to "bihar",
+    "Chandigarh" to "northern-zone",
+    "Chhattisgarh" to "chhattisgarh",
+    "Dadra and Nagar Haveli and Daman and Diu" to "western-zone",
+    "Delhi" to "delhi-ncr",
+    "Goa" to "goa",
+    "Gujarat" to "gujarat",
+    "Haryana" to "haryana",
+    "Himachal Pradesh" to "himachal-pradesh",
+    "Jammu and Kashmir" to "northern-zone",
+    "Jharkhand" to "jharkhand",
+    "Karnataka" to "karnataka",
+    "Kerala" to "kerala",
+    "Ladakh" to "northern-zone",
+    "Lakshadweep" to "kerala",
+    "Madhya Pradesh" to "madhya-pradesh",
+    "Maharashtra" to "maharashtra",
+    "Manipur" to "north-eastern-zone",
+    "Meghalaya" to "north-eastern-zone",
+    "Mizoram" to "north-eastern-zone",
+    "Nagaland" to "north-eastern-zone",
+    "Odisha" to "odisha",
+    "Puducherry" to "tamil-nadu",
+    "Punjab" to "punjab",
+    "Rajasthan" to "rajasthan",
+    "Sikkim" to "north-eastern-zone",
+    "Tamil Nadu" to "tamil-nadu",
+    "Telangana" to "telangana",
+    "Tripura" to "north-eastern-zone",
+    "Uttar Pradesh" to "uttar-pradesh",
+    "Uttarakhand" to "uttarakhand",
+    "West Bengal" to "west-bengal"
+)
+
 @Composable
 fun OfflineMapsScreen(app: MonoBeamApp) {
+    val context = LocalContext.current
     val packs by app.packManager.packs.collectAsStateWithLifecycle()
     val loading by app.packManager.loadingCatalogue.collectAsStateWithLifecycle()
     val status by app.packManager.catalogueStatus.collectAsStateWithLifecycle()
@@ -50,7 +95,22 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
     var level by remember { mutableStateOf(BrowseLevel.DOWNLOADED) }
     var selectedContinent by remember { mutableStateOf("") }
     var selectedCountry by remember { mutableStateOf("") }
+    var selectedState by remember { mutableStateOf("") }
+    var indiaQuery by remember { mutableStateOf("") }
     var includeRouting by remember { mutableStateOf(true) }
+
+    val indiaDistricts = remember {
+        runCatching {
+            context.assets.open("india_districts.csv").bufferedReader().useLines { lines ->
+                lines.mapNotNull { line ->
+                    val p = line.split("|")
+                    if (p.size >= 3) IndiaDistrictEntry(district = p[1], state = p[2]) else null
+                }.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+    val districtsByState = remember(indiaDistricts) { indiaDistricts.groupBy { it.state } }
+    val packsBySlug = remember(packs) { packs.associateBy { it.slug } }
 
     LaunchedEffect(Unit) {
         if (packs.isEmpty()) app.packManager.refreshCatalogue()
@@ -64,11 +124,11 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        // Header with HERE WeGo-style drill-down navigation
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (level != BrowseLevel.DOWNLOADED) {
                 IconButton(onClick = {
                     level = when (level) {
+                        BrowseLevel.STATE -> BrowseLevel.COUNTRY
                         BrowseLevel.COUNTRY -> BrowseLevel.CONTINENT
                         BrowseLevel.CONTINENT -> BrowseLevel.WORLD
                         BrowseLevel.WORLD -> BrowseLevel.DOWNLOADED
@@ -84,13 +144,15 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                     BrowseLevel.WORLD -> "World"
                     BrowseLevel.CONTINENT -> selectedContinent
                     BrowseLevel.COUNTRY -> selectedCountry
+                    BrowseLevel.STATE -> selectedState
                 }
-                Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 val subtitle = when (level) {
                     BrowseLevel.DOWNLOADED -> "$status · ${freeSpaceMb} MB free"
                     BrowseLevel.WORLD -> "Choose a continent · ${freeSpaceMb} MB free"
                     BrowseLevel.CONTINENT -> "Choose a country"
-                    BrowseLevel.COUNTRY -> if (selectedCountry == "India") "${packs.size} states & zones · ${freeSpaceMb} MB free" else "Coming soon"
+                    BrowseLevel.COUNTRY -> if (selectedCountry == "India") "All 36 States & UTs · ${indiaDistricts.size} districts · ${freeSpaceMb} MB free" else "Coming soon"
+                    BrowseLevel.STATE -> "${districtsByState[selectedState]?.size ?: 0} districts covered offline"
                 }
                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
             }
@@ -184,10 +246,9 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                 val countries = WORLD_CONTINENTS[selectedContinent].orEmpty()
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(countries) { country ->
-                        val stateCount = if (country == "India") packs.size else 0
                         HierarchyRowCard(
                             title = country,
-                            subtitle = if (country == "India") "$stateCount states & zones ready to download" else "Packs coming soon",
+                            subtitle = if (country == "India") "All 36 States & UTs (${indiaDistricts.size} districts) ready" else "Packs coming soon",
                             onClick = {
                                 selectedCountry = country
                                 level = BrowseLevel.COUNTRY
@@ -211,11 +272,27 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
                             Spacer(Modifier.height(10.dp))
-                            Text("Getting states ready — just a moment", fontSize = 14.sp)
+                            Text("Getting all 36 Indian states & UTs ready", fontSize = 14.sp)
                         }
                     }
                 } else {
-                    // Toggle: Include offline turn-by-turn routing (saves ~30-40% size if turned off)
+                    OutlinedTextField(
+                        value = indiaQuery,
+                        onValueChange = { indiaQuery = it },
+                        placeholder = { Text("Search any Indian state or district (735)...", fontSize = 13.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                        trailingIcon = {
+                            if (indiaQuery.isNotEmpty()) {
+                                IconButton(onClick = { indiaQuery = "" }) {
+                                    Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = MaterialTheme.colorScheme.surface,
@@ -228,7 +305,7 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                             Column(Modifier.weight(1f)) {
                                 Text("Include offline routing", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 Text(
-                                    if (includeRouting) "Map + offline turn-by-turn routes" else "Map tiles only (smaller download)",
+                                    if (includeRouting) "Full vector map + GraphHopper turn-by-turn routes" else "Map tiles only (smaller download)",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
@@ -237,15 +314,91 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                         }
                     }
                     Spacer(Modifier.height(10.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(packs, key = { it.slug }) { pack ->
-                            PackRowCard(
-                                pack = pack,
-                                includeRouting = includeRouting,
-                                onDownload = { app.packManager.startDownload(pack, includeRouting) },
-                                onCancel = { app.packManager.cancelDownload(pack.slug) },
-                                onDelete = { app.packManager.deletePack(pack) }
-                            )
+
+                    val q = indiaQuery.trim().lowercase()
+                    if (q.isNotEmpty()) {
+                        val matchedDistricts = indiaDistricts.filter {
+                            it.district.lowercase().contains(q) || it.state.lowercase().contains(q)
+                        }.take(40)
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(matchedDistricts) { d ->
+                                val slug = INDIA_STATE_TO_PACK_SLUG[d.state]
+                                val pack = slug?.let { packsBySlug[it] }
+                                HierarchyRowCard(
+                                    title = d.district,
+                                    subtitle = "${d.state} · ${if (pack?.downloaded == true) "Downloaded offline" else "Tap to download state pack"}",
+                                    onClick = {
+                                        selectedState = d.state
+                                        level = BrowseLevel.STATE
+                                    }
+                                )
+                            }
+                        }
+                    } else {
+                        val allStates = INDIA_STATE_TO_PACK_SLUG.keys.toList()
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(allStates) { stateName ->
+                                val dCount = districtsByState[stateName]?.size ?: 0
+                                val slug = INDIA_STATE_TO_PACK_SLUG[stateName]
+                                val pack = slug?.let { packsBySlug[it] }
+                                val statusTag = when {
+                                    pack?.downloaded == true -> "Downloaded"
+                                    pack?.downloading == true -> "Downloading ${pack.progressPercent}%"
+                                    pack != null -> "${pack.displayName} pack"
+                                    else -> "Ready"
+                                }
+                                HierarchyRowCard(
+                                    title = stateName,
+                                    subtitle = "$dCount districts · $statusTag",
+                                    onClick = {
+                                        selectedState = stateName
+                                        level = BrowseLevel.STATE
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            BrowseLevel.STATE -> {
+                val slug = INDIA_STATE_TO_PACK_SLUG[selectedState]
+                val pack = slug?.let { packsBySlug[it] }
+                val stateDistricts = districtsByState[selectedState].orEmpty()
+
+                if (pack != null) {
+                    PackRowCard(
+                        pack = pack,
+                        includeRouting = includeRouting,
+                        onDownload = { app.packManager.startDownload(pack, includeRouting) },
+                        onCancel = { app.packManager.cancelDownload(pack.slug) },
+                        onDelete = { app.packManager.deletePack(pack) }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                Text(
+                    "All ${stateDistricts.size} districts included in $selectedState:",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                )
+                Spacer(Modifier.height(6.dp))
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(stateDistricts) { d ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(d.district, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text(
+                                    if (pack?.downloaded == true) "Offline ready" else "Included",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                )
+                            }
                         }
                     }
                 }
