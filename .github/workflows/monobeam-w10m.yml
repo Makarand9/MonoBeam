@@ -19,22 +19,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unpack MonoBeam W10M ZIP if present
-        shell: pwsh
-        run: |
-          $zip = Get-ChildItem -Path . -Filter "*monobeam_w10m_v1*.zip" | Select-Object -First 1
-          if ($zip) {
-            Expand-Archive -Path $zip.FullName -DestinationPath . -Force
-            Remove-Item $zip.FullName -Force
-            git add -A
-            $env:GIT_AUTHOR_NAME="MonoBeam Bot"
-            $env:GIT_AUTHOR_EMAIL="bot@monobeam.local"
-            $env:GIT_COMMITTER_NAME="MonoBeam Bot"
-            $env:GIT_COMMITTER_EMAIL="bot@monobeam.local"
-            git commit -m "Unpack MonoBeam W10M v1.1"
-            git push
-          }
-
       - name: Setup MSBuild
         uses: microsoft/setup-msbuild@v2
 
@@ -55,11 +39,10 @@ jobs:
       - name: Publish W10M ARM .appx to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: w10m-v1.1
-          name: MonoBeam Windows 10 Mobile (1511+ ARM)
-          body: Native ARM .appx and .cer for Windows 10 Mobile 1511+ (sideload via Device Portal).
+          tag_name: w10m-v1.1-arm
+          name: MonoBeam Windows 10 Mobile (1511+ ARM Only)
+          body: Genuine 32-bit ARM .appx, ARM dependencies, and .cer for Lumia (Windows 10 Mobile 1511+).
           files: |
             windows-mobile/AppPackages/*/MonoBeamW10M_*_ARM.appx
             windows-mobile/AppPackages/*/Dependencies/arm/*.appx
             windows-mobile/MonoBeam_Cert.cer
-            
