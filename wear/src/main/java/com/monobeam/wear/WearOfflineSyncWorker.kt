@@ -214,6 +214,51 @@ object WatchOfflineDownloader {
         }
     }
 
+    fun downloadWorldTiles(
+        context: Context,
+        c: WatchWorldCountry,
+        tilesDir: File,
+        marker: File,
+        rp: WatchRemotePack
+    ) {
+        if (activeJob?.isActive == true) return
+        activeJob = scope.launch {
+            try {
+                downloadState.value = WatchDownloadState(activeSlug = rp.slug, activeName = c.country, progress = 0.05f)
+                val coords = mutableListOf<Triple<Int, Int, Int>>()
+                for (z in c.minZoom..c.maxZoom) {
+                    val maxT = 1 shl z
+                    val x0 = maxOf(0, kotlin.math.floor((c.minLon + 180.0) / 360.0 * maxT).toInt())
+                    val x1 = minOf(maxT - 1, kotlin.math.floor((c.maxLon + 180.0) / 360.0 * maxT).toInt())
+                    val rMax = Math.toRadians(c.maxLat.coerceIn(-82.0, 82.0))
+                    val rMin = Math.toRadians(c.minLat.coerceIn(-82.0, 82.0))
+                    val y0 = maxOf(0, kotlin.math.floor((1.0 - kotlin.math.ln(kotlin.math.tan(rMax) + 1.0 / kotlin.math.cos(rMax)) / Math.PI) / 2.0 * maxT).toInt())
+                    val y1 = minOf(maxT - 1, kotlin.math.floor((1.0 - kotlin.math.ln(kotlin.math.tan(rMin) + 1.0 / kotlin.math.cos(rMin)) / Math.PI) / 2.0 * maxT).toInt())
+                    for (x in x0..x1) for (y in y0..y1) if (coords.size < 180) coords.add(Triple(z, x, y))
+                }
+                var done = 0
+                val total = maxOf(1, coords.size)
+                for ((z, x, y) in coords) {
+                    val out = File(tilesDir, "${z}_${x}_${y}.png")
+                    if (!out.exists()) {
+                        val req = Request.Builder().url("https://tile.openstreetmap.org/$z/$x/$y.png").header("User-Agent", "MonoBeam-Wear/2.0").build()
+                        runCatching { client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.bytes()?.let { out.writeBytes(it) } } }
+                    }
+                    done++
+                    if (done % 5 == 0 || done == total) {
+                        downloadState.value = WatchDownloadState(activeSlug = rp.slug, activeName = c.country, progress = done.toFloat() / total.toFloat())
+                    }
+                }
+                marker.writeText("${c.country}|$done")
+                WearNavBus.syncStatus.value = "${c.country} saved offline"
+            } catch (_: Exception) {
+                WearNavBus.syncStatus.value = "Download paused"
+            } finally {
+                downloadState.value = WatchDownloadState()
+            }
+        }
+    }
+
     fun cancelDownload() {
         activeJob?.cancel()
         activeJob = null
@@ -334,5 +379,49 @@ class WearOfflineSyncWorker(
                 req
             )
         }
+    }
+}
+
+
+data class WatchWorldCountry(
+    val slug: String,
+    val country: String,
+    val continent: String,
+    val minLat: Double,
+    val minLon: Double,
+    val maxLat: Double,
+    val maxLon: Double,
+    val minZoom: Int,
+    val maxZoom: Int
+)
+
+object WatchWorldOffline {
+    fun loadCountries(context: Context): List<WatchWorldCountry> {
+        return runCatching {
+            context.assets.open("world_countries.csv").bufferedReader().useLines { lines ->
+                lines.mapNotNull { line ->
+                    val p = line.split("|")
+                    if (p.size >= 11) {
+                        WatchWorldCountry(
+                            slug = p[0], country = p[3], continent = p[2],
+                            minLat = p[5].toDouble(), minLon = p[6].toDouble(),
+                            maxLat = p[7].toDouble(), maxLon = p[8].toDouble(),
+                            minZoom = p[9].toInt(), maxZoom = minOf(p[10].toInt(), 11)
+                        )
+                    } else null
+                }.toList()
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun markerFile(context: Context, slug: String): File =
+        File(WatchOfflineDownloader.packsDir(context), "world_$slug.done")
+
+    fun downloadCountry(context: Context, c: WatchWorldCountry) {
+        val appCtx = context.applicationContext
+        val tilesDir = File(WatchOfflineDownloader.packsDir(appCtx), "world_${c.slug}").apply { mkdirs() }
+        val marker = markerFile(appCtx, c.slug)
+        val rp = WatchRemotePack(slug = "world_${c.slug}", name = c.country, tilesUrl = "", tilesSizeBytes = 0L)
+        WatchOfflineDownloader.downloadWorldTiles(appCtx, c, tilesDir, marker, rp)
     }
 }

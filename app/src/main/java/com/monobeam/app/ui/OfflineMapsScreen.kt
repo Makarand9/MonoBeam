@@ -28,22 +28,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.data.OfflinePack
+import com.monobeam.app.offline.WorldCountryPack
+import com.monobeam.app.offline.WorldOfflineEngine
 import kotlinx.coroutines.launch
 
 private enum class BrowseLevel { DOWNLOADED, WORLD, CONTINENT, COUNTRY, STATE }
 
 private data class IndiaDistrictEntry(val district: String, val state: String)
 
-private val WORLD_CONTINENTS = linkedMapOf(
-    "Asia" to listOf("India", "Japan", "Singapore", "Thailand", "United Arab Emirates"),
-    "Europe" to listOf("Germany", "France", "United Kingdom", "Italy", "Spain"),
-    "North America" to listOf("United States", "Canada", "Mexico"),
-    "South America" to listOf("Brazil", "Argentina", "Colombia"),
-    "Africa" to listOf("South Africa", "Kenya", "Egypt"),
-    "Australia & Oceania" to listOf("Australia", "New Zealand")
-)
-
-// Maps all 36 Indian States & Union Territories to their covering full-vector + GraphHopper pack slug
 private val INDIA_STATE_TO_PACK_SLUG = linkedMapOf(
     "Andaman and Nicobar Islands" to "eastern-zone",
     "Andhra Pradesh" to "andhra-pradesh",
@@ -90,13 +82,15 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
     val loading by app.packManager.loadingCatalogue.collectAsStateWithLifecycle()
     val status by app.packManager.catalogueStatus.collectAsStateWithLifecycle()
     val autoUpdate by app.store.autoUpdateWifiOnly.collectAsStateWithLifecycle()
+    val worldDl by WorldOfflineEngine.downloadStatus.collectAsStateWithLifecycle()
+    val worldSaved by WorldOfflineEngine.downloadedSlugs.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
     var level by remember { mutableStateOf(BrowseLevel.DOWNLOADED) }
     var selectedContinent by remember { mutableStateOf("") }
     var selectedCountry by remember { mutableStateOf("") }
     var selectedState by remember { mutableStateOf("") }
-    var indiaQuery by remember { mutableStateOf("") }
+    var searchQuery by remember { mutableStateOf("") }
     var includeRouting by remember { mutableStateOf(true) }
 
     val indiaDistricts = remember {
@@ -109,6 +103,21 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
             }
         }.getOrDefault(emptyList())
     }
+    val worldCountries = remember { WorldOfflineEngine.loadWorldCountries(context) }
+    val worldBySlug = remember(worldCountries) { worldCountries.associateBy { it.slug } }
+    val worldByCountry = remember(worldCountries) { worldCountries.associateBy { it.country } }
+    val continents = remember(worldCountries) {
+        val map = linkedMapOf<String, MutableList<String>>()
+        listOf("Asia", "Europe", "Africa", "North America", "South America", "Oceania", "Antarctica").forEach {
+            map[it] = mutableListOf()
+        }
+        map["Asia"]?.add("India")
+        worldCountries.forEach { wc ->
+            map.getOrPut(wc.continent) { mutableListOf() }.add(wc.country)
+        }
+        map.forEach { (_, list) -> list.sort() }
+        map
+    }
     val districtsByState = remember(indiaDistricts) { indiaDistricts.groupBy { it.state } }
     val packsBySlug = remember(packs) { packs.associateBy { it.slug } }
 
@@ -117,7 +126,8 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
     }
 
     val downloadedPacks = remember(packs) { packs.filter { it.downloaded || it.downloading } }
-    val freeSpaceMb = remember(packs) { app.packManager.availableSpaceMb() }
+    val downloadedWorld = remember(worldSaved, worldBySlug) { worldSaved.mapNotNull { worldBySlug[it] }.sortedBy { it.country } }
+    val freeSpaceMb = remember(packs, worldSaved) { app.packManager.availableSpaceMb() }
 
     Column(
         Modifier
@@ -127,6 +137,7 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (level != BrowseLevel.DOWNLOADED) {
                 IconButton(onClick = {
+                    searchQuery = ""
                     level = when (level) {
                         BrowseLevel.STATE -> BrowseLevel.COUNTRY
                         BrowseLevel.COUNTRY -> BrowseLevel.CONTINENT
@@ -141,23 +152,43 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
             Column(Modifier.weight(1f)) {
                 val title = when (level) {
                     BrowseLevel.DOWNLOADED -> "Offline maps"
-                    BrowseLevel.WORLD -> "World"
+                    BrowseLevel.WORLD -> "World (250 countries)"
                     BrowseLevel.CONTINENT -> selectedContinent
                     BrowseLevel.COUNTRY -> selectedCountry
                     BrowseLevel.STATE -> selectedState
                 }
-                Text(title, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 val subtitle = when (level) {
-                    BrowseLevel.DOWNLOADED -> "$status · ${freeSpaceMb} MB free"
-                    BrowseLevel.WORLD -> "Choose a continent · ${freeSpaceMb} MB free"
-                    BrowseLevel.CONTINENT -> "Choose a country"
-                    BrowseLevel.COUNTRY -> if (selectedCountry == "India") "All 36 States & UTs · ${indiaDistricts.size} districts · ${freeSpaceMb} MB free" else "Coming soon"
+                    BrowseLevel.DOWNLOADED -> "${downloadedPacks.size + downloadedWorld.size} saved · ${freeSpaceMb} MB free"
+                    BrowseLevel.WORLD -> "All 7 continents · ${freeSpaceMb} MB free"
+                    BrowseLevel.CONTINENT -> "${continents[selectedContinent]?.size ?: 0} countries & territories"
+                    BrowseLevel.COUNTRY -> if (selectedCountry == "India") "All 36 States & UTs · ${indiaDistricts.size} districts" else "Offline map + A* road routing"
                     BrowseLevel.STATE -> "${districtsByState[selectedState]?.size ?: 0} districts covered offline"
                 }
                 Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
             }
             IconButton(onClick = { scope.launch { app.packManager.refreshCatalogue() } }) {
                 Icon(Icons.Default.Refresh, "Refresh")
+            }
+        }
+
+        if (worldDl.activeSlug != null) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(worldDl.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { WorldOfflineEngine.cancelDownload() }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Default.Close, "Cancel", modifier = Modifier.size(16.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(progress = { worldDl.progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                }
             }
         }
 
@@ -198,15 +229,15 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                 ) {
                     Icon(Icons.Default.Public, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Download maps", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                    Text("Download maps (All 250 countries)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                 }
 
                 Spacer(Modifier.height(14.dp))
 
-                if (downloadedPacks.isEmpty()) {
+                if (downloadedPacks.isEmpty() && downloadedWorld.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Text(
-                            "Nothing downloaded yet. Tap Download maps above to choose your region.",
+                            "Nothing downloaded yet. Tap Download maps above to choose any country or Indian district.",
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )
@@ -222,52 +253,112 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                                 onDelete = { app.packManager.deletePack(pack) }
                             )
                         }
+                        items(downloadedWorld, key = { it.slug }) { wp ->
+                            WorldCountryRowCard(
+                                pack = wp,
+                                downloaded = true,
+                                busy = worldDl.activeSlug != null,
+                                onDownload = { WorldOfflineEngine.startCountryDownload(context, wp, includeRouting) },
+                                onDelete = { WorldOfflineEngine.deleteCountry(context, wp.slug) }
+                            )
+                        }
                     }
                 }
             }
 
             BrowseLevel.WORLD -> {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(WORLD_CONTINENTS.keys.toList()) { continent ->
-                        val count = WORLD_CONTINENTS[continent]?.size ?: 0
-                        HierarchyRowCard(
-                            title = continent,
-                            subtitle = "$count countries",
-                            onClick = {
-                                selectedContinent = continent
-                                level = BrowseLevel.CONTINENT
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text("Search any of 250 countries or 735 Indian districts...", fontSize = 13.sp) },
+                    leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
                             }
-                        )
+                        }
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                val q = searchQuery.trim().lowercase()
+                if (q.isNotEmpty()) {
+                    val matchedCountries = worldCountries.filter { it.country.lowercase().contains(q) || it.state.lowercase().contains(q) }.take(25)
+                    val matchedDistricts = indiaDistricts.filter { it.district.lowercase().contains(q) || it.state.lowercase().contains(q) }.take(25)
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if ("india".contains(q)) {
+                            item {
+                                HierarchyRowCard("India", "All 36 States & UTs (735 districts)") {
+                                    selectedContinent = "Asia"; selectedCountry = "India"; searchQuery = ""; level = BrowseLevel.COUNTRY
+                                }
+                            }
+                        }
+                        items(matchedCountries, key = { it.slug }) { wp ->
+                            WorldCountryRowCard(
+                                pack = wp,
+                                downloaded = worldSaved.contains(wp.slug),
+                                busy = worldDl.activeSlug != null,
+                                onDownload = { WorldOfflineEngine.startCountryDownload(context, wp, includeRouting) },
+                                onDelete = { WorldOfflineEngine.deleteCountry(context, wp.slug) }
+                            )
+                        }
+                        items(matchedDistricts) { d ->
+                            HierarchyRowCard(d.district, "${d.state}, India") {
+                                selectedContinent = "Asia"; selectedCountry = "India"; selectedState = d.state; searchQuery = ""; level = BrowseLevel.STATE
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(continents.keys.toList()) { continent ->
+                            val count = continents[continent]?.size ?: 0
+                            HierarchyRowCard(
+                                title = continent,
+                                subtitle = "$count countries & territories",
+                                onClick = {
+                                    selectedContinent = continent
+                                    level = BrowseLevel.CONTINENT
+                                }
+                            )
+                        }
                     }
                 }
             }
 
             BrowseLevel.CONTINENT -> {
-                val countries = WORLD_CONTINENTS[selectedContinent].orEmpty()
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(countries) { country ->
-                        HierarchyRowCard(
-                            title = country,
-                            subtitle = if (country == "India") "All 36 States & UTs (${indiaDistricts.size} districts) ready" else "Packs coming soon",
-                            onClick = {
-                                selectedCountry = country
-                                level = BrowseLevel.COUNTRY
+                val countriesList = continents[selectedContinent].orEmpty()
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(countriesList) { country ->
+                        if (country == "India") {
+                            HierarchyRowCard(
+                                title = "India",
+                                subtitle = "All 36 States & UTs (${indiaDistricts.size} districts) · Vector + GraphHopper",
+                                onClick = {
+                                    selectedCountry = "India"
+                                    level = BrowseLevel.COUNTRY
+                                }
+                            )
+                        } else {
+                            val wp = worldByCountry[country]
+                            if (wp != null) {
+                                WorldCountryRowCard(
+                                    pack = wp,
+                                    downloaded = worldSaved.contains(wp.slug),
+                                    busy = worldDl.activeSlug != null,
+                                    onDownload = { WorldOfflineEngine.startCountryDownload(context, wp, includeRouting) },
+                                    onDelete = { WorldOfflineEngine.deleteCountry(context, wp.slug) }
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }
 
             BrowseLevel.COUNTRY -> {
-                if (selectedCountry != "India") {
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            "We haven't added $selectedCountry packs yet. Once published to your map-packs release, they'll show up right here automatically.",
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                        )
-                    }
-                } else if (loading && packs.isEmpty()) {
+                if (loading && packs.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()
@@ -277,13 +368,13 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                     }
                 } else {
                     OutlinedTextField(
-                        value = indiaQuery,
-                        onValueChange = { indiaQuery = it },
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
                         placeholder = { Text("Search any Indian state or district (735)...", fontSize = 13.sp) },
                         leadingIcon = { Icon(Icons.Default.Search, null, Modifier.size(18.dp)) },
                         trailingIcon = {
-                            if (indiaQuery.isNotEmpty()) {
-                                IconButton(onClick = { indiaQuery = "" }) {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
                                     Icon(Icons.Default.Close, "Clear", Modifier.size(18.dp))
                                 }
                             }
@@ -305,7 +396,7 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                             Column(Modifier.weight(1f)) {
                                 Text("Include offline routing", fontWeight = FontWeight.Medium, fontSize = 13.sp)
                                 Text(
-                                    if (includeRouting) "Full vector map + GraphHopper turn-by-turn routes" else "Map tiles only (smaller download)",
+                                    if (includeRouting) "Map + offline turn-by-turn routes" else "Map tiles only (smaller download)",
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                                 )
@@ -315,7 +406,7 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                     }
                     Spacer(Modifier.height(10.dp))
 
-                    val q = indiaQuery.trim().lowercase()
+                    val q = searchQuery.trim().lowercase()
                     if (q.isNotEmpty()) {
                         val matchedDistricts = indiaDistricts.filter {
                             it.district.lowercase().contains(q) || it.state.lowercase().contains(q)
@@ -401,6 +492,42 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorldCountryRowCard(
+    pack: WorldCountryPack,
+    downloaded: Boolean,
+    busy: Boolean,
+    onDownload: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(pack.country, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                Text(
+                    if (downloaded) "Saved offline (map + A* road routing)" else "${pack.continent} · Offline map + road routing",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+            }
+            if (downloaded) {
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, "Delete")
+                }
+            } else {
+                IconButton(onClick = onDownload, enabled = !busy) {
+                    Icon(Icons.Default.Download, "Download")
                 }
             }
         }

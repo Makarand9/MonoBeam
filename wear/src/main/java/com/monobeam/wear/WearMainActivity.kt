@@ -538,7 +538,52 @@ private fun WearMonoBeamRoot(
                             Text("Sync from phone", color = Color.White, fontSize = 11.sp)
                         }
                     } else {
-                        if (loadingCat && remoteCatalogue.isEmpty()) {
+                        var showWorldList by remember { mutableStateOf(false) }
+                        val worldList = remember { WatchWorldOffline.loadCountries(context) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { showWorldList = false },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(4.dp)
+                            ) { Text("India (36)", fontSize = 10.sp, color = if (!showWorldList) Color(0xFFFFB000) else Color.White) }
+                            OutlinedButton(
+                                onClick = { showWorldList = true },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(4.dp)
+                            ) { Text("World (249)", fontSize = 10.sp, color = if (showWorldList) Color(0xFFFFB000) else Color.White) }
+                        }
+                        if (showWorldList) {
+                            worldList.forEach { wc ->
+                                val saved = WatchWorldOffline.markerFile(context, wc.slug).exists()
+                                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
+                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(wc.country, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text("${wc.continent} · Offline map", color = Color(0xFF9FA6B0), fontSize = 10.sp)
+                                        }
+                                        if (saved) {
+                                            IconButton(onClick = {
+                                                WatchWorldOffline.markerFile(context, wc.slug).delete()
+                                                File(packsDir, "world_${wc.slug}").deleteRecursively()
+                                                packRefresh++
+                                            }, modifier = Modifier.size(32.dp)) {
+                                                Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFFB000), modifier = Modifier.size(18.dp))
+                                            }
+                                        } else {
+                                            IconButton(
+                                                onClick = { WatchWorldOffline.downloadCountry(context, wc) },
+                                                enabled = dlState.activeSlug == null,
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(Icons.Default.Download, "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (loadingCat && remoteCatalogue.isEmpty()) {
                             CircularProgressIndicator(modifier = Modifier.size(24.dp), color = Color.White)
                             Text("Loading Indian states...", color = Color(0xFFB0B6BE), fontSize = 11.sp)
                         } else if (remoteCatalogue.isEmpty()) {

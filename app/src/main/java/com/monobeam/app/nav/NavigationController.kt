@@ -15,6 +15,7 @@ import com.monobeam.app.data.LatLon
 import com.monobeam.app.data.NavUiState
 import com.monobeam.app.data.SearchResult
 import com.monobeam.app.data.TravelMode
+import com.monobeam.app.offline.WorldOfflineEngine
 import com.monobeam.app.routing.MonoBeamRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -104,7 +105,17 @@ class NavigationController(
         val origin = _state.value.currentLocation ?: LatLon(19.8762, 75.3433)
         scope.launch {
             _state.update { it.copy(calculatingRoute = true, statusMessage = "Working out the best way there") }
-            val (route, warning) = router.calculateRoute(origin, LatLon(dest.lat, dest.lon), _state.value.travelMode)
+            val destLatLon = LatLon(dest.lat, dest.lon)
+            var (route, warning) = router.calculateRoute(origin, destLatLon, _state.value.travelMode)
+            if (route != null) {
+                WorldOfflineEngine.saveRouteToCache(context, origin, destLatLon, _state.value.travelMode, route)
+            } else {
+                val worldOffline = WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
+                if (worldOffline != null) {
+                    route = worldOffline
+                    warning = null
+                }
+            }
             _state.update {
                 it.copy(
                     calculatingRoute = false,
