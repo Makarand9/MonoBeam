@@ -254,7 +254,7 @@ namespace MonoBeamW10M.Services
                             });
                         }
                     }
-                    return new NavRouteResult
+                    var ttRes = new NavRouteResult
                     {
                         Points = pts,
                         Steps = steps,
@@ -262,17 +262,21 @@ namespace MonoBeamW10M.Services
                         TotalDurationSeconds = summary.GetNamedNumber("travelTimeInSeconds"),
                         SourceLabel = string.IsNullOrEmpty(trafficParam) ? "TomTom" : "Live traffic"
                     };
+                    OfflineRoadRouter.SaveRouteToCache(fLat, fLon, tLat, tLon, mode, ttRes);
+                    return ttRes;
                 }
                 catch { }
             }
 
-            // 2. OSRM Public Routing (primary + German OSM mirror fallback)
+            // 2. Free OpenStreetMap OSRM Routing (HTTP + HTTPS mirrors for W10M 1511/1607 TLS compatibility)
             string prof = mode == "Walk" ? "foot" : (mode == "Bike" ? "cycling" : "driving");
             string deProf = mode == "Walk" ? "routed-foot" : (mode == "Bike" ? "routed-bike" : "routed-car");
             string[] osrmUrls = new string[]
             {
-                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
+                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
             };
 
             foreach (string url in osrmUrls)
@@ -281,6 +285,7 @@ namespace MonoBeamW10M.Services
                 {
                     string raw = await _http.GetStringAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
+                    if (!root.ContainsKey("routes") || root["routes"].ValueType != JsonValueType.Array) continue;
                     JsonArray routes = root.GetNamedArray("routes");
                     if (routes.Count == 0) continue;
                     JsonObject r0 = routes.GetObjectAt(0);
@@ -292,29 +297,42 @@ namespace MonoBeamW10M.Services
                         pts.Add(new BasicGeoposition { Latitude = c.GetNumberAt(1), Longitude = c.GetNumberAt(0) });
                     }
                     var steps = new List<RouteStepItem>();
-                    JsonArray sArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("steps");
-                    for (uint i = 0; i < sArr.Count; i++)
+                    if (r0.ContainsKey("legs") && r0["legs"].ValueType == JsonValueType.Array)
                     {
-                        JsonObject s = sArr.GetObjectAt(i);
-                        JsonObject m = s.GetNamedObject("maneuver");
-                        JsonArray loc = m.GetNamedArray("location");
-                        string mod = m.ContainsKey("modifier") ? m.GetNamedString("modifier") : "straight";
-                        string road = s.ContainsKey("name") ? s.GetNamedString("name") : "";
-                        string txt = mod.Contains("left") ? "Turn left" : (mod.Contains("right") ? "Turn right" : "Continue straight");
-                        if (!string.IsNullOrEmpty(road)) txt += " onto " + road;
-                        steps.Add(new RouteStepItem
+                        JsonArray legs = r0.GetNamedArray("legs");
+                        if (legs.Count > 0 && legs.GetObjectAt(0).ContainsKey("steps"))
                         {
-                            Instruction = txt,
-                            Road = road,
-                            Modifier = mod,
-                            DistanceMeters = s.GetNamedNumber("distance"),
-                            Lat = loc.GetNumberAt(1),
-                            Lon = loc.GetNumberAt(0)
-                        });
+                            JsonArray sArr = legs.GetObjectAt(0).GetNamedArray("steps");
+                            for (uint i = 0; i < sArr.Count; i++)
+                            {
+                                JsonObject s = sArr.GetObjectAt(i);
+                                JsonObject m = s.GetNamedObject("maneuver");
+                                JsonArray loc = m.GetNamedArray("location");
+                                string mod = (m.ContainsKey("modifier") && m["modifier"].ValueType == JsonValueType.String) ? m.GetNamedString("modifier") : "straight";
+                                string mtype = (m.ContainsKey("type") && m["type"].ValueType == JsonValueType.String) ? m.GetNamedString("type") : "";
+                                string road = (s.ContainsKey("name") && s["name"].ValueType == JsonValueType.String) ? s.GetNamedString("name") : "";
+                                string txt = mtype == "arrive" ? "Arrive at destination"
+                                    : (mtype == "roundabout" || mtype == "rotary") ? "Enter roundabout"
+                                    : mod.Contains("left") ? "Turn left"
+                                    : mod.Contains("right") ? "Turn right"
+                                    : "Continue straight";
+                                if (!string.IsNullOrEmpty(road) && mtype != "arrive") txt += " onto " + road;
+                                double sDist = (s.ContainsKey("distance") && s["distance"].ValueType == JsonValueType.Number) ? s.GetNamedNumber("distance") : 0.0;
+                                steps.Add(new RouteStepItem
+                                {
+                                    Instruction = txt,
+                                    Road = road,
+                                    Modifier = mod,
+                                    DistanceMeters = sDist,
+                                    Lat = loc.GetNumberAt(1),
+                                    Lon = loc.GetNumberAt(0)
+                                });
+                            }
+                        }
                     }
                     double dur = r0.GetNamedNumber("duration");
                     if (mode == "Motorcycle") dur *= 0.90;
-                    return new NavRouteResult
+                    var osrmRes = new NavRouteResult
                     {
                         Points = pts,
                         Steps = steps,
@@ -322,11 +340,17 @@ namespace MonoBeamW10M.Services
                         TotalDurationSeconds = dur,
                         SourceLabel = "OpenStreetMap"
                     };
+                    OfflineRoadRouter.SaveRouteToCache(fLat, fLon, tLat, tLon, mode, osrmRes);
+                    return osrmRes;
                 }
                 catch { }
             }
 
-            // 3. Offline Direct Fallback (so Start Navigation + OLED + Live Tiles work even with no internet!)
+            // 3. On-device Offline A* Road Routing (downloaded district road graphs + cached routes, W10M 1511+)
+            var offlineRoad = OfflineRoadRouter.TryRouteOffline(fLat, fLon, tLat, tLon, mode);
+            if (offlineRoad != null) return offlineRoad;
+
+            // 4. Offline Direct Fallback (only if offline AND outside downloaded district road packs)
             double dLat = (tLat - fLat) * Math.PI / 180.0;
             double dLon = (tLon - fLon) * Math.PI / 180.0;
             double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +

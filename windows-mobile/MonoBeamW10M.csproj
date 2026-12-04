@@ -43,6 +43,7 @@
     <Compile Include="MainPage.xaml.cs"><DependentUpon>MainPage.xaml</DependentUpon></Compile>
     <Compile Include="Services\MonoBeamServices.cs" />
     <Compile Include="Services\OfflineTileEngine.cs" />
+    <Compile Include="Services\OfflineRoadRouter.cs" />
     <Compile Include="Services\LiveTileService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

@@ -413,6 +413,15 @@ namespace MonoBeamW10M.Services
             };
             lines.AddRange(savedPaths);
             File.WriteAllLines(manifestPath, lines);
+
+            // Also download the compact offline road network for turn-by-turn offline routing (W10M 1511+)
+            try
+            {
+                await OfflineRoadRouter.DownloadRoadGraphAsync(
+                    region.Slug, region.MinLat, region.MinLon, region.MaxLat, region.MaxLon, ct);
+            }
+            catch { }
+
             return true;
         }
 
@@ -430,6 +439,7 @@ namespace MonoBeamW10M.Services
             }
             catch { }
             try { File.Delete(manifestPath); } catch { }
+            OfflineRoadRouter.DeleteRoadGraph(slug);
         }
 
         private async Task<byte[]> TintTrafficTileAmberAsync(byte[] pngBytes)
