@@ -3,6 +3,7 @@ using Windows.UI.Xaml.Shapes;
 using Windows.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -344,8 +345,7 @@ namespace MonoBeamW10M
             }
             catch { }
             _zoom = 15;
-            if (_mapHtmlReady)
-            {
+                        {
                 _viewLat = _curLat; _viewLon = _curLon; SyncMapStateToJs();
             }
             ShowMapStatus(string.Format("You: {0:0.0000}, {1:0.0000}", _curLat, _curLon));
@@ -439,7 +439,7 @@ namespace MonoBeamW10M
 
         private List<string> LoadRecentSearches()
         {
-            var raw = _settings.Values["recent_searches"] as string;
+            var raw = ApplicationData.Current.LocalSettings.Values["recent_searches"] as string;
             if (string.IsNullOrWhiteSpace(raw)) return new List<string>();
             return raw.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Take(10).ToList();
         }
@@ -451,7 +451,7 @@ namespace MonoBeamW10M
             list.RemoveAll(x => string.Equals(x, query, StringComparison.OrdinalIgnoreCase));
             list.Insert(0, query.Trim());
             if (list.Count > 10) list = list.Take(10).ToList();
-            _settings.Values["recent_searches"] = string.Join("|", list);
+            ApplicationData.Current.LocalSettings.Values["recent_searches"] = string.Join("|", list);
         }
 
         private void OpenQuickVoiceFallback(string subtitle)
