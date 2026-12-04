@@ -33,7 +33,7 @@ class PhoneWearListenerService : WearableListenerService() {
                         lat = destLat,
                         lon = destLon
                     )
-                    app.nav.startSyncedFromWatch(
+                    app.navController.startSyncedFromWatch(
                         place = place,
                         mode = mode,
                         sessionId = sessionId,
@@ -51,7 +51,7 @@ class PhoneWearListenerService : WearableListenerService() {
                     val o = JSONObject(raw)
                     val sessionId = o.optString("sessionId", "")
                     if (sessionId.isNotBlank()) {
-                        app.nav.stopFromRemote(sessionId)
+                        app.navController.stopFromRemote(sessionId)
                     }
                 }
             }

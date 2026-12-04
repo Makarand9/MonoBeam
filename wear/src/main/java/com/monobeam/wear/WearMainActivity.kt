@@ -1052,7 +1052,7 @@ private fun WatchMapScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A262B), contentColor = Color.White),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Default.WatchOff, null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.VisibilityOff, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Don't show on watch", fontSize = 12.sp, maxLines = 1)
                     }
