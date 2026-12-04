@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Windows.Data.Json;
 using Windows.Devices.Geolocation;
-using Windows.Foundation.Metadata;
 using Windows.Media.SpeechSynthesis;
 using Windows.Storage;
 using Windows.UI.Xaml.Controls;
@@ -49,10 +47,15 @@ namespace MonoBeamW10M.Services
         public long SizeBytes { get; set; }
         public string UpdatedAt { get; set; }
         public bool IsDownloaded { get; set; }
+        public bool IsFolder { get; set; }
+        public Windows.UI.Xaml.Visibility DeleteButtonVisibility { get { return (!IsFolder && IsDownloaded) ? Windows.UI.Xaml.Visibility.Visible : Windows.UI.Xaml.Visibility.Collapsed; } }
+        public string FolderSubtitle { get; set; }
+
         public string StatusLine
         {
             get
             {
+                if (IsFolder) return FolderSubtitle ?? "";
                 double mb = SizeBytes / (1024.0 * 1024.0);
                 string tag = IsDownloaded ? "Ready offline" : "Tap to download";
                 return string.Format("{0:0.0} MB · {1} · {2}", mb, UpdatedAt, tag);
@@ -80,9 +83,10 @@ namespace MonoBeamW10M.Services
             if (Muted) return;
             try
             {
+                _voicePlayer.Stop();
+                _chimePlayer.Stop();
                 _chimePlayer.Source = new Uri("ms-appx:///Assets/Audio/" + wavName);
                 _chimePlayer.Play();
-                VibrateSoft();
             }
             catch { }
         }
@@ -90,18 +94,22 @@ namespace MonoBeamW10M.Services
         public async Task SpeakAsync(string message, string chimeFirst = null)
         {
             if (Muted) return;
-            if (!string.IsNullOrEmpty(chimeFirst)) PlayChime(chimeFirst);
+            if (!string.IsNullOrEmpty(chimeFirst))
+            {
+                PlayChime(chimeFirst);
+                // Wait cleanly for the chime to ring out before speech starts so W10M audio never crackles
+                await Task.Delay(1350);
+            }
             if (ChimesOnly || string.IsNullOrWhiteSpace(message)) return;
             try
             {
+                _chimePlayer.Stop();
                 SpeechSynthesisStream stream = await _synth.SynthesizeTextToStreamAsync(message);
                 _voicePlayer.SetSource(stream, stream.ContentType);
                 _voicePlayer.Play();
             }
             catch { }
         }
-
-                private void VibrateSoft() { }
     }
 
     public class MonoBeamNetworkService
@@ -110,7 +118,21 @@ namespace MonoBeamW10M.Services
 
         public MonoBeamNetworkService()
         {
-            _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.1");
+            _http.Timeout = TimeSpan.FromMinutes(10);
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.2");
+        }
+
+        public async Task<byte[]> FetchTileBytesAsync(string url)
+        {
+            try
+            {
+                using (HttpResponseMessage resp = await _http.GetAsync(url))
+                {
+                    if (!resp.IsSuccessStatusCode) return null;
+                    return await resp.Content.ReadAsByteArrayAsync();
+                }
+            }
+            catch { return null; }
         }
 
         public async Task<List<PlaceItem>> SearchAsync(string query, double lat, double lon, string tomTomKey)
@@ -308,7 +330,8 @@ namespace MonoBeamW10M.Services
                         DownloadUrl = a.GetNamedString("browser_download_url"),
                         SizeBytes = (long)a.GetNamedNumber("size"),
                         UpdatedAt = a.GetNamedString("updated_at").Substring(0, 10),
-                        IsDownloaded = existing != null
+                        IsDownloaded = existing != null,
+                        IsFolder = false
                     });
                 }
             }
@@ -316,15 +339,54 @@ namespace MonoBeamW10M.Services
             return list;
         }
 
-        public async Task<bool> DownloadOfflinePackAsync(OfflineRegionItem item)
+        public async Task<bool> DeleteOfflinePackAsync(OfflineRegionItem item)
+        {
+            try
+            {
+                StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
+                IStorageItem f = await folder.TryGetItemAsync(item.Slug + "-tiles.pmtiles");
+                if (f != null) await f.DeleteAsync();
+                item.IsDownloaded = false;
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // Streams directly to disk in 64 KB chunks (never runs out of RAM on Lumia!) with live progress callback
+        public async Task<bool> DownloadOfflinePackAsync(OfflineRegionItem item, Action<double, long, long> onProgress)
         {
             try
             {
                 StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
                 string fileName = item.Slug + "-tiles.pmtiles";
                 StorageFile file = await folder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
-                byte[] bytes = await _http.GetByteArrayAsync(item.DownloadUrl);
-                await FileIO.WriteBytesAsync(file, bytes);
+
+                using (HttpResponseMessage resp = await _http.GetAsync(item.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
+                {
+                    if (!resp.IsSuccessStatusCode) return false;
+                    long total = resp.Content.Headers.ContentLength ?? item.SizeBytes;
+                    if (total <= 0) total = 1;
+
+                    using (Stream netStream = await resp.Content.ReadAsStreamAsync())
+                    using (Stream fileStream = await file.OpenStreamForWriteAsync())
+                    {
+                        byte[] buf = new byte[64 * 1024];
+                        long received = 0;
+                        int read;
+                        long lastReport = 0;
+                        while ((read = await netStream.ReadAsync(buf, 0, buf.Length)) > 0)
+                        {
+                            await fileStream.WriteAsync(buf, 0, read);
+                            received += read;
+                            if (received - lastReport >= 256 * 1024 || received >= total)
+                            {
+                                lastReport = received;
+                                double pct = Math.Min(100.0, (received * 100.0) / total);
+                                if (onProgress != null) onProgress(pct, received, total);
+                            }
+                        }
+                    }
+                }
                 item.IsDownloaded = true;
                 return true;
             }
