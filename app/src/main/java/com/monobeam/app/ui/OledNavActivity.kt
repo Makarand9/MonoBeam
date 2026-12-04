@@ -271,7 +271,7 @@ class OledNavActivity : ComponentActivity() {
                             drawPath(path, color = Color.White)
                         }
                     }
-                    val curRoad = nextStep?.roadName.orEmpty().trim()
+                    val curRoad = currentStep?.roadName.orEmpty().trim()
                     if (state.navigating && curRoad.isNotEmpty()) {
                         Spacer(Modifier.height(6.dp))
                         Surface(
