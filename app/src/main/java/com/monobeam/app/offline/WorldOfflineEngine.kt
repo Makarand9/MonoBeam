@@ -223,7 +223,7 @@ object WorldOfflineEngine {
         }
 
         val bbox = String.format(Locale.US, "%.4f,%.4f,%.4f,%.4f", rMinLat, rMinLon, rMaxLat, rMaxLon)
-        val query = "[out:json][timeout:20];way["highway"~"$hwFilter"]($bbox);out geom;"
+        val query = "[out:json][timeout:20];way[\"highway\"~\"$hwFilter\"]($bbox);out geom;"
         val enc = URLEncoder.encode(query, "UTF-8")
         val endpoints = listOf(
             "https://maps.mail.ru/osm/tools/overpass/api/interpreter?data=$enc",
@@ -237,7 +237,7 @@ object WorldOfflineEngine {
                     if (resp.isSuccessful) resp.body?.string() else null
                 }
             }.getOrNull()
-            if (!raw.isNullOrEmpty() && raw.contains(""elements"")) break
+            if (!raw.isNullOrEmpty() && raw.contains("\"elements\"")) break
         }
         if (raw.isNullOrEmpty()) return
 
@@ -251,8 +251,7 @@ object WorldOfflineEngine {
                 if (geom.length() < 2) continue
                 val tags = el.optJSONObject("tags")
                 val name = (tags?.optString("name").orEmpty().ifBlank { tags?.optString("ref").orEmpty() })
-                    .replace("|", " ").replace("
-", "")
+                    .replace("|", " ").replace("\n", "")
                 val hw = tags?.optString("highway", "road").orEmpty().replace("|", "")
                 val sb = StringBuilder("W|$name|$hw|")
                 for (k in 0 until geom.length()) {
@@ -262,8 +261,7 @@ object WorldOfflineEngine {
                 }
                 lines.add(sb.toString())
             }
-            if (lines.size > 1) graphFile(context, pack.slug).writeText(lines.joinToString("
-"))
+            if (lines.size > 1) graphFile(context, pack.slug).writeText(lines.joinToString("\n"))
         }
     }
 
@@ -290,8 +288,7 @@ object WorldOfflineEngine {
                     route.totalDistanceMeters, route.totalDurationSeconds, sb.toString()
                 )
                 existing.add(0, entry)
-                cache.writeText(existing.take(25).joinToString("
-"))
+                cache.writeText(existing.take(25).joinToString("\n"))
             }
         }
     }
