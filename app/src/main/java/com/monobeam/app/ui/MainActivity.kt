@@ -157,129 +157,137 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     }
     val showNavChrome = !navState.navigating && !(activeTab == 0 && navState.selectedPlace != null)
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground
     ) {
-        val contentModifier = when {
-            activeTab == 0 -> Modifier.fillMaxSize()
-            isLandscape -> Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(start = 158.dp)
-            else -> Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(bottom = 74.dp)
-        }
-
-        Box(contentModifier) {
-            when (activeTab) {
-                0 -> MapTabScreen(app, navState, mapTheme, liveTraffic, tomTomKey, onOpenOffline = { activeTab = 1 })
-                1 -> OfflineMapsScreen(app)
-                2 -> SavedPlacesScreen(app) { place ->
-                    app.navController.selectDestination(SearchResult(place.name, place.subtitle, place.lat, place.lon))
-                    activeTab = 0
-                }
-                3 -> SettingsScreen(app)
+        Box(Modifier.fillMaxSize()) {
+            val contentModifier = when {
+                activeTab == 0 -> Modifier.fillMaxSize()
+                isLandscape -> Modifier
+                    .fillMaxSize()
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(start = 158.dp)
+                else -> Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(bottom = 74.dp)
             }
-        }
 
-        if (showNavChrome) {
-            if (isLandscape) {
-                // Landscape: Slim floating vertical navigation rail docked on the left edge
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(if (activeTab == 0) Alignment.BottomStart else Alignment.CenterStart)
-                        .navigationBarsPadding()
-                        .padding(start = 12.dp, bottom = if (activeTab == 0) 12.dp else 0.dp)
-                        .width(136.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            Box(contentModifier) {
+                when (activeTab) {
+                    0 -> MapTabScreen(app, navState, mapTheme, liveTraffic, tomTomKey, onOpenOffline = { activeTab = 1 })
+                    1 -> OfflineMapsScreen(app)
+                    2 -> SavedPlacesScreen(app) { place ->
+                        app.navController.selectDestination(SearchResult(place.name, place.subtitle, place.lat, place.lon))
+                        activeTab = 0
+                    }
+                    3 -> SettingsScreen(app)
+                }
+            }
+
+            if (showNavChrome) {
+                if (isLandscape) {
+                    // Landscape: Slim floating vertical navigation rail docked cleanly inside the display cutout border
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .align(if (activeTab == 0) Alignment.BottomStart else Alignment.CenterStart)
+                            .displayCutoutPadding()
+                            .navigationBarsPadding()
+                            .padding(start = 12.dp, bottom = if (activeTab == 0) 10.dp else 0.dp)
+                            .width(136.dp)
                     ) {
-                        tabs.forEach { (idx, label, icon) ->
-                            val selected = activeTab == idx
-                            Surface(
-                                onClick = { activeTab = idx },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            tabs.forEach { (idx, label, icon) ->
+                                val selected = activeTab == idx
+                                Surface(
+                                    onClick = { activeTab = idx },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Icon(
-                                        icon,
-                                        label,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        label,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                                        maxLines = 1
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            icon,
+                                            label,
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(
+                                            label,
+                                            fontSize = 12.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-            } else {
-                // Portrait: Compact floating rounded bottom pill so ~85% of the screen stays open for the map
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                } else {
+                    // Portrait: Compact floating rounded bottom pill
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .fillMaxWidth()
                     ) {
-                        tabs.forEach { (idx, label, icon) ->
-                            val selected = activeTab == idx
-                            Surface(
-                                onClick = { activeTab = idx },
-                                shape = RoundedCornerShape(22.dp),
-                                color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            tabs.forEach { (idx, label, icon) ->
+                                val selected = activeTab == idx
+                                Surface(
+                                    onClick = { activeTab = idx },
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                                    contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        icon,
-                                        label,
-                                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Text(
-                                        label,
-                                        fontSize = 10.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                                        maxLines = 1
-                                    )
+                                    Column(
+                                        modifier = Modifier.padding(vertical = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            icon,
+                                            label,
+                                            tint = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Text(
+                                            label,
+                                            fontSize = 10.sp,
+                                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -489,7 +497,7 @@ private fun MapTabScreen(
 
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-        // Helper lambdas for clean reuse across portrait & landscape
+        // Shared action lambdas
         val openOled: () -> Unit = {
             context.startActivity(Intent(context, OledNavActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
@@ -497,6 +505,27 @@ private fun MapTabScreen(
             app.store.toggleMapTheme()
             val nextMode = if (app.store.mapTheme.value == MapTheme.LIGHT_MONO) "LIGHT" else "DARK"
             WearSyncManager.sendMapMode(context, nextMode)
+        }
+        val toggleTilt: () -> Unit = {
+            tilted = !tilted
+            val m = mapRef
+            if (m != null) {
+                m.animateCamera(
+                    CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder(m.cameraPosition).tilt(if (tilted) 45.0 else 0.0).build()
+                    ), 300
+                )
+            }
+        }
+        val resetNorth: () -> Unit = {
+            val m = mapRef
+            if (m != null) {
+                m.animateCamera(
+                    CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()
+                    ), 300
+                )
+            }
         }
         val recenterMap: () -> Unit = {
             val loc = state.currentLocation
@@ -512,15 +541,22 @@ private fun MapTabScreen(
             }
             app.store.setVoiceMode(next)
         }
+        val voiceIcon = when (voiceMode) {
+            VoiceMode.MUTED -> Icons.Default.VolumeOff
+            VoiceMode.CHIMES_ONLY -> Icons.Default.NotificationsActive
+            VoiceMode.VOICE_AND_CHIMES -> Icons.Default.VolumeUp
+        }
+        val activeHeading = if (state.navigating) state.headingDegrees else compassHeading
 
         // =========================================================================
         // A. HOME / BROWSE MODE (Not Navigating)
         // =========================================================================
         if (!state.navigating) {
-            // Slim Floating "Where to?" Search Pill (Top-Center in Portrait, Top-Left in Landscape)
+            // Slim Floating "Where to?" Search Pill (Top-Center in Portrait, Top-Left cutout-safe in Landscape)
             Column(
                 Modifier
                     .align(if (isLandscape) Alignment.TopStart else Alignment.TopCenter)
+                    .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier)
                     .statusBarsPadding()
                     .padding(
                         start = 12.dp,
@@ -531,9 +567,10 @@ private fun MapTabScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     tonalElevation = 4.dp,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
                 ) {
                     Row(
                         Modifier
@@ -545,7 +582,7 @@ private fun MapTabScreen(
                         Icon(
                             Icons.Default.Search,
                             null,
-                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                             modifier = Modifier.size(19.dp)
                         )
                         Spacer(Modifier.width(10.dp))
@@ -554,7 +591,7 @@ private fun MapTabScreen(
                                 Text(
                                     "Where to?",
                                     fontSize = 14.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                                     maxLines = 1
                                 )
                             }
@@ -606,7 +643,12 @@ private fun MapTabScreen(
                                 },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Default.Close, "Clear", modifier = Modifier.size(18.dp))
+                                Icon(
+                                    Icons.Default.Close,
+                                    "Clear",
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                         IconButton(
@@ -618,7 +660,12 @@ private fun MapTabScreen(
                             },
                             modifier = Modifier.size(36.dp)
                         ) {
-                            Icon(Icons.Default.Mic, "Voice search", modifier = Modifier.size(19.dp))
+                            Icon(
+                                Icons.Default.Mic,
+                                "Voice search",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(19.dp)
+                            )
                         }
                     }
                 }
@@ -627,8 +674,9 @@ private fun MapTabScreen(
                     Spacer(Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
                     ) {
                         LazyColumn(Modifier.heightIn(max = if (isLandscape) 180.dp else 240.dp)) {
                             items(searchResults) { item ->
@@ -649,10 +697,10 @@ private fun MapTabScreen(
                                         }
                                         .padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
-                                    Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                             }
                         }
                     }
@@ -660,20 +708,21 @@ private fun MapTabScreen(
                     Spacer(Modifier.height(6.dp))
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f))
                     ) {
                         Column {
                             Row(
                                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Recent searches", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.weight(1f))
+                                Text("Recent searches", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
                                 TextButton(onClick = { app.store.clearRecentSearches() }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
-                                    Text("Clear", fontSize = 12.sp)
+                                    Text("Clear", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                             LazyColumn(Modifier.heightIn(max = if (isLandscape) 160.dp else 220.dp)) {
                                 items(recentSearches) { item ->
                                     Row(
@@ -694,19 +743,19 @@ private fun MapTabScreen(
                                             .padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(10.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(item.name, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             if (item.subtitle.isNotBlank()) {
-                                                Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         IconButton(onClick = { app.store.removeRecentSearch(item) }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.Close, "Remove", modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Close, "Remove", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(16.dp))
                                         }
                                     }
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
                                 }
                             }
                         }
@@ -714,35 +763,16 @@ private fun MapTabScreen(
                 }
             }
 
-            // Minimal 3-Button Edge Controls (OLED, Theme, Recenter)
-            Column(
-                modifier = Modifier
-                    .align(if (isLandscape) Alignment.TopEnd else Alignment.CenterEnd)
-                    .then(if (isLandscape) Modifier.statusBarsPadding().padding(top = 10.dp, end = 12.dp) else Modifier.padding(end = 12.dp)),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OledRailButton(onClick = openOled)
-                RailIconButton(
-                    icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    label = "Switch monochrome theme",
-                    onClick = toggleTheme
-                )
-                RailIconButton(
-                    icon = Icons.Default.MyLocation,
-                    label = "My location",
-                    onClick = recenterMap
-                )
-            }
-
             // Route Preview Card (when a destination is selected before starting nav)
             if (state.selectedPlace != null) {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
                     modifier = Modifier
                         .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter)
+                        .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier)
                         .navigationBarsPadding()
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .then(if (isLandscape) Modifier.width(276.dp) else Modifier.fillMaxWidth())
@@ -750,14 +780,21 @@ private fun MapTabScreen(
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(state.selectedPlace.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    state.selectedPlace.name,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                                 Text(
                                     if (state.calculatingRoute) "Working out the best way there"
                                     else state.route?.let {
                                         "${NavigationController.formatDuration(it.totalDurationSeconds)} · ${NavigationController.formatDistance(it.totalDistanceMeters, useImperial)} · ${it.sourceLabel}"
                                     } ?: state.statusMessage,
                                     fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -776,13 +813,13 @@ private fun MapTabScreen(
                                 },
                                 modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(Icons.Default.BookmarkAdd, "Save place", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.BookmarkAdd, "Save place", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                             }
                             IconButton(
                                 onClick = { app.navController.clearDestination() },
                                 modifier = Modifier.size(36.dp)
                             ) {
-                                Icon(Icons.Default.Close, "Close", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.Close, "Close", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
                             }
                         }
 
@@ -824,7 +861,7 @@ private fun MapTabScreen(
             }
         } else {
             // =========================================================================
-            // B. ACTIVE NAVIGATION MODE (Max-Map Portrait + Left-Card Landscape)
+            // B. ACTIVE NAVIGATION MODE (Max-Map Portrait + Cutout-Safe Left-Card Landscape)
             // =========================================================================
             val step = state.route?.steps?.getOrNull(state.currentStepIndex + 1)
                 ?: state.route?.steps?.getOrNull(state.currentStepIndex)
@@ -841,20 +878,17 @@ private fun MapTabScreen(
             val unitLabel = if (useImperial) "mph" else "km/h"
             val overSpeed = speedWarning && state.speedKmh > speedLimitKmh
             val speedColor = if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface
-            val voiceIcon = when (voiceMode) {
-                VoiceMode.MUTED -> Icons.Default.VolumeOff
-                VoiceMode.CHIMES_ONLY -> Icons.Default.NotificationsActive
-                VoiceMode.VOICE_AND_CHIMES -> Icons.Default.VolumeUp
-            }
 
             if (isLandscape) {
-                // LANDSCAPE ACTIVE NAV: Slim floating vertical HUD card on the left edge (~75% right side open for map!)
+                // LANDSCAPE ACTIVE NAV: Slim floating vertical HUD card docked cleanly inside cutout border
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
                     modifier = Modifier
                         .align(Alignment.CenterStart)
+                        .displayCutoutPadding()
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(start = 12.dp, top = 8.dp, bottom = 8.dp)
@@ -864,13 +898,13 @@ private fun MapTabScreen(
                         modifier = Modifier.padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Top: Turn arrow + Distance + Cue + Lane guidance
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(turnIcon, null, Modifier.size(30.dp))
+                            Icon(turnIcon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(30.dp))
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial),
+                                    color = MaterialTheme.colorScheme.onSurface,
                                     fontSize = 21.sp,
                                     fontWeight = FontWeight.Bold,
                                     lineHeight = 23.sp
@@ -886,25 +920,24 @@ private fun MapTabScreen(
                         }
                         LaneGuidanceBar(step?.modifier ?: "straight")
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
 
-                        // Middle: ETA + Distance + Arrival
                         Column {
                             Text(
                                 NavigationController.formatDuration(state.remainingSeconds),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrival",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                             )
                         }
 
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                        HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
 
-                        // Bottom: End nav (X) + Voice toggle + Compact Circular Speedometer
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -914,20 +947,15 @@ private fun MapTabScreen(
                                 onClick = { app.navController.stopNavigation() },
                                 modifier = Modifier.size(38.dp)
                             ) {
-                                Icon(Icons.Default.Close, "End navigation", modifier = Modifier.size(22.dp))
-                            }
-                            IconButton(
-                                onClick = cycleVoice,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Icon(voiceIcon, "Voice guidance mode", modifier = Modifier.size(20.dp))
+                                Icon(Icons.Default.Close, "End navigation", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
                             }
                             Surface(
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.background,
+                                contentColor = speedColor,
                                 border = BorderStroke(
                                     if (overSpeed) 2.dp else 1.dp,
-                                    if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
+                                    if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)
                                 ),
                                 modifier = Modifier.size(46.dp)
                             ) {
@@ -936,34 +964,18 @@ private fun MapTabScreen(
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     Text("$dispSpeed", color = speedColor, fontSize = 16.sp, fontWeight = FontWeight.Bold, lineHeight = 17.sp)
-                                    Text(unitLabel, color = speedColor.copy(alpha = 0.65f), fontSize = 8.sp, lineHeight = 9.sp)
+                                    Text(unitLabel, color = speedColor.copy(alpha = 0.7f), fontSize = 8.sp, lineHeight = 9.sp)
                                 }
                             }
                         }
                     }
                 }
-
-                // Landscape Top-Right: Only OLED + Recenter
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(top = 10.dp, end = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OledRailButton(onClick = openOled)
-                    RailIconButton(
-                        icon = Icons.Default.MyLocation,
-                        label = "My location",
-                        onClick = recenterMap
-                    )
-                }
             } else {
-                // PORTRAIT ACTIVE NAV: Slim top turn card + 3 right buttons + speedometer + tight floating bottom ETA pill
+                // PORTRAIT ACTIVE NAV: Slim top turn card + circular speedometer + tight floating bottom ETA pill
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
@@ -975,11 +987,12 @@ private fun MapTabScreen(
                         Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(turnIcon, null, Modifier.size(30.dp))
+                        Icon(turnIcon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(30.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 22.sp,
                                 fontWeight = FontWeight.Bold,
                                 lineHeight = 24.sp
@@ -997,34 +1010,14 @@ private fun MapTabScreen(
                     }
                 }
 
-                // Right-hand 3 Driving Buttons (OLED, Recenter, Speaker)
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OledRailButton(onClick = openOled)
-                    RailIconButton(
-                        icon = Icons.Default.MyLocation,
-                        label = "My location",
-                        onClick = recenterMap
-                    )
-                    RailIconButton(
-                        icon = voiceIcon,
-                        label = "Voice guidance mode",
-                        onClick = cycleVoice
-                    )
-                }
-
                 // Circular Speedometer (bottom-left above ETA pill)
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    contentColor = speedColor,
                     border = BorderStroke(
                         if (overSpeed) 2.5.dp else 1.dp,
-                        if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)
+                        if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f)
                     ),
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1034,14 +1027,15 @@ private fun MapTabScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text("$dispSpeed", color = speedColor, fontSize = 18.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp)
-                        Text(unitLabel, color = speedColor.copy(alpha = 0.65f), fontSize = 9.sp, lineHeight = 10.sp)
+                        Text(unitLabel, color = speedColor.copy(alpha = 0.7f), fontSize = 9.sp, lineHeight = 10.sp)
                     }
                 }
 
                 // Tight Floating Rounded Bottom ETA Pill
                 Surface(
                     shape = RoundedCornerShape(26.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -1060,11 +1054,12 @@ private fun MapTabScreen(
                             onClick = { app.navController.stopNavigation() },
                             modifier = Modifier.size(38.dp)
                         ) {
-                            Icon(Icons.Default.Close, "End navigation", modifier = Modifier.size(21.dp))
+                            Icon(Icons.Default.Close, "End navigation", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(21.dp))
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
                                 NavigationController.formatDuration(state.remainingSeconds),
+                                color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.Bold,
                                 lineHeight = 20.sp
@@ -1072,12 +1067,96 @@ private fun MapTabScreen(
                             Text(
                                 "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrival",
                                 fontSize = 12.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                             )
                         }
                         Spacer(Modifier.size(38.dp))
                     }
                 }
+            }
+        }
+
+        // =========================================================================
+        // C. ALL 6 RIGHT-SIDE TOGGLES (Available in BOTH Portrait & Landscape,
+        //    Home & Active Navigation, safely clear of display cutout & status bar)
+        // =========================================================================
+        if (isLandscape) {
+            // Compact 2x3 cluster on right edge so all 6 toggles fit cleanly in horizontal orientation
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .displayCutoutPadding()
+                    .statusBarsPadding()
+                    .padding(top = 10.dp, end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OledRailButton(onClick = openOled)
+                    RailIconButton(
+                        icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        label = "Switch monochrome theme",
+                        onClick = toggleTheme
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    RailIconButton(
+                        icon = Icons.Default.ViewInAr,
+                        label = "Toggle tilt",
+                        onClick = toggleTilt
+                    )
+                    MonoCompassBadge(
+                        headingDegrees = activeHeading,
+                        onClick = resetNorth
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    RailIconButton(
+                        icon = Icons.Default.MyLocation,
+                        label = "My location",
+                        onClick = recenterMap
+                    )
+                    RailIconButton(
+                        icon = voiceIcon,
+                        label = "Voice guidance mode",
+                        onClick = cycleVoice
+                    )
+                }
+            }
+        } else {
+            // Portrait: Clean single vertical column of all 6 toggles
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                OledRailButton(onClick = openOled)
+                RailIconButton(
+                    icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    label = "Switch monochrome theme",
+                    onClick = toggleTheme
+                )
+                RailIconButton(
+                    icon = Icons.Default.ViewInAr,
+                    label = "Toggle tilt",
+                    onClick = toggleTilt
+                )
+                MonoCompassBadge(
+                    headingDegrees = activeHeading,
+                    onClick = resetNorth
+                )
+                RailIconButton(
+                    icon = Icons.Default.MyLocation,
+                    label = "My location",
+                    onClick = recenterMap
+                )
+                RailIconButton(
+                    icon = voiceIcon,
+                    label = "Voice guidance mode",
+                    onClick = cycleVoice
+                )
             }
         }
     }
@@ -1087,13 +1166,14 @@ private fun MapTabScreen(
 private fun OledRailButton(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(13.dp),
         color = Color.Black,
+        contentColor = Color.White,
         border = BorderStroke(1.5.dp, Color(0xFFFFB000)),
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier.size(42.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(19.dp)) {
+            Canvas(Modifier.size(18.dp)) {
                 drawCircle(color = Color.White, style = Stroke(width = 1.6.dp.toPx()))
                 drawArc(color = Color.White, startAngle = -90f, sweepAngle = 180f, useCenter = true)
             }
@@ -1105,13 +1185,14 @@ private fun OledRailButton(onClick: () -> Unit) {
 private fun RailIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
-        modifier = Modifier.size(44.dp)
+        shape = RoundedCornerShape(13.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+        modifier = Modifier.size(42.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, label, Modifier.size(20.dp))
+            Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(20.dp))
         }
     }
 }
