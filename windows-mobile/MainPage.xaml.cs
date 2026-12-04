@@ -908,8 +908,8 @@ namespace MonoBeamW10M
             if (_geolocator != null) try { _geolocator.MovementThreshold = 10; } catch { }
             ApplyThemeAndLoadMap();
             if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
-            PushLiveTileUpdate();
             else ResetOledIdleText();
+            PushLiveTileUpdate();
         }
 
         private int _oledDimLevel = 0;
