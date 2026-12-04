@@ -139,7 +139,7 @@ class NavigationController(
             }
             WearSyncManager.sendVoiceCue(context, text, chimeKind)
         } else {
-            speakCue(text, chime)
+            audio.speak(text, chime)
         }
     }
 

@@ -186,6 +186,15 @@ private fun WearMonoBeamRoot(
         mutableStateOf(runCatching { WatchMapMode.valueOf(initial) }.getOrDefault(WatchMapMode.DARK))
     }
     var recentPlaces by remember { mutableStateOf(loadWatchRecentPlaces(prefs)) }
+    var autoLaunch by remember { mutableStateOf(prefs.getBoolean("auto_launch", true)) }
+    var useMiles by remember { mutableStateOf(prefs.getBoolean("use_miles", false)) }
+    var voiceMode by remember { mutableIntStateOf(prefs.getInt("watch_voice_mode", 0)) } // 0=Voice+Chimes, 1=Chimes, 2=Muted
+    var recents by remember {
+        mutableStateOf((prefs.getString("watch_recents", "") ?: "").split("|").filter { it.isNotBlank() })
+    }
+    var watchRoutePts by remember { mutableStateOf<List<LatLng>>(emptyList()) }
+    var watchBannerText by remember { mutableStateOf<String?>(null) }
+
     LaunchedEffect(syncedModeStr) {
         val target = when (syncedModeStr) {
             "LIGHT" -> WatchMapMode.LIGHT
@@ -205,14 +214,6 @@ private fun WearMonoBeamRoot(
         val cue = incomingVoiceCue ?: return@LaunchedEffect
         wearAudio.speakWithChime(cue.second, voiceMode, isRouteStart = cue.third)
     }
-    var autoLaunch by remember { mutableStateOf(prefs.getBoolean("auto_launch", true)) }
-    var useMiles by remember { mutableStateOf(prefs.getBoolean("use_miles", false)) }
-    var voiceMode by remember { mutableIntStateOf(prefs.getInt("watch_voice_mode", 0)) } // 0=Voice+Chimes, 1=Chimes, 2=Muted
-    var recents by remember {
-        mutableStateOf((prefs.getString("watch_recents", "") ?: "").split("|").filter { it.isNotBlank() })
-    }
-    var watchRoutePts by remember { mutableStateOf<List<LatLng>>(emptyList()) }
-    var watchBannerText by remember { mutableStateOf<String?>(null) }
 
     var clockText by remember { mutableStateOf(DateFormat.getTimeFormat(context).format(Date())) }
     LaunchedEffect(Unit) {
