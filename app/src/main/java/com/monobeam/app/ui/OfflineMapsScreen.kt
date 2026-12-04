@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Public
@@ -49,12 +50,14 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
     var level by remember { mutableStateOf(BrowseLevel.DOWNLOADED) }
     var selectedContinent by remember { mutableStateOf("") }
     var selectedCountry by remember { mutableStateOf("") }
+    var includeRouting by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         if (packs.isEmpty()) app.packManager.refreshCatalogue()
     }
 
     val downloadedPacks = remember(packs) { packs.filter { it.downloaded || it.downloading } }
+    val freeSpaceMb = remember(packs) { app.packManager.availableSpaceMb() }
 
     Column(
         Modifier
@@ -84,23 +87,22 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                 }
                 Text(title, fontSize = 23.sp, fontWeight = FontWeight.Bold)
                 val subtitle = when (level) {
-                    BrowseLevel.DOWNLOADED -> status
-                    BrowseLevel.WORLD -> "Choose a continent"
+                    BrowseLevel.DOWNLOADED -> "$status · ${freeSpaceMb} MB free"
+                    BrowseLevel.WORLD -> "Choose a continent · ${freeSpaceMb} MB free"
                     BrowseLevel.CONTINENT -> "Choose a country"
-                    BrowseLevel.COUNTRY -> "Choose states to keep ready offline"
+                    BrowseLevel.COUNTRY -> if (selectedCountry == "India") "${packs.size} states & zones · ${freeSpaceMb} MB free" else "Coming soon"
                 }
-                Text(subtitle, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
             }
             IconButton(onClick = { scope.launch { app.packManager.refreshCatalogue() } }) {
                 Icon(Icons.Default.Refresh, "Refresh")
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         when (level) {
             BrowseLevel.DOWNLOADED -> {
-                // Wi-Fi auto-update toggle
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -152,7 +154,9 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                         items(downloadedPacks, key = { it.slug }) { pack ->
                             PackRowCard(
                                 pack = pack,
-                                onDownload = { scope.launch { app.packManager.downloadPack(pack) } },
+                                includeRouting = includeRouting,
+                                onDownload = { app.packManager.startDownload(pack, includeRouting) },
+                                onCancel = { app.packManager.cancelDownload(pack.slug) },
                                 onDelete = { app.packManager.deletePack(pack) }
                             )
                         }
@@ -211,11 +215,35 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                         }
                     }
                 } else {
+                    // Toggle: Include offline turn-by-turn routing (saves ~30-40% size if turned off)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Include offline routing", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                Text(
+                                    if (includeRouting) "Map + offline turn-by-turn routes" else "Map tiles only (smaller download)",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                )
+                            }
+                            Switch(checked = includeRouting, onCheckedChange = { includeRouting = it })
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         items(packs, key = { it.slug }) { pack ->
                             PackRowCard(
                                 pack = pack,
-                                onDownload = { scope.launch { app.packManager.downloadPack(pack) } },
+                                includeRouting = includeRouting,
+                                onDownload = { app.packManager.startDownload(pack, includeRouting) },
+                                onCancel = { app.packManager.cancelDownload(pack.slug) },
                                 onDelete = { app.packManager.deletePack(pack) }
                             )
                         }
@@ -245,8 +273,22 @@ private fun HierarchyRowCard(title: String, subtitle: String, onClick: () -> Uni
 }
 
 @Composable
-private fun PackRowCard(pack: OfflinePack, onDownload: () -> Unit, onDelete: () -> Unit) {
-    val totalMb = (pack.tilesSizeBytes + pack.routingSizeBytes) / (1024.0 * 1024.0)
+private fun PackRowCard(
+    pack: OfflinePack,
+    includeRouting: Boolean,
+    onDownload: () -> Unit,
+    onCancel: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val tilesMb = pack.tilesSizeBytes / (1024.0 * 1024.0)
+    val routingMb = pack.routingSizeBytes / (1024.0 * 1024.0)
+    val selectedMb = tilesMb + if (includeRouting && !pack.routingUrl.isNullOrBlank()) routingMb else 0.0
+    val sizeText = if (includeRouting && routingMb > 0.1) {
+        String.format("%.1f MB (Map %.1f + Routing %.1f) · %s", selectedMb, tilesMb, routingMb, pack.updatedAt.ifBlank { "OSM" })
+    } else {
+        String.format("%.1f MB (Map only) · %s", tilesMb, pack.updatedAt.ifBlank { "OSM" })
+    }
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -257,13 +299,28 @@ private fun PackRowCard(pack: OfflinePack, onDownload: () -> Unit, onDelete: () 
                 Column(Modifier.weight(1f)) {
                     Text(pack.displayName, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     Text(
-                        String.format("%.1f MB · %s", totalMb, pack.updatedAt.ifBlank { "OSM" }),
+                        sizeText,
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
                     )
+                    if (pack.statusNote.isNotBlank()) {
+                        Text(
+                            pack.statusNote,
+                            fontSize = 11.sp,
+                            color = Color(0xFFFFB000)
+                        )
+                    }
                 }
                 if (pack.downloading) {
-                    Text("${(pack.progress * 100).toInt()}%", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    val dlMb = pack.downloadedBytes / (1024.0 * 1024.0)
+                    val totMb = pack.totalDownloadBytes.coerceAtLeast(1L) / (1024.0 * 1024.0)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("${(pack.progress * 100).toInt()}%", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(String.format("%.0f/%.0f MB", dlMb, totMb), fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    }
+                    IconButton(onClick = onCancel) {
+                        Icon(Icons.Default.Close, "Pause download")
+                    }
                 } else if (pack.downloaded) {
                     if (pack.updateAvailable) {
                         IconButton(onClick = onDownload) {

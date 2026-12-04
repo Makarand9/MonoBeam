@@ -8,21 +8,32 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.google.android.gms.wearable.Wearable
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.audio.MonoBeamAudio
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.data.MonoBeamStore
 import com.monobeam.app.data.OfflinePack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
@@ -31,9 +42,16 @@ class OfflinePackManager(
     private val store: MonoBeamStore,
     private val audio: MonoBeamAudio
 ) {
+    // Application-scoped coroutine scope so downloads survive screen changes and tab switches!
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(180, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
 
     private val packsRoot = File(context.filesDir, "monobeam_packs").apply { mkdirs() }
@@ -46,6 +64,8 @@ class OfflinePackManager(
 
     private val _catalogueStatus = MutableStateFlow("Nothing downloaded yet. Pick an area and we'll keep it ready offline.")
     val catalogueStatus: StateFlow<String> = _catalogueStatus.asStateFlow()
+
+    fun availableSpaceMb(): Long = packsRoot.usableSpace / (1024L * 1024L)
 
     fun activePmtilesFile(): File? =
         packsRoot.listFiles()?.firstOrNull { it.name.endsWith("-tiles.pmtiles") && it.length() > 1024 }
@@ -62,7 +82,7 @@ class OfflinePackManager(
             val req = Request.Builder()
                 .url("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs")
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "MonoBeam-Android/1.0")
+                .header("User-Agent", "MonoBeam-Android/1.3")
                 .build()
             val body = client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("Catalogue unavailable (${resp.code})")
@@ -92,6 +112,7 @@ class OfflinePackManager(
                 }
             }
 
+            val existingBySlug = _packs.value.associateBy { it.slug }
             val built = tilesMap.keys.sorted().map { slug ->
                 val (tUrl, tSize, updatedAt) = tilesMap.getValue(slug)
                 val (rUrl, rSize) = routeMap[slug] ?: (null to 0L)
@@ -99,6 +120,8 @@ class OfflinePackManager(
                 val downloaded = localTiles.exists() && localTiles.length() > 1024
                 val savedDate = store.getPackUpdatedAt(slug)
                 val updateAvail = downloaded && savedDate != null && updatedAt.isNotBlank() && savedDate != updatedAt
+                val prev = existingBySlug[slug]
+                val isDownloading = activeJobs[slug]?.isActive == true
                 OfflinePack(
                     slug = slug,
                     displayName = slug.split("-").joinToString(" ") { w ->
@@ -110,7 +133,12 @@ class OfflinePackManager(
                     routingSizeBytes = rSize,
                     updatedAt = updatedAt,
                     downloaded = downloaded,
-                    updateAvailable = updateAvail
+                    updateAvailable = updateAvail,
+                    downloading = isDownloading,
+                    progress = if (isDownloading) prev?.progress ?: 0.02f else if (downloaded) 1f else 0f,
+                    downloadedBytes = if (isDownloading) prev?.downloadedBytes ?: 0L else 0L,
+                    totalDownloadBytes = if (isDownloading) prev?.totalDownloadBytes ?: (tSize + rSize) else (tSize + rSize),
+                    statusNote = if (isDownloading) prev?.statusNote.orEmpty() else ""
                 )
             }
             _packs.value = built
@@ -119,6 +147,7 @@ class OfflinePackManager(
             } else {
                 "Nothing downloaded yet. Pick an area and we'll keep it ready offline."
             }
+            pushOfflineManifestToWatch()
         } catch (e: Exception) {
             _catalogueStatus.value = "You're offline, and that's fine. Showing maps already on your device."
             loadLocalOnlyPacks()
@@ -129,7 +158,7 @@ class OfflinePackManager(
 
     private fun loadLocalOnlyPacks() {
         val local = packsRoot.listFiles()
-            ?.filter { it.name.endsWith("-tiles.pmtiles") }
+            ?.filter { it.name.endsWith("-tiles.pmtiles") && it.length() > 1024 }
             ?.map { f ->
                 val slug = f.name.removeSuffix("-tiles.pmtiles")
                 OfflinePack(
@@ -146,27 +175,82 @@ class OfflinePackManager(
         if (local.isNotEmpty()) _packs.value = local
     }
 
-    suspend fun downloadPack(pack: OfflinePack) = withContext(Dispatchers.IO) {
-        updatePackState(pack.slug) { it.copy(downloading = true, progress = 0.02f) }
+    fun startDownload(pack: OfflinePack, includeRouting: Boolean = true) {
+        if (activeJobs[pack.slug]?.isActive == true) return
+        val job = downloadScope.launch {
+            downloadPack(pack, includeRouting)
+        }
+        activeJobs[pack.slug] = job
+        job.invokeOnCompletion { activeJobs.remove(pack.slug) }
+    }
+
+    fun cancelDownload(slug: String) {
+        activeJobs.remove(slug)?.cancel()
+        updatePackState(slug) {
+            it.copy(downloading = false, progress = 0f, downloadedBytes = 0L, statusNote = "Paused (partial file kept for resume)")
+        }
+        _catalogueStatus.value = "Download paused. Tap Download again to resume where it left off."
+    }
+
+    suspend fun downloadPack(pack: OfflinePack, includeRouting: Boolean = true) = withContext(Dispatchers.IO) {
+        val wantRouting = includeRouting && !pack.routingUrl.isNullOrBlank()
+        val totalExpected = (pack.tilesSizeBytes + if (wantRouting) pack.routingSizeBytes else 0L).coerceAtLeast(1L)
+        val requiredFreeBytes = pack.tilesSizeBytes + (if (wantRouting) pack.routingSizeBytes * 3L else 0L) + 50L * 1024L * 1024L
+
+        if (packsRoot.usableSpace < requiredFreeBytes) {
+            val needMb = requiredFreeBytes / (1024L * 1024L)
+            val freeMb = availableSpaceMb()
+            updatePackState(pack.slug) {
+                it.copy(downloading = false, progress = 0f, statusNote = "Need ~${needMb} MB free (${freeMb} MB available)")
+            }
+            _catalogueStatus.value = "Not enough free storage for ${pack.displayName} (need ~${needMb} MB, have ${freeMb} MB)."
+            return@withContext
+        }
+
+        updatePackState(pack.slug) {
+            it.copy(
+                downloading = true,
+                progress = 0.01f,
+                downloadedBytes = 0L,
+                totalDownloadBytes = totalExpected,
+                statusNote = "Downloading map tiles..."
+            )
+        }
         try {
             val tilesFile = File(packsRoot, "${pack.slug}-tiles.pmtiles")
             val tmpTiles = File(packsRoot, "${pack.slug}-tiles.tmp")
-            val totalExpected = (pack.tilesSizeBytes + pack.routingSizeBytes).coerceAtLeast(1L)
             var downloadedSoFar = 0L
 
-            streamToFile(pack.tilesUrl, tmpTiles) { delta ->
-                downloadedSoFar += delta
-                updatePackState(pack.slug) { it.copy(progress = (downloadedSoFar.toFloat() / totalExpected).coerceIn(0.02f, 0.96f)) }
+            streamToFileResumable(pack.tilesUrl, tmpTiles, pack.tilesSizeBytes) { fileBytes ->
+                downloadedSoFar = fileBytes
+                updatePackState(pack.slug) {
+                    it.copy(
+                        downloadedBytes = downloadedSoFar,
+                        totalDownloadBytes = totalExpected,
+                        progress = (downloadedSoFar.toFloat() / totalExpected).coerceIn(0.01f, if (wantRouting) 0.68f else 0.98f),
+                        statusNote = "Map tiles"
+                    )
+                }
             }
             if (tilesFile.exists()) tilesFile.delete()
             tmpTiles.renameTo(tilesFile)
+            store.setPackUpdatedAt(pack.slug, pack.updatedAt)
 
-            if (!pack.routingUrl.isNullOrBlank()) {
-                val tmpZip = File(packsRoot, "${pack.slug}-routing.zip")
-                streamToFile(pack.routingUrl, tmpZip) { delta ->
-                    downloadedSoFar += delta
-                    updatePackState(pack.slug) { it.copy(progress = (downloadedSoFar.toFloat() / totalExpected).coerceIn(0.02f, 0.98f)) }
+            if (wantRouting && !pack.routingUrl.isNullOrBlank()) {
+                val tmpZip = File(packsRoot, "${pack.slug}-routing.zip.tmp")
+                val baseBytes = pack.tilesSizeBytes
+                streamToFileResumable(pack.routingUrl, tmpZip, pack.routingSizeBytes) { zipBytes ->
+                    val combined = baseBytes + zipBytes
+                    updatePackState(pack.slug) {
+                        it.copy(
+                            downloadedBytes = combined,
+                            totalDownloadBytes = totalExpected,
+                            progress = (combined.toFloat() / totalExpected).coerceIn(0.68f, 0.95f),
+                            statusNote = "Offline routing"
+                        )
+                    }
                 }
+                updatePackState(pack.slug) { it.copy(progress = 0.96f, statusNote = "Unpacking routing...") }
                 val outDir = File(packsRoot, "${pack.slug}-routing")
                 if (outDir.exists()) outDir.deleteRecursively()
                 outDir.mkdirs()
@@ -174,26 +258,74 @@ class OfflinePackManager(
                 tmpZip.delete()
             }
 
-            store.setPackUpdatedAt(pack.slug, pack.updatedAt)
             updatePackState(pack.slug) {
-                it.copy(downloaded = true, updateAvailable = false, downloading = false, progress = 1f)
+                it.copy(
+                    downloaded = true,
+                    updateAvailable = false,
+                    downloading = false,
+                    progress = 1f,
+                    downloadedBytes = totalExpected,
+                    totalDownloadBytes = totalExpected,
+                    statusNote = ""
+                )
             }
             audio.playChime(MonoChime.PACK_DONE)
-            com.monobeam.app.nav.WearSyncManager.sendOfflinePackManifest(context, _packs.value)
             _catalogueStatus.value = "All set. ${pack.displayName} is ready offline."
+            pushOfflineManifestToWatch()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            updatePackState(pack.slug) { it.copy(downloading = false, progress = 0f) }
-            _catalogueStatus.value = "Couldn't finish ${pack.displayName} right now. Check your connection and try again."
+            val mapReady = File(packsRoot, "${pack.slug}-tiles.pmtiles").let { it.exists() && it.length() > 1024 }
+            updatePackState(pack.slug) {
+                it.copy(
+                    downloaded = mapReady,
+                    downloading = false,
+                    progress = if (mapReady) 1f else 0f,
+                    statusNote = if (mapReady) "Map saved; tap Update to retry routing" else "Interrupted — tap Download to resume"
+                )
+            }
+            _catalogueStatus.value = if (mapReady) {
+                "${pack.displayName} map tiles saved! Tap again to finish offline routing."
+            } else {
+                "Paused ${pack.displayName}: ${e.message ?: "connection dropped"}. Tap Download to resume."
+            }
+            if (mapReady) pushOfflineManifestToWatch()
         }
     }
 
     fun deletePack(pack: OfflinePack) {
+        activeJobs.remove(pack.slug)?.cancel()
         File(packsRoot, "${pack.slug}-tiles.pmtiles").delete()
+        File(packsRoot, "${pack.slug}-tiles.tmp").delete()
+        File(packsRoot, "${pack.slug}-routing.zip.tmp").delete()
         File(packsRoot, "${pack.slug}-routing").deleteRecursively()
         store.setPackUpdatedAt(pack.slug, null)
-        updatePackState(pack.slug) { it.copy(downloaded = false, updateAvailable = false, progress = 0f) }
+        updatePackState(pack.slug) {
+            it.copy(downloaded = false, updateAvailable = false, downloading = false, progress = 0f, downloadedBytes = 0L, statusNote = "")
+        }
         _catalogueStatus.value = "Removed ${pack.displayName} from this device."
-        com.monobeam.app.nav.WearSyncManager.sendOfflinePackManifest(context, _packs.value)
+        pushOfflineManifestToWatch()
+    }
+
+    fun pushOfflineManifestToWatch() {
+        runCatching {
+            val arr = JSONArray()
+            _packs.value.filter { it.downloaded && it.tilesUrl.isNotBlank() }.forEach { p ->
+                arr.put(JSONObject().apply {
+                    put("slug", p.slug)
+                    put("name", p.displayName)
+                    put("tilesUrl", p.tilesUrl)
+                    put("tilesSizeBytes", p.tilesSizeBytes)
+                    put("updatedAt", p.updatedAt)
+                })
+            }
+            val payload = arr.toString().toByteArray(Charsets.UTF_8)
+            Wearable.getNodeClient(context).connectedNodes.addOnSuccessListener { nodes ->
+                nodes.forEach { node ->
+                    Wearable.getMessageClient(context).sendMessage(node.id, "/monobeam/offline_manifest", payload)
+                }
+            }
+        }
     }
 
     fun scheduleAutoUpdates(enabled: Boolean) {
@@ -219,28 +351,67 @@ class OfflinePackManager(
         _packs.value = _packs.value.map { if (it.slug == slug) transform(it) else it }
     }
 
-    private fun streamToFile(url: String, dest: File, onDelta: (Long) -> Unit) {
-        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
-        client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) error("Download failed (${resp.code})")
-            val body = resp.body ?: error("Empty body")
-            body.byteStream().use { input ->
-                FileOutputStream(dest).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    var read: Int
-                    var acc = 0L
-                    while (input.read(buf).also { read = it } != -1) {
-                        output.write(buf, 0, read)
-                        acc += read
-                        if (acc >= 256 * 1024) {
-                            onDelta(acc)
-                            acc = 0L
+    private suspend fun streamToFileResumable(
+        url: String,
+        dest: File,
+        expectedSize: Long,
+        onBytesWritten: (Long) -> Unit
+    ) {
+        var lastError: Exception? = null
+        for (attempt in 1..3) {
+            try {
+                var existing = if (dest.exists()) dest.length() else 0L
+                if (expectedSize > 0 && existing > expectedSize) {
+                    dest.delete()
+                    existing = 0L
+                }
+                if (expectedSize > 0 && existing == expectedSize) {
+                    onBytesWritten(existing)
+                    return
+                }
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "MonoBeam-Android/1.3")
+                if (existing > 0) {
+                    reqBuilder.header("Range", "bytes=$existing-")
+                }
+                client.newCall(reqBuilder.build()).execute().use { resp ->
+                    val isPartial = resp.code == 206
+                    if (!resp.isSuccessful && resp.code != 206) {
+                        error("HTTP ${resp.code}")
+                    }
+                    val body = resp.body ?: error("Empty response")
+                    val append = isPartial && existing > 0
+                    var written = if (append) existing else 0L
+                    onBytesWritten(written)
+                    body.byteStream().use { input ->
+                        FileOutputStream(dest, append).use { output ->
+                            val buf = ByteArray(64 * 1024)
+                            var read: Int
+                            var sinceReport = 0L
+                            while (input.read(buf).also { read = it } != -1) {
+                                if (!coroutineContext.isActive) throw CancellationException("Download cancelled")
+                                output.write(buf, 0, read)
+                                written += read
+                                sinceReport += read
+                                if (sinceReport >= 256 * 1024) {
+                                    onBytesWritten(written)
+                                    sinceReport = 0L
+                                }
+                            }
+                            onBytesWritten(written)
                         }
                     }
-                    if (acc > 0) onDelta(acc)
                 }
+                return
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                lastError = e
+                if (attempt < 3) delay(1500L * attempt)
             }
         }
+        throw lastError ?: IllegalStateException("Download failed")
     }
 
     private fun unzip(zipFile: File, targetDir: File) {

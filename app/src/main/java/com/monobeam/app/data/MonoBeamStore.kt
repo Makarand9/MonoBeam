@@ -40,8 +40,14 @@ class MonoBeamStore(context: Context) {
     private val _speedLimitKmh = MutableStateFlow(prefs.getInt("speed_limit_kmh", 80))
     val speedLimitKmh: StateFlow<Int> = _speedLimitKmh.asStateFlow()
 
+    private val _watchVoiceWhenLocked = MutableStateFlow(prefs.getBoolean("watch_voice_when_locked", true))
+    val watchVoiceWhenLocked: StateFlow<Boolean> = _watchVoiceWhenLocked.asStateFlow()
+
     private val _savedPlaces = MutableStateFlow(loadSavedPlaces())
     val savedPlaces: StateFlow<List<SavedPlace>> = _savedPlaces.asStateFlow()
+
+    private val _recentSearches = MutableStateFlow(loadRecentSearches())
+    val recentSearches: StateFlow<List<SearchResult>> = _recentSearches.asStateFlow()
 
     fun toggleMapTheme() {
         val next = if (_mapTheme.value == MapTheme.DARK_MONO) MapTheme.LIGHT_MONO else MapTheme.DARK_MONO
@@ -137,5 +143,62 @@ class MonoBeamStore(context: Context) {
             })
         }
         prefs.edit().putString("saved_places_json", arr.toString()).apply()
+    }
+
+    fun addRecentSearch(place: SearchResult) {
+        if (place.name.isBlank()) return
+        val filtered = _recentSearches.value.filterNot {
+            it.name.equals(place.name, ignoreCase = true)
+        }
+        val updated = (listOf(place) + filtered).take(15)
+        _recentSearches.value = updated
+        saveRecentSearches(updated)
+    }
+
+    fun removeRecentSearch(place: SearchResult) {
+        val updated = _recentSearches.value.filterNot {
+            it.name == place.name && it.lat == place.lat && it.lon == place.lon
+        }
+        _recentSearches.value = updated
+        saveRecentSearches(updated)
+    }
+
+    fun clearRecentSearches() {
+        _recentSearches.value = emptyList()
+        prefs.edit().remove("recent_searches_json").apply()
+    }
+
+    private fun loadRecentSearches(): List<SearchResult> {
+        val raw = prefs.getString("recent_searches_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                SearchResult(
+                    name = o.optString("name", ""),
+                    subtitle = o.optString("subtitle", ""),
+                    lat = o.optDouble("lat", 0.0),
+                    lon = o.optDouble("lon", 0.0)
+                )
+            }.filter { it.name.isNotBlank() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveRecentSearches(list: List<SearchResult>) {
+        val arr = JSONArray()
+        list.forEach { r ->
+            arr.put(JSONObject().apply {
+                put("name", r.name)
+                put("subtitle", r.subtitle)
+                put("lat", r.lat)
+                put("lon", r.lon)
+            })
+        }
+        prefs.edit().putString("recent_searches_json", arr.toString()).apply()
+    }
+
+    fun setWatchVoiceWhenLocked(enabled: Boolean) {
+        _watchVoiceWhenLocked.value = enabled
+        prefs.edit().putBoolean("watch_voice_when_locked", enabled).apply()
     }
 }

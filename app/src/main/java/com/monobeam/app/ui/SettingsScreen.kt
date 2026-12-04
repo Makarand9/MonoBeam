@@ -23,6 +23,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(app: MonoBeamApp) {
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val voiceMode by app.store.voiceMode.collectAsStateWithLifecycle()
+    val watchVoiceWhenLocked by app.store.watchVoiceWhenLocked.collectAsStateWithLifecycle()
     val useImperial by app.store.useImperial.collectAsStateWithLifecycle()
     val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
     val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
@@ -98,6 +99,24 @@ fun SettingsScreen(app: MonoBeamApp) {
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Preview chime then voice")
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Watch-only voice when locked", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        "Mute phone when locked and play chime + voice on your Wear OS watch",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Switch(
+                    checked = watchVoiceWhenLocked,
+                    onCheckedChange = { app.store.setWatchVoiceWhenLocked(it) }
+                )
             }
         }
 

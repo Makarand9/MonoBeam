@@ -39,7 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.map.MonoBeamStyles
+import com.monobeam.app.data.MapTheme
 import com.monobeam.app.nav.NavigationController
+import com.monobeam.app.nav.WearSyncManager
 import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -74,6 +76,7 @@ class OledNavActivity : ComponentActivity() {
         val app = application as MonoBeamApp
         app.audio.playChime(MonoChime.OLED_TOGGLE)
         app.navController.startLocationUpdates(powerSaving = true)
+        WearSyncManager.sendMapMode(this, "OLED")
 
         setContent {
             val state by app.navController.state.collectAsStateWithLifecycle()
@@ -345,6 +348,11 @@ class OledNavActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        runCatching {
+            val app = application as MonoBeamApp
+            val restored = if (app.store.mapTheme.value == MapTheme.LIGHT_MONO) "LIGHT" else "DARK"
+            WearSyncManager.sendMapMode(this, restored)
+        }
         (application as? MonoBeamApp)?.navController?.startLocationUpdates(powerSaving = false)
         super.onDestroy()
     }

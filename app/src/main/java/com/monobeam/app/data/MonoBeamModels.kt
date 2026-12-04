@@ -62,7 +62,10 @@ data class OfflinePack(
     val downloaded: Boolean = false,
     val updateAvailable: Boolean = false,
     val downloading: Boolean = false,
-    val progress: Float = 0f
+    val progress: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalDownloadBytes: Long = 0L,
+    val statusNote: String = ""
 )
 
 data class NavUiState(

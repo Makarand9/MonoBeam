@@ -6,7 +6,9 @@ import android.content.Intent
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.app.KeyguardManager
 import android.os.Build
+import android.os.PowerManager
 import com.monobeam.app.audio.MonoBeamAudio
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.data.LatLon
@@ -117,6 +119,37 @@ class NavigationController(
         }
     }
 
+    private fun isPhoneScreenLocked(): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val screenOff = pm != null && !pm.isInteractive
+        val locked = km != null && km.isKeyguardLocked
+        return screenOff || locked
+    }
+
+    private fun speakCue(text: String, chime: MonoChime) {
+        val prefs = context.getSharedPreferences("monobeam_prefs", Context.MODE_PRIVATE)
+        val watchOnlyWhenLocked = prefs.getBoolean("watch_voice_when_locked", true)
+        if (watchOnlyWhenLocked && isPhoneScreenLocked()) {
+            val chimeKind = when (chime) {
+                MonoChime.ROUTE_READY -> "ROUTE_READY"
+                MonoChime.REROUTE -> "REROUTE"
+                MonoChime.ARRIVE -> "ARRIVE"
+                else -> "TURN"
+            }
+            WearSyncManager.sendVoiceCue(context, text, chimeKind)
+        } else {
+            speakCue(text, chime)
+        }
+    }
+
+    private fun currentWearMapMode(): String {
+        if (_state.value.oledPowerSavingActive) return "OLED"
+        val theme = context.getSharedPreferences("monobeam_prefs", Context.MODE_PRIVATE)
+            .getString("map_theme", "DARK_MONO")
+        return if (theme == "LIGHT_MONO") "LIGHT" else "DARK"
+    }
+
     fun startNavigation() {
         val route = _state.value.route ?: return
         lastAnnouncedStep = -1
@@ -134,7 +167,7 @@ class NavigationController(
             )
         }
         val firstLine = route.steps.firstOrNull()?.instruction ?: "Head out on your route"
-        audio.speak("All set. $firstLine", MonoChime.ROUTE_READY)
+        speakCue("All set. $firstLine", MonoChime.ROUTE_READY)
 
         WearSyncManager.sendNavState(
             context = context,
@@ -142,16 +175,20 @@ class NavigationController(
             instruction = firstLine,
             distanceText = formatDistance(route.steps.firstOrNull()?.distanceMeters ?: route.totalDistanceMeters),
             remainingText = formatDuration(route.totalDurationSeconds),
-            modifier = route.steps.firstOrNull()?.modifier ?: "straight"
+            modifier = route.steps.firstOrNull()?.modifier ?: "straight",
+            mapMode = currentWearMapMode(),
+            routePoints = route.points
         )
-        val svc = Intent(context, MonoBeamNavService::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
-        else context.startService(svc)
+        runCatching {
+            val svc = Intent(context, MonoBeamNavService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
+            else context.startService(svc)
+        }
     }
 
     fun stopNavigation() {
         _state.update { it.copy(navigating = false, arrived = false) }
-        WearSyncManager.sendNavState(context, false, "Ready when you are", "", "", "straight")
+        WearSyncManager.sendNavState(context, false, "Ready when you are", "", "", "straight", currentWearMapMode())
         context.stopService(Intent(context, MonoBeamNavService::class.java))
     }
 
@@ -181,7 +218,7 @@ class NavigationController(
         val distToDest = haversineMeters(pos, LatLon(dest.lat, dest.lon))
         if (distToDest < 35.0) {
             _state.update { it.copy(navigating = false, arrived = true, remainingDistanceMeters = 0.0, remainingSeconds = 0.0, statusMessage = "You're here") }
-            audio.speak("You're here.", MonoChime.ARRIVE)
+            speakCue("You're here.", MonoChime.ARRIVE)
             context.stopService(Intent(context, MonoBeamNavService::class.java))
             return
         }
@@ -219,18 +256,19 @@ class NavigationController(
             instruction = targetStep?.roadName?.ifBlank { targetStep.instruction } ?: "Continue",
             distanceText = formatDistance(distToTurn),
             remainingText = "${formatDuration(remSec)} · ${formatDistance(remDist)}",
-            modifier = targetStep?.modifier ?: "straight"
+            modifier = targetStep?.modifier ?: "straight",
+            mapMode = currentWearMapMode()
         )
 
         // Calm Microsoft-style distance-staged voice cues
         if (targetStep != null) {
             if (idx != lastAnnouncedStep && distToTurn <= 520.0 && distToTurn > 160.0 && !announced500m) {
                 announced500m = true
-                audio.speak("In 500 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
+                speakCue("In 500 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
             } else if (distToTurn <= 120.0 && !announced100m) {
                 announced100m = true
                 lastAnnouncedStep = idx
-                audio.speak("In 100 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
+                speakCue("In 100 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
             }
         }
 
@@ -239,7 +277,7 @@ class NavigationController(
         val now = System.currentTimeMillis()
         if (minDistToPath > 90.0 && now - lastRerouteMs > 15_000L) {
             lastRerouteMs = now
-            audio.speak("Finding a better way from here.", MonoChime.REROUTE)
+            speakCue("Finding a better way from here.", MonoChime.REROUTE)
             requestRoute()
         }
     }

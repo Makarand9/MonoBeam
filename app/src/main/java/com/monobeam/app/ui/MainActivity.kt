@@ -27,7 +27,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.History
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import com.monobeam.app.nav.WearSyncManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -194,6 +202,10 @@ private fun MapTabScreen(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
+    var searchFocused by remember { mutableStateOf(false) }
+    val recentSearches by app.store.recentSearches.collectAsStateWithLifecycle()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     var tilted by remember { mutableStateOf(false) }
     val compass = remember { com.monobeam.app.nav.CompassManager(context) }
     val compassHeading by compass.azimuthDegrees.collectAsStateWithLifecycle()
@@ -241,8 +253,13 @@ private fun MapTabScreen(
                             val results = app.router.searchPlaces(cleaned, state.currentLocation)
                             searchResults = results
                             if (lower.startsWith("navigate to ") && results.isNotEmpty()) {
+                                val first = results.first()
                                 searchResults = emptyList()
-                                app.navController.selectDestination(results.first())
+                                searchFocused = false
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                app.store.addRecentSearch(first)
+                                app.navController.selectDestination(first)
                             }
                         }
                     }
@@ -389,25 +406,56 @@ private fun MapTabScreen(
                             onValueChange = { q ->
                                 searchQuery = q
                                 scope.launch {
-                                    searchResults = app.router.searchPlaces(q, state.currentLocation)
+                                    searchResults = if (q.isBlank()) emptyList() else app.router.searchPlaces(q, state.currentLocation)
                                 }
                             },
                             placeholder = { Text("Where to? Or press and hold map", fontSize = 14.sp) },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    keyboardController?.hide()
+                                    focusManager.clearFocus()
+                                    if (searchResults.isNotEmpty()) {
+                                        val first = searchResults.first()
+                                        searchQuery = first.name
+                                        searchResults = emptyList()
+                                        searchFocused = false
+                                        app.store.addRecentSearch(first)
+                                        app.navController.selectDestination(first)
+                                        mapRef?.animateCamera(
+                                            CameraUpdateFactory.newLatLngZoom(LatLng(first.lat, first.lon), 14.0), 450
+                                        )
+                                    }
+                                }
+                            ),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent,
                                 unfocusedIndicatorColor = Color.Transparent
                             ),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .onFocusChanged { searchFocused = it.isFocused }
                         )
                         if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = ""; searchResults = emptyList() }) {
+                            IconButton(onClick = {
+                                searchQuery = ""
+                                searchResults = emptyList()
+                                keyboardController?.hide()
+                                focusManager.clearFocus()
+                                searchFocused = false
+                            }) {
                                 Icon(Icons.Default.Close, "Clear")
                             }
                         }
-                        IconButton(onClick = { launchVoiceInput() }) {
+                        IconButton(onClick = {
+                            keyboardController?.hide()
+                            focusManager.clearFocus()
+                            searchFocused = false
+                            launchVoiceInput()
+                        }) {
                             Icon(Icons.Default.Mic, "Voice search")
                         }
                     }
@@ -428,6 +476,10 @@ private fun MapTabScreen(
                                         .clickable {
                                             searchQuery = item.name
                                             searchResults = emptyList()
+                                            searchFocused = false
+                                            keyboardController?.hide()
+                                            focusManager.clearFocus()
+                                            app.store.addRecentSearch(item)
                                             app.navController.selectDestination(item)
                                             mapRef?.animateCamera(
                                                 CameraUpdateFactory.newLatLngZoom(LatLng(item.lat, item.lon), 14.0), 450
@@ -439,6 +491,61 @@ private fun MapTabScreen(
                                     Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                                 }
                                 HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            }
+                        }
+                    }
+                } else if (searchFocused && searchQuery.isBlank() && recentSearches.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                    ) {
+                        Column {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Recent searches", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), modifier = Modifier.weight(1f))
+                                TextButton(onClick = { app.store.clearRecentSearches() }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)) {
+                                    Text("Clear", fontSize = 12.sp)
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                            LazyColumn(Modifier.heightIn(max = 220.dp)) {
+                                items(recentSearches) { item ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                searchQuery = item.name
+                                                searchResults = emptyList()
+                                                searchFocused = false
+                                                keyboardController?.hide()
+                                                focusManager.clearFocus()
+                                                app.store.addRecentSearch(item)
+                                                app.navController.selectDestination(item)
+                                                mapRef?.animateCamera(
+                                                    CameraUpdateFactory.newLatLngZoom(LatLng(item.lat, item.lon), 14.0), 450
+                                                )
+                                            }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.History, null, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(item.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (item.subtitle.isNotBlank()) {
+                                                Text(item.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        IconButton(onClick = { app.store.removeRecentSearch(item) }, modifier = Modifier.size(28.dp)) {
+                                            Icon(Icons.Default.Close, "Remove", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                }
                             }
                         }
                     }
@@ -510,7 +617,11 @@ private fun MapTabScreen(
             RailIconButton(
                 icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
                 label = "Switch monochrome theme",
-                onClick = { app.store.toggleMapTheme() }
+                onClick = {
+                    app.store.toggleMapTheme()
+                    val nextMode = if (app.store.mapTheme.value == MapTheme.LIGHT_MONO) "LIGHT" else "DARK"
+                    WearSyncManager.sendMapMode(context, nextMode)
+                }
             )
 
             // 2D / 3D Tilt
