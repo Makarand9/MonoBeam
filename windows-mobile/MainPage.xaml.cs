@@ -51,6 +51,8 @@ namespace MonoBeamW10M
         private readonly OfflineTileEngine _tiles = new OfflineTileEngine();
         private readonly List<DistrictRegion> _districtCatalog = OfflineTileEngine.GetWorldCatalog();
         private readonly HashSet<string> _inFlightTiles = new HashSet<string>();
+        private readonly Dictionary<string, Image> _activeTileImages = new Dictionary<string, Image>();
+        private string _lastTileKeyPrefix = "";
         private CancellationTokenSource _downloadCts;
         private double _viewLat = 19.8762;
         private double _viewLon = 75.3433;
@@ -157,21 +159,24 @@ namespace MonoBeamW10M
             double ox = cx - w / 2.0;
             double oy = cy - h / 2.0;
 
-            if (_oledActive)
-            {
-                TileLayerCanvas.Visibility = Visibility.Collapsed;
-                TileLayerCanvas.Children.Clear();
-            }
-            else
             {
                 TileLayerCanvas.Visibility = Visibility.Visible;
-                TileLayerCanvas.Children.Clear();
+                TileLayerCanvas.Opacity = _oledActive ? 0.24 : 1.0;
+                bool useDarkTiles = _oledActive ? true : _isDark;
+                string prefix = (useDarkTiles ? "d_" : "l_") + _zoom + "_";
+                if (_lastTileKeyPrefix != prefix)
+                {
+                    TileLayerCanvas.Children.Clear();
+                    _activeTileImages.Clear();
+                    _lastTileKeyPrefix = prefix;
+                }
 
                 int x0 = (int)Math.Floor(ox / 256.0);
                 int y0 = (int)Math.Floor(oy / 256.0);
                 int x1 = (int)Math.Floor((ox + w) / 256.0);
                 int y1 = (int)Math.Floor((oy + h) / 256.0);
                 int maxT = (int)Math.Pow(2, _zoom);
+                var neededKeys = new HashSet<string>();
 
                 for (int x = x0; x <= x1; x++)
                 {
@@ -181,42 +186,73 @@ namespace MonoBeamW10M
                         int wx = ((x % maxT) + maxT) % maxT;
                         double left = Math.Round(x * 256.0 - ox);
                         double top = Math.Round(y * 256.0 - oy);
+                        string tileKey = prefix + x + "_" + y;
+                        neededKeys.Add(tileKey);
 
-                        string localUri = _tiles.GetLocalTileRelativeUri(_isDark, _zoom, wx, y);
-                        if (localUri != null)
+                        Image existingImg;
+                        if (_activeTileImages.TryGetValue(tileKey, out existingImg))
                         {
-                            var img = new Image
-                            {
-                                Width = 256,
-                                Height = 256,
-                                Stretch = Stretch.Fill,
-                                Source = new BitmapImage(new Uri(localUri))
-                            };
-                            Canvas.SetLeft(img, left);
-                            Canvas.SetTop(img, top);
-                            TileLayerCanvas.Children.Add(img);
+                            Canvas.SetLeft(existingImg, left);
+                            Canvas.SetTop(existingImg, top);
                         }
                         else
                         {
-                            string key = (_isDark ? "d" : "l") + "_" + _zoom + "_" + wx + "_" + y;
-                            if (!_inFlightTiles.Contains(key))
+                            string localUri = _tiles.GetLocalTileRelativeUri(useDarkTiles, _zoom, wx, y);
+                            if (localUri != null)
                             {
-                                _inFlightTiles.Add(key);
-                                FetchTileAndRefreshAsync(_isDark, _zoom, wx, y, key);
+                                var img = new Image
+                                {
+                                    Width = 256,
+                                    Height = 256,
+                                    Stretch = Stretch.Fill,
+                                    Source = new BitmapImage(new Uri(localUri))
+                                };
+                                Canvas.SetLeft(img, left);
+                                Canvas.SetTop(img, top);
+                                TileLayerCanvas.Children.Add(img);
+                                _activeTileImages[tileKey] = img;
+                            }
+                            else
+                            {
+                                string fetchKey = prefix + wx + "_" + y;
+                                if (!_inFlightTiles.Contains(fetchKey))
+                                {
+                                    _inFlightTiles.Add(fetchKey);
+                                    FetchTileAndRefreshAsync(useDarkTiles, _zoom, wx, y, fetchKey);
+                                }
                             }
                         }
                     }
+                }
+
+                // Remove only tiles that scrolled off-screen (zero flicker for visible tiles!)
+                var stale = _activeTileImages.Keys.Where(k => !neededKeys.Contains(k)).ToList();
+                foreach (var k in stale)
+                {
+                    TileLayerCanvas.Children.Remove(_activeTileImages[k]);
+                    _activeTileImages.Remove(k);
                 }
             }
 
             var pts = new PointCollection();
             if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
             {
-                foreach (var p in _currentRoute.Points)
+                // Keep Polyline coordinates within Direct2D's safe range so long routes ALWAYS render at high zoom!
+                double minX = -3000.0, maxX = w + 3000.0;
+                double minY = -3000.0, maxY = h + 3000.0;
+                double prevPx = double.NaN, prevPy = double.NaN;
+                for (int i = 0; i < _currentRoute.Points.Count; i++)
                 {
+                    var p = _currentRoute.Points[i];
                     double px = OfflineTileEngine.LonToTileXDouble(p.Longitude, _zoom) * 256.0 - ox;
                     double py = OfflineTileEngine.LatToTileYDouble(p.Latitude, _zoom) * 256.0 - oy;
-                    pts.Add(new Point(px, py));
+                    // Clamp extreme far-off coordinates to safe Direct2D bounds while preserving exact direction
+                    double cxp = Math.Max(minX, Math.Min(maxX, px));
+                    double cyp = Math.Max(minY, Math.Min(maxY, py));
+                    if (!double.IsNaN(prevPx) && Math.Abs(cxp - prevPx) < 0.5 && Math.Abs(cyp - prevPy) < 0.5) continue;
+                    pts.Add(new Point(cxp, cyp));
+                    prevPx = cxp;
+                    prevPy = cyp;
                 }
             }
             NativeRouteLine.Points = pts;
@@ -232,7 +268,7 @@ namespace MonoBeamW10M
             try
             {
                 string cached = await _tiles.FetchAndCacheTileAsync(dark, z, x, y);
-                if (cached != null && z == _zoom && dark == _isDark && !_oledActive)
+                if (cached != null && z == _zoom && dark == (_oledActive ? true : _isDark))
                 {
                     await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => SyncMapStateToJs());
                 }
@@ -249,15 +285,39 @@ namespace MonoBeamW10M
             SyncMapStateToJs();
         }
 
+        private double _pinchAccum = 1.0;
+
         private void NativeMap_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
-            if (_oledActive) return;
             double dx = e.Delta.Translation.X;
             double dy = e.Delta.Translation.Y;
-            double cx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - dx;
-            double cy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - dy;
-            _viewLon = OfflineTileEngine.TileXToLon(cx / 256.0, _zoom);
-            _viewLat = Math.Max(-85.0, Math.Min(85.0, OfflineTileEngine.TileYToLat(cy / 256.0, _zoom)));
+            if (Math.Abs(dx) > 0.1 || Math.Abs(dy) > 0.1)
+            {
+                double cx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - dx;
+                double cy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - dy;
+                _viewLon = OfflineTileEngine.TileXToLon(cx / 256.0, _zoom);
+                _viewLat = Math.Max(-85.0, Math.Min(85.0, OfflineTileEngine.TileYToLat(cy / 256.0, _zoom)));
+            }
+            if (e.Delta.Scale > 0 && Math.Abs(e.Delta.Scale - 1.0) > 0.005)
+            {
+                _pinchAccum *= e.Delta.Scale;
+                if (_pinchAccum >= 1.35)
+                {
+                    _zoom = Math.Min(16, _zoom + 1);
+                    _pinchAccum = 1.0;
+                }
+                else if (_pinchAccum <= 0.72)
+                {
+                    _zoom = Math.Max(5, _zoom - 1);
+                    _pinchAccum = 1.0;
+                }
+            }
+            SyncMapStateToJs();
+        }
+
+        private void NativeMap_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+        {
+            _zoom = Math.Min(16, _zoom + 1);
             SyncMapStateToJs();
         }
 
@@ -581,7 +641,15 @@ namespace MonoBeamW10M
             _selectedPlace = item;
             SaveRecentSearch(item.Name);
             SearchResultsList.Visibility = Visibility.Collapsed;
-            try { Windows.UI.ViewManagement.InputPane.GetForCurrentView().TryHide(); } catch { }
+            try
+            {
+                SearchBox.IsEnabled = false;
+                SearchBox.IsEnabled = true;
+                StartNavBtn.Focus(FocusState.Programmatic);
+                Windows.UI.ViewManagement.InputPane.GetForCurrentView().TryHide();
+            }
+            catch { }
+            UpdateRouteModeButtons();
             RouteCard.Visibility = Visibility.Visible;
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
@@ -592,9 +660,62 @@ namespace MonoBeamW10M
                 SyncMapStateToJs();
                 double km = _currentRoute.TotalDistanceMeters / 1000.0;
                 int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format("{0} min · {1:0.1} {2} · {3}", mins, _useMiles ? km * 0.621371 : km, _useMiles ? "mi" : "km", _currentRoute.SourceLabel);
+                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
             }
             else RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
+        }
+
+        private string FormatDistanceClean(double meters)
+        {
+            if (_useMiles)
+            {
+                double mi = meters / 1609.344;
+                if (mi < 0.25) return Math.Round(meters * 3.28084) + " ft";
+                if (mi < 10.0) return string.Format(CultureInfo.InvariantCulture, "{0:0.0} mi", mi);
+                return Math.Round(mi).ToString(CultureInfo.InvariantCulture) + " mi";
+            }
+            if (meters < 1000.0) return (Math.Round(meters / 10.0) * 10.0).ToString("0", CultureInfo.InvariantCulture) + " m";
+            double km = meters / 1000.0;
+            if (km < 10.0) return string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", km);
+            return Math.Round(km).ToString(CultureInfo.InvariantCulture) + " km";
+        }
+
+        private void UpdateRouteModeButtons()
+        {
+            var activeBg = new SolidColorBrush(Colors.White);
+            var activeFg = new SolidColorBrush(Colors.Black);
+            var idleBg = new SolidColorBrush(Color.FromArgb(255, 38, 42, 48));
+            var idleFg = new SolidColorBrush(Colors.White);
+
+            RouteModeCarBtn.Background = _travelMode == "Drive" ? activeBg : idleBg;
+            RouteModeCarBtn.Foreground = _travelMode == "Drive" ? activeFg : idleFg;
+            RouteModeMotoBtn.Background = _travelMode == "Motorcycle" ? activeBg : idleBg;
+            RouteModeMotoBtn.Foreground = _travelMode == "Motorcycle" ? activeFg : idleFg;
+            RouteModeWalkBtn.Background = _travelMode == "Walk" ? activeBg : idleBg;
+            RouteModeWalkBtn.Foreground = _travelMode == "Walk" ? activeFg : idleFg;
+        }
+
+        private async void RouteMode_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            if (btn == null) return;
+            _travelMode = btn.Tag as string ?? "Drive";
+            UpdateRouteModeButtons();
+            if (_selectedPlace != null)
+            {
+                RouteMetaText.Text = "Recalculating route...";
+                _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
+                if (_currentRoute != null)
+                {
+                    SyncMapStateToJs();
+                    int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
+                    RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+                }
+                else
+                {
+                    RouteMetaText.Text = "Couldn't recalculate route right now.";
+                }
+            }
         }
 
         private async void StartStopNav_Click(object sender, RoutedEventArgs e)
@@ -615,7 +736,7 @@ namespace MonoBeamW10M
                 int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
                 OledDistText.Text = mins + " min";
                 OledEtaText.Text = string.Format("{0} min", mins);
-                OledSubText.Text = string.Format("{0:0.1} km · {1}", _currentRoute.TotalDistanceMeters / 1000.0, DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t"));
+                OledSubText.Text = FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t");
                 await _audio.SpeakAsync("All set. " + first, "mb_route_ready.wav");
             }
             else
@@ -624,6 +745,7 @@ namespace MonoBeamW10M
                 StartNavBtn.Content = "Start navigation";
                 SearchBarPanel.Visibility = Visibility.Visible;
                 NavTopBanner.Visibility = Visibility.Collapsed;
+                ResetOledIdleText();
             }
         }
 
@@ -635,13 +757,23 @@ namespace MonoBeamW10M
             ShowMapStatus("Saved " + _selectedPlace.Name);
         }
 
+        private void ResetOledIdleText()
+        {
+            OledDistText.Text = "Lights down";
+            OledStreetText.Text = "We'll keep guiding you.";
+            OledEtaText.Text = OledSpeedValue.Text + " " + OledSpeedUnit.Text;
+            OledSubText.Text = "OLED Power Saving";
+        }
+
         private async void ClearRoute_Click(object sender, RoutedEventArgs e)
         {
             _navigating = false;
             _currentRoute = null;
+            _selectedPlace = null;
             RouteCard.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Visible;
+            ResetOledIdleText();
             SyncMapStateToJs();
         }
 
@@ -661,6 +793,16 @@ namespace MonoBeamW10M
             if (_geolocator != null) try { _geolocator.MovementThreshold = 10; } catch { }
             ApplyThemeAndLoadMap();
             if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
+            else ResetOledIdleText();
+        }
+
+        private int _oledDimLevel = 0;
+
+        private void CycleOledDim_Click(object sender, RoutedEventArgs e)
+        {
+            _oledDimLevel = (_oledDimLevel + 1) % 3;
+            OledDimScrim.Opacity = _oledDimLevel == 0 ? 0.0 : (_oledDimLevel == 1 ? 0.35 : 0.62);
+            OledDimBtn.Content = _oledDimLevel == 0 ? "A" : (_oledDimLevel == 1 ? "L" : "D");
         }
 
         private async void ExitOled_Click(object sender, RoutedEventArgs e)
@@ -706,12 +848,8 @@ namespace MonoBeamW10M
                 ? Math.Max(2.0, Math.Min(28.0, _currentRoute.TotalDistanceMeters / _currentRoute.TotalDurationSeconds))
                 : 10.0;
             int remMins = Math.Max(1, (int)Math.Round((distDest / avgMps) / 60.0));
-            string distLabel = _useMiles
-                ? (distTurn < 400 ? Math.Round(distTurn * 3.28084) + " ft" : string.Format("{0:0.1} mi", distTurn / 1609.344))
-                : (distTurn < 1000 ? (Math.Round(distTurn / 10.0) * 10) + " m" : string.Format("{0:0.1} km", distTurn / 1000.0));
-            string remDistLabel = _useMiles
-                ? string.Format("{0:0.1} mi", distDest / 1609.344)
-                : string.Format("{0:0.1} km", distDest / 1000.0);
+            string distLabel = FormatDistanceClean(distTurn);
+            string remDistLabel = FormatDistanceClean(distDest);
 
             OledDistText.Text = distLabel;
             OledStreetText.Text = instr;
@@ -781,7 +919,7 @@ namespace MonoBeamW10M
                 SyncMapStateToJs();
                 double km = _currentRoute.TotalDistanceMeters / 1000.0;
                 int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format("{0} min · {1:0.1} {2} · {3}", mins, _useMiles ? km * 0.621371 : km, _useMiles ? "mi" : "km", _currentRoute.SourceLabel);
+                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
             }
         }
 

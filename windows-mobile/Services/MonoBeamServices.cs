@@ -210,7 +210,7 @@ namespace MonoBeamW10M.Services
             {
                 try
                 {
-                    string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Bike" ? "bicycle" : "car");
+                    string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Motorcycle" ? "motorcycle" : (mode == "Bike" ? "bicycle" : "car"));
                     string url = string.Format(
                         "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}&traffic=true&instructionsType=text&key={5}",
                         fLat, fLon, tLat, tLon, ttMode, Uri.EscapeDataString(tomTomKey));
