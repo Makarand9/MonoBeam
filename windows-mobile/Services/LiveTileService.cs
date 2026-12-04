@@ -81,5 +81,50 @@ namespace MonoBeamW10M.Services
             }
             catch { }
         }
+
+        public static void UpdateActionCenterNavNotification(
+            string destination,
+            string nextTurn,
+            string etaText,
+            string distText,
+            bool silentUpdate)
+        {
+            try
+            {
+                string line1 = (string.IsNullOrWhiteSpace(destination) ? "Navigating" : destination) + " · " + etaText + " (" + distText + ")";
+                string line2 = string.IsNullOrWhiteSpace(nextTurn) ? "Continue on route" : nextTurn;
+                string toastXml =
+                    "<toast scenario=\"reminder\">" +
+                    "  <visual>" +
+                    "    <binding template=\"ToastGeneric\">" +
+                    "      <text>" + Esc(line1) + "</text>" +
+                    "      <text>" + Esc(line2) + "</text>" +
+                    "      <text>MonoBeam active navigation</text>" +
+                    "    </binding>" +
+                    "  </visual>" +
+                    "  <audio silent=\"true\" />" +
+                    "</toast>";
+
+                var doc = new XmlDocument();
+                doc.LoadXml(toastXml);
+                var toast = new ToastNotification(doc)
+                {
+                    Tag = "monobeam_nav",
+                    Group = "nav",
+                    SuppressPopup = silentUpdate
+                };
+                ToastNotificationManager.CreateToastNotifier().Show(toast);
+            }
+            catch { }
+        }
+
+        public static void ClearActionCenterNavNotification()
+        {
+            try
+            {
+                ToastNotificationManager.History.Remove("monobeam_nav", "nav");
+            }
+            catch { }
+        }
     }
 }

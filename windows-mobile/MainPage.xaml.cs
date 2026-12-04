@@ -770,8 +770,7 @@ namespace MonoBeamW10M
             {
                 SyncMapStateToJs();
                 double km = _currentRoute.TotalDistanceMeters / 1000.0;
-                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
             }
             else RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
         }
@@ -842,8 +841,7 @@ namespace MonoBeamW10M
             if (_currentRoute != null)
             {
                 SyncMapStateToJs();
-                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
             }
             else
             {
@@ -889,8 +887,7 @@ namespace MonoBeamW10M
                 if (_currentRoute != null)
                 {
                     SyncMapStateToJs();
-                    int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                    RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+                    RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
                 }
                 else
                 {
@@ -986,6 +983,7 @@ namespace MonoBeamW10M
                 _zoom = Math.Max(_zoom, 15);
                 SyncMapStateToJs();
                 PushLiveTileUpdate();
+                LiveTileService.UpdateActionCenterNavNotification(_selectedPlace != null ? _selectedPlace.Name : "Navigation", FormatDistanceClean(firstDist) + " · " + firstInstr, etaStr, totDistStr, silentUpdate: false);
                 await _audio.SpeakAsync("All set. " + firstInstr, "mb_route_ready.wav");
             }
             else
@@ -1019,6 +1017,15 @@ namespace MonoBeamW10M
                 string dist = (_navigating && _currentRoute != null) ? FormatDistanceClean(_currentRoute.TotalDistanceMeters) : "";
                 string spd = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
                 LiveTileService.UpdateLiveTile(_navigating, dest, turn, eta, dist, modeLbl, saved.Count, offSummary, spd);
+                if (_navigating)
+                {
+                    string turnBanner = string.IsNullOrWhiteSpace(NavDistanceText.Text) ? turn : (NavDistanceText.Text + " · " + turn);
+                    LiveTileService.UpdateActionCenterNavNotification(dest, turnBanner, eta, dist, silentUpdate: true);
+                }
+                else
+                {
+                    LiveTileService.ClearActionCenterNavNotification();
+                }
             }
             catch { }
         }
@@ -1213,8 +1220,7 @@ namespace MonoBeamW10M
             {
                 SyncMapStateToJs();
                 double km = _currentRoute.TotalDistanceMeters / 1000.0;
-                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
             }
         }
 
