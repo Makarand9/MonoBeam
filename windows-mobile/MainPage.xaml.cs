@@ -575,7 +575,7 @@ namespace MonoBeamW10M
             _selectedPlace = item;
             SaveRecentSearch(item.Name);
             SearchResultsList.Visibility = Visibility.Collapsed;
-            try { NativeMapHost.Focus(FocusState.Programmatic); } catch { }
+            try { Windows.UI.ViewManagement.InputPane.GetForCurrentView().TryHide(); } catch { }
             RouteCard.Visibility = Visibility.Visible;
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
