@@ -605,4 +605,87 @@ namespace MonoBeamW10M.Services
             }
         }
     }
+
+    public sealed class OfflineVectorWay
+    {
+        public bool IsMajor;
+        public List<BasicGeoposition> Points;
+    }
+
+    public static class OfflineVectorCache
+    {
+        private static readonly object _lock = new object();
+        private static int _lastFileCount = -1;
+        private static List<OfflineVectorWay> _cachedWays = new List<OfflineVectorWay>();
+
+        public static void Invalidate()
+        {
+            lock (_lock) { _lastFileCount = -1; _cachedWays.Clear(); }
+        }
+
+        public static List<OfflineVectorWay> GetWaysInViewport(double minLat, double minLon, double maxLat, double maxLon, int maxWays)
+        {
+            var result = new List<OfflineVectorWay>(Math.Min(maxWays, 200));
+            try
+            {
+                string dir = Path.Combine(ApplicationData.Current.LocalFolder.Path, "OfflineRouting");
+                if (!Directory.Exists(dir)) return result;
+                string[] files = Directory.GetFiles(dir, "graph_*.txt");
+                if (files == null || files.Length == 0) return result;
+
+                List<OfflineVectorWay> pool;
+                lock (_lock)
+                {
+                    if (_lastFileCount != files.Length)
+                    {
+                        var loaded = new List<OfflineVectorWay>(1024);
+                        foreach (string f in files)
+                        {
+                            string[] lines = File.ReadAllLines(f);
+                            for (int li = 1; li < lines.Length && loaded.Count < 4500; li++)
+                            {
+                                string line = lines[li];
+                                if (!line.StartsWith("W|")) continue;
+                                string[] parts = line.Split('|');
+                                if (parts.Length < 4) continue;
+                                string hw = parts[2];
+                                bool isMajor = hw.StartsWith("motorway") || hw.StartsWith("trunk") || hw.StartsWith("primary");
+                                var pts = new List<BasicGeoposition>();
+                                foreach (string pair in parts[3].Split(';'))
+                                {
+                                    string[] ll = pair.Split(',');
+                                    if (ll.Length == 2)
+                                    {
+                                        pts.Add(new BasicGeoposition
+                                        {
+                                            Latitude = double.Parse(ll[0], CultureInfo.InvariantCulture),
+                                            Longitude = double.Parse(ll[1], CultureInfo.InvariantCulture)
+                                        });
+                                    }
+                                }
+                                if (pts.Count >= 2) loaded.Add(new OfflineVectorWay { IsMajor = isMajor, Points = pts });
+                            }
+                        }
+                        _cachedWays = loaded;
+                        _lastFileCount = files.Length;
+                    }
+                    pool = _cachedWays;
+                }
+
+                for (int i = 0; i < pool.Count && result.Count < maxWays; i++)
+                {
+                    var w = pool[i];
+                    var p0 = w.Points[0];
+                    var p1 = w.Points[w.Points.Count - 1];
+                    bool inBox =
+                        (p0.Latitude >= minLat && p0.Latitude <= maxLat && p0.Longitude >= minLon && p0.Longitude <= maxLon) ||
+                        (p1.Latitude >= minLat && p1.Latitude <= maxLat && p1.Longitude >= minLon && p1.Longitude <= maxLon);
+                    if (inBox) result.Add(w);
+                }
+            }
+            catch { }
+            return result;
+        }
+    }
+
 }

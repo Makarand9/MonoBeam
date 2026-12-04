@@ -319,6 +319,61 @@ namespace MonoBeamW10M
             }
             NativeRouteLine.Points = pts;
 
+            // True Vector Wireframe OLED Mode: draw razor-sharp native Direct2D <Polyline> roads over #000000
+            if (_oledActive)
+            {
+                OledVectorCanvas.Children.Clear();
+                double spanDeg = 360.0 / Math.Pow(2, _zoom) * 1.4;
+                var vecWays = OfflineVectorCache.GetWaysInViewport(
+                    _centerLat - spanDeg, _centerLon - spanDeg,
+                    _centerLat + spanDeg, _centerLon + spanDeg, 160);
+                if (vecWays.Count > 0)
+                {
+                    TileLayerCanvas.Visibility = Visibility.Collapsed;
+                    OledVectorCanvas.Visibility = Visibility.Visible;
+                    var majorBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 74, 74, 74));
+                    var minorBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 36, 36, 36));
+                    for (int wi = 0; wi < vecWays.Count; wi++)
+                    {
+                        var w = vecWays[wi];
+                        var wp = new PointCollection();
+                        for (int pi = 0; pi < w.Points.Count; pi++)
+                        {
+                            double vx = OfflineTileEngine.LonToTileXDouble(w.Points[pi].Longitude, _zoom) * 256.0 - ox;
+                            double vy = OfflineTileEngine.LatToTileYDouble(w.Points[pi].Latitude, _zoom) * 256.0 - oy;
+                            if (vx < -3000.0) vx = -3000.0; else if (vx > 3000.0) vx = 3000.0;
+                            if (vy < -3000.0) vy = -3000.0; else if (vy > 3000.0) vy = 3000.0;
+                            wp.Add(new Windows.Foundation.Point(vx, vy));
+                        }
+                        if (wp.Count >= 2)
+                        {
+                            OledVectorCanvas.Children.Add(new Windows.UI.Xaml.Shapes.Polyline
+                            {
+                                Points = wp,
+                                Stroke = w.IsMajor ? majorBrush : minorBrush,
+                                StrokeThickness = w.IsMajor ? 2.2 : 1.3,
+                                StrokeLineJoin = PenLineJoin.Round
+                            });
+                        }
+                    }
+                }
+                else
+                {
+                    OledVectorCanvas.Visibility = Visibility.Collapsed;
+                    TileLayerCanvas.Visibility = Visibility.Visible;
+                    TileLayerCanvas.Opacity = 0.35;
+                }
+            }
+            else
+            {
+                if (OledVectorCanvas.Visibility == Visibility.Visible)
+                {
+                    OledVectorCanvas.Children.Clear();
+                    OledVectorCanvas.Visibility = Visibility.Collapsed;
+                }
+                TileLayerCanvas.Visibility = Visibility.Visible;
+            }
+
             double mx = OfflineTileEngine.LonToTileXDouble(_curLon, _zoom) * 256.0 - ox;
             double my = OfflineTileEngine.LatToTileYDouble(_curLat, _zoom) * 256.0 - oy;
             Canvas.SetLeft(NativeGpsDot, mx - 8.0);
