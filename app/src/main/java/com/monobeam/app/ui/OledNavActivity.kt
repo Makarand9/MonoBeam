@@ -245,69 +245,90 @@ class OledNavActivity : ComponentActivity() {
                     }
                 }
 
-                // Pure white navigation arrow puck (strictly monochrome, never custom icons)
-                Box(
+                // Pure white navigation arrow puck (centered above bottom ETA, Pixel Power Saving layout)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 112.dp)
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF161616)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(Modifier.size(22.dp)) {
-                        val path = Path().apply {
-                            moveTo(size.width / 2f, 0f)
-                            lineTo(size.width * 0.90f, size.height)
-                            lineTo(size.width / 2f, size.height * 0.72f)
-                            lineTo(size.width * 0.10f, size.height)
-                            close()
-                        }
-                        drawPath(path, color = Color.White)
-                    }
-                }
-
-                // Minimal Monochrome OLED Speedometer (bottom-left, amber ring only when over limit)
-                val dispSpeed = NavigationController.formatSpeed(state.speedKmh, useImperial)
-                val unitLabel = if (useImperial) "mph" else "km/h"
-                Surface(
-                    color = Color(0xFF0E0E0E),
-                    shape = CircleShape,
-                    border = BorderStroke(if (overSpeed) 2.dp else 1.dp, if (overSpeed) Color(0xFFFF5A4D) else Color(0xFF2B2B2B)),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = 18.dp, bottom = 104.dp)
+                        .padding(bottom = 114.dp)
                         .offset(x = dx.dp, y = dy.dp)
-                        .size(56.dp)
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(
-                            "$dispSpeed",
-                            color = if (overSpeed) Color(0xFFFF5A4D) else Color.White,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            lineHeight = 20.sp
-                        )
-                        Text(unitLabel, color = Color(0xFF8E8E8E), fontSize = 9.sp, lineHeight = 11.sp)
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF161616)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(Modifier.size(22.dp)) {
+                            val path = Path().apply {
+                                moveTo(size.width / 2f, 0f)
+                                lineTo(size.width * 0.90f, size.height)
+                                lineTo(size.width / 2f, size.height * 0.72f)
+                                lineTo(size.width * 0.10f, size.height)
+                                close()
+                            }
+                            drawPath(path, color = Color.White)
+                        }
+                    }
+                    val curRoad = nextStep?.roadName.orEmpty().trim()
+                    if (state.navigating && curRoad.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            color = Color(0xFF1A1A1A),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFF2B2B2B))
+                        ) {
+                            Text(
+                                text = curRoad,
+                                color = Color(0xFFDADADA),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
 
-                // Bottom ETA bar + 1-tap exit back to Normal Mode
+                // Ultra-minimal bottom bar: Centered ETA + tiny very dim bottom-left exit icon (Pixel Power Saving style)
                 val arrivalClock = remember(state.remainingSeconds) {
                     DateFormat.getTimeFormat(context)
                         .format(Date(System.currentTimeMillis() + (state.remainingSeconds * 1000).toLong()))
                 }
-                Row(
+                Box(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(horizontal = 18.dp, vertical = 18.dp)
                         .offset(x = dx.dp, y = dy.dp)
-                        .fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .fillMaxWidth()
                 ) {
-                    Column {
+                    // Small, very dim icon in bottom-left corner to exit OLED Power Saving Mode
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                app.navController.startLocationUpdates(powerSaving = false)
+                                startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                                finish()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = "Exit OLED mode",
+                            tint = Color.White.copy(alpha = 0.28f),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    // Centered minimal ETA (or quiet OLED label when idle)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.align(Alignment.Center)
+                    ) {
                         if (state.navigating) {
                             Text(
                                 text = NavigationController.formatDuration(state.remainingSeconds),
@@ -318,34 +339,15 @@ class OledNavActivity : ComponentActivity() {
                             Text(
                                 text = "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrivalClock",
                                 color = Color(0xFF9E9E9E),
-                                fontSize = 14.sp
+                                fontSize = 13.sp
                             )
                         } else {
                             Text(
-                                text = "OLED Power Saving",
-                                color = Color(0xFF9E9E9E),
-                                fontSize = 14.sp,
+                                text = "OLED",
+                                color = Color.White.copy(alpha = 0.35f),
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium
                             )
-                        }
-                    }
-                    Surface(
-                        color = Color(0xFF141414),
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, Color(0xFF333333)),
-                        modifier = Modifier.clickable {
-                            app.navController.startLocationUpdates(powerSaving = false)
-                            startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                            finish()
-                        }
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(Icons.Default.Close, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Normal mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }

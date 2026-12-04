@@ -132,7 +132,7 @@ class MonoBeamWearListenerService : WearableListenerService() {
                         WearNavBus.voiceCue.value = Triple(System.currentTimeMillis(), text, isStart)
                         if (!WearNavBus.isActivityVisible) {
                             val audio = bgAudio ?: WearAudio(applicationContext).also { bgAudio = it }
-                            audio.speak(text, isStart)
+                            audio.speakWithChime(text, prefs.getInt("watch_voice_mode", 0), isRouteStart = isStart)
                         }
                     }
                 }
