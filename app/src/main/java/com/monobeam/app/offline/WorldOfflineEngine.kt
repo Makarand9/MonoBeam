@@ -58,6 +58,8 @@ data class WorldDownloadStatus(
     val progress: Float = 0f
 )
 
+private data class RoadEdge(val to: Int, val cost: Double, val road: String)
+
 object WorldOfflineEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
@@ -310,11 +312,10 @@ object WorldOfflineEngine {
                 val minQlon = min(origin.lon, dest.lon) - 0.25
                 val maxQlon = max(origin.lon, dest.lon) + 0.25
 
-                data class Edge(val to: Int, val cost: Double, val road: String)
                 val keyToId = HashMap<Long, Int>(4096)
                 val nodeLat = ArrayList<Double>(4096)
                 val nodeLon = ArrayList<Double>(4096)
-                val adj = ArrayList<ArrayList<Edge>>(4096)
+                val adj = ArrayList<ArrayList<RoadEdge>>(4096)
 
                 for (f in files) {
                     val lines = f.readLines()
@@ -348,8 +349,8 @@ object WorldOfflineEngine {
                             if (prev >= 0 && prev != nid) {
                                 val d = haversine(nodeLat[prev], nodeLon[prev], lat, lon)
                                 val c = d / speed
-                                adj[prev].add(Edge(nid, c, road))
-                                adj[nid].add(Edge(prev, c, road))
+                                adj[prev].add(RoadEdge(nid, c, road))
+                                adj[nid].add(RoadEdge(prev, c, road))
                             }
                             prev = nid
                         }
