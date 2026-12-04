@@ -325,8 +325,8 @@ namespace MonoBeamW10M
                 OledVectorCanvas.Children.Clear();
                 double spanDeg = 360.0 / Math.Pow(2, _zoom) * 1.4;
                 var vecWays = OfflineVectorCache.GetWaysInViewport(
-                    _centerLat - spanDeg, _centerLon - spanDeg,
-                    _centerLat + spanDeg, _centerLon + spanDeg, 160);
+                    _curLat - spanDeg, _curLon - spanDeg,
+                    _curLat + spanDeg, _curLon + spanDeg, 160);
                 if (vecWays.Count > 0)
                 {
                     TileLayerCanvas.Visibility = Visibility.Collapsed;
@@ -335,12 +335,12 @@ namespace MonoBeamW10M
                     var minorBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 36, 36, 36));
                     for (int wi = 0; wi < vecWays.Count; wi++)
                     {
-                        var w = vecWays[wi];
+                        var vecWay = vecWays[wi];
                         var wp = new PointCollection();
-                        for (int pi = 0; pi < w.Points.Count; pi++)
+                        for (int pi = 0; pi < vecWay.Points.Count; pi++)
                         {
-                            double vx = OfflineTileEngine.LonToTileXDouble(w.Points[pi].Longitude, _zoom) * 256.0 - ox;
-                            double vy = OfflineTileEngine.LatToTileYDouble(w.Points[pi].Latitude, _zoom) * 256.0 - oy;
+                            double vx = OfflineTileEngine.LonToTileXDouble(vecWay.Points[pi].Longitude, _zoom) * 256.0 - ox;
+                            double vy = OfflineTileEngine.LatToTileYDouble(vecWay.Points[pi].Latitude, _zoom) * 256.0 - oy;
                             if (vx < -3000.0) vx = -3000.0; else if (vx > 3000.0) vx = 3000.0;
                             if (vy < -3000.0) vy = -3000.0; else if (vy > 3000.0) vy = 3000.0;
                             wp.Add(new Windows.Foundation.Point(vx, vy));
@@ -350,8 +350,8 @@ namespace MonoBeamW10M
                             OledVectorCanvas.Children.Add(new Windows.UI.Xaml.Shapes.Polyline
                             {
                                 Points = wp,
-                                Stroke = w.IsMajor ? majorBrush : minorBrush,
-                                StrokeThickness = w.IsMajor ? 2.2 : 1.3,
+                                Stroke = vecWay.IsMajor ? majorBrush : minorBrush,
+                                StrokeThickness = vecWay.IsMajor ? 2.2 : 1.3,
                                 StrokeLineJoin = PenLineJoin.Round
                             });
                         }
