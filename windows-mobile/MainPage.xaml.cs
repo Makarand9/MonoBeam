@@ -1,4 +1,8 @@
 using System;
+using Windows.UI.Xaml.Shapes;
+using Windows.UI.Xaml.Media.Imaging;
+using Windows.Foundation;
+using System.Threading;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -26,7 +30,10 @@ namespace MonoBeamW10M
 
         private bool _isDark = true;
         private bool _navigating = false;
-        private bool _mapHtmlReady = false;
+        private bool _oledActive;
+        private int _stepIndex;
+        private bool _announced500;
+        private bool _announced100;
         private string _travelMode = "Drive";
         private bool _useMiles = false;
         private bool _speedAlertEnabled = true;
@@ -40,7 +47,13 @@ namespace MonoBeamW10M
         private PlaceItem _selectedPlace;
         private NavRouteResult _currentRoute;
         private List<PlaceItem> _savedPlaces = new List<PlaceItem>();
-        private List<OfflineRegionItem> _allIndiaPacks = new List<OfflineRegionItem>();
+        private readonly OfflineTileEngine _tiles = new OfflineTileEngine();
+        private readonly List<DistrictRegion> _districtCatalog = OfflineTileEngine.GetWorldCatalog();
+        private readonly HashSet<string> _inFlightTiles = new HashSet<string>();
+        private CancellationTokenSource _downloadCts;
+        private double _viewLat = 19.8762;
+        private double _viewLon = 75.3433;
+        private string _selectedState = "";
         private int _offlineLevel = 0;
         private string _selectedContinent = "";
         private string _selectedCountry = "";
@@ -60,16 +73,9 @@ namespace MonoBeamW10M
         {
             this.InitializeComponent();
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
-            MapWebView.NavigationCompleted += MapWebView_NavigationCompleted;
             LoadSettings();
             ApplyThemeAndLoadMap();
             InitLocation();
-        }
-
-        private void MapWebView_NavigationCompleted(WebView sender, WebViewNavigationCompletedEventArgs args)
-        {
-            _mapHtmlReady = true;
-            SyncMapStateToJs();
         }
 
         private void LoadSettings()
@@ -89,166 +95,175 @@ namespace MonoBeamW10M
             return local.ContainsKey("TomTomKey") ? (local["TomTomKey"] as string ?? "") : "";
         }
 
-        // Renders a 100% self-contained HTML5 monochrome slippy-tile map (works on W10M 1511 without any retired Bing token!)
         private void ApplyThemeAndLoadMap()
         {
-            Color bg = _isDark ? Color.FromArgb(255, 17, 19, 22) : Color.FromArgb(255, 244, 244, 242);
+            Color bg = _oledActive ? Colors.Black : (_isDark ? Color.FromArgb(255, 17, 19, 22) : Color.FromArgb(255, 244, 244, 242));
             Color barBg = _isDark ? Color.FromArgb(238, 20, 22, 25) : Color.FromArgb(245, 255, 255, 255);
             Color barFg = _isDark ? Colors.White : Color.FromArgb(255, 20, 22, 25);
 
             RootGrid.Background = new SolidColorBrush(bg);
-            MapWebView.DefaultBackgroundColor = bg;
+            NativeMapHost.Background = new SolidColorBrush(bg);
             SearchBarPanel.Background = new SolidColorBrush(barBg);
             SearchBox.Foreground = new SolidColorBrush(barFg);
             BottomNavBar.Background = new SolidColorBrush(barBg);
             ThemeToggleBtn.Content = _isDark ? "Dark" : "Light";
 
-            string ttKey = GetTomTomKey();
-            bool showTraffic = TrafficToggle.IsOn && !string.IsNullOrWhiteSpace(ttKey);
-            string tileTemplate;
-            string cssFilter;
-            if (!string.IsNullOrWhiteSpace(ttKey))
+            if (_oledActive)
             {
-                string style = _isDark ? "night" : "main";
-                tileTemplate = "https://api.tomtom.com/map/1/tile/basic/" + style + "/{z}/{x}/{y}.png?tileSize=256&key=" + Uri.EscapeDataString(ttKey);
-                cssFilter = "grayscale(100%) contrast(112%)";
+                NativeRouteLine.Stroke = new SolidColorBrush(Colors.White);
+                NativeRouteLine.StrokeThickness = 7;
+                NativeGpsDot.Fill = new SolidColorBrush(Colors.White);
+                NativeGpsDot.Stroke = new SolidColorBrush(Colors.Black);
+            }
+            else if (_isDark)
+            {
+                NativeRouteLine.Stroke = new SolidColorBrush(Colors.White);
+                NativeRouteLine.StrokeThickness = 6;
+                NativeGpsDot.Fill = new SolidColorBrush(Colors.White);
+                NativeGpsDot.Stroke = new SolidColorBrush(Color.FromArgb(255, 17, 19, 22));
             }
             else
             {
-                tileTemplate = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-                cssFilter = _isDark ? "grayscale(100%) invert(94%) contrast(108%) brightness(92%)" : "grayscale(100%) contrast(105%)";
+                NativeRouteLine.Stroke = new SolidColorBrush(Color.FromArgb(255, 17, 19, 22));
+                NativeRouteLine.StrokeThickness = 6;
+                NativeGpsDot.Fill = new SolidColorBrush(Color.FromArgb(255, 17, 19, 22));
+                NativeGpsDot.Stroke = new SolidColorBrush(Colors.White);
             }
-            string trafficTemplate = showTraffic
-                ? ("https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=" + Uri.EscapeDataString(ttKey))
-                : "";
-            string bgHex = _isDark ? "#111316" : "#F4F4F2";
-            string routeHex = _isDark ? "#FFFFFF" : "#111316";
-            string dotStroke = _isDark ? "#000000" : "#FFFFFF";
-
-            string html = BuildSlippyMapHtml(tileTemplate, trafficTemplate, cssFilter, bgHex, routeHex, dotStroke);
-            _mapHtmlReady = false;
-            MapWebView.NavigateToString(html);
+            SyncMapStateToJs();
         }
 
-        private string BuildSlippyMapHtml(string tileUrl, string trafficUrl, string cssFilter, string bgHex, string routeHex, string dotStroke)
+        // Pure Native UWP XAML Offline Tile Renderer (ZERO WebView, ZERO [X] icons!)
+        private void SyncMapStateToJs()
         {
-            string latStr = _curLat.ToString(CultureInfo.InvariantCulture);
-            string lonStr = _curLon.ToString(CultureInfo.InvariantCulture);
-            return @"<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>
-<style>
-html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:" + bgHex + @";touch-action:none;}
-#tiles{position:absolute;left:0;top:0;width:100%;height:100%;filter:" + cssFilter + @";-webkit-filter:" + cssFilter + @";}
-#traffic{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
-#overlay{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
-.t{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none;}
-</style></head><body>
-<div id='tiles'></div><div id='traffic'></div><canvas id='overlay'></canvas>
-<script>
-var lat=" + latStr + @", lon=" + lonStr + @", zoom=" + _zoom + @";
-var myLat=lat, myLon=lon, routePts=[];
-var tileTpl='" + tileUrl + @"', trafficTpl='" + trafficUrl + @"';
-var routeCol='" + routeHex + @"', dotStroke='" + dotStroke + @"';
-var tilesDiv=document.getElementById('tiles'), trafDiv=document.getElementById('traffic'), cvs=document.getElementById('overlay');
-var ctx=cvs.getContext('2d'), dragging=false, lastX=0, lastY=0;
+            double w = NativeMapHost.ActualWidth;
+            double h = NativeMapHost.ActualHeight;
+            if (w < 10 || h < 10) return;
 
-function lon2x(lo,z){return (lo+180)/360*Math.pow(2,z);}
-function lat2y(la,z){var r=la*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*Math.pow(2,z);}
-function x2lon(x,z){return x/Math.pow(2,z)*360-180;}
-function y2lat(y,z){var n=Math.PI-2*Math.PI*y/Math.pow(2,z);return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));}
+            if (_navigating || _oledActive)
+            {
+                _viewLat = _curLat;
+                _viewLon = _curLon;
+            }
 
-function render(){
-  var w=window.innerWidth, h=window.innerHeight;
-  cvs.width=w; cvs.height=h;
-  var cx=lon2x(lon,zoom)*256, cy=lat2y(lat,zoom)*256;
-  var ox=cx-w/2, oy=cy-h/2;
-  var x0=Math.floor(ox/256), y0=Math.floor(oy/256);
-  var x1=Math.floor((ox+w)/256), y1=Math.floor((oy+h)/256);
-  var maxT=Math.pow(2,zoom);
-  var html='', thtml='';
-  for(var x=x0;x<=x1;x++){
-    for(var y=y0;y<=y1;y++){
-      if(y<0||y>=maxT) continue;
-      var wx=((x%maxT)+maxT)%maxT;
-      var left=Math.round(x*256-ox), top=Math.round(y*256-oy);
-      var u=tileTpl.replace('{z}',zoom).replace('{x}',wx).replace('{y}',y);
-      html+=""<img class='t' style='left:""+left+""px;top:""+top+""px' src='""+u+""'/>"";
-      if(trafficTpl){
-        var tu=trafficTpl.replace('{z}',zoom).replace('{x}',wx).replace('{y}',y);
-        thtml+=""<img class='t' style='left:""+left+""px;top:""+top+""px' src='""+tu+""'/>"";
-      }
-    }
-  }
-  tilesDiv.innerHTML=html;
-  trafDiv.innerHTML=thtml;
-  ctx.clearRect(0,0,w,h);
-  if(routePts.length>=2){
-    ctx.beginPath();
-    for(var i=0;i<routePts.length;i++){
-      var px=lon2x(routePts[i][1],zoom)*256-ox, py=lat2y(routePts[i][0],zoom)*256-oy;
-      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
-    }
-    ctx.strokeStyle=routeCol; ctx.lineWidth=6; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.stroke();
-  }
-  var mx=lon2x(myLon,zoom)*256-ox, my=lat2y(myLat,zoom)*256-oy;
-  ctx.beginPath(); ctx.arc(mx,my,8,0,Math.PI*2); ctx.fillStyle=routeCol; ctx.fill();
-  ctx.lineWidth=3; ctx.strokeStyle=dotStroke; ctx.stroke();
-}
+            double cx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0;
+            double cy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0;
+            double ox = cx - w / 2.0;
+            double oy = cy - h / 2.0;
 
-function setCenter(la,lo,z){ lat=parseFloat(la); lon=parseFloat(lo); if(z) zoom=parseInt(z); render(); }
-function setMyPos(la,lo,follow){ myLat=parseFloat(la); myLon=parseFloat(lo); if(follow==='1'){lat=myLat;lon=myLon;} render(); }
-function setZoomDelta(d){ zoom=Math.max(3,Math.min(18,zoom+parseInt(d))); render(); }
-function setRoute(jsonStr){ try{routePts=JSON.parse(jsonStr);}catch(e){routePts=[];} render(); }
+            if (_oledActive)
+            {
+                TileLayerCanvas.Visibility = Visibility.Collapsed;
+                TileLayerCanvas.Children.Clear();
+            }
+            else
+            {
+                TileLayerCanvas.Visibility = Visibility.Visible;
+                TileLayerCanvas.Children.Clear();
 
-document.addEventListener('pointerdown',function(e){dragging=true;lastX=e.clientX;lastY=e.clientY;});
-document.addEventListener('pointermove',function(e){
-  if(!dragging) return;
-  var dx=e.clientX-lastX, dy=e.clientY-lastY; lastX=e.clientX; lastY=e.clientY;
-  var cx=lon2x(lon,zoom)*256-dx, cy=lat2y(lat,zoom)*256-dy;
-  lon=x2lon(cx/256,zoom); lat=Math.max(-85,Math.min(85,y2lat(cy/256,zoom)));
-  render();
-});
-document.addEventListener('pointerup',function(){dragging=false;});
-window.addEventListener('resize',render);
-render();
-</script></body></html>";
+                int x0 = (int)Math.Floor(ox / 256.0);
+                int y0 = (int)Math.Floor(oy / 256.0);
+                int x1 = (int)Math.Floor((ox + w) / 256.0);
+                int y1 = (int)Math.Floor((oy + h) / 256.0);
+                int maxT = (int)Math.Pow(2, _zoom);
+
+                for (int x = x0; x <= x1; x++)
+                {
+                    for (int y = y0; y <= y1; y++)
+                    {
+                        if (y < 0 || y >= maxT) continue;
+                        int wx = ((x % maxT) + maxT) % maxT;
+                        double left = Math.Round(x * 256.0 - ox);
+                        double top = Math.Round(y * 256.0 - oy);
+
+                        string localUri = _tiles.GetLocalTileRelativeUri(_isDark, _zoom, wx, y);
+                        if (localUri != null)
+                        {
+                            var img = new Image
+                            {
+                                Width = 256,
+                                Height = 256,
+                                Stretch = Stretch.Fill,
+                                Source = new BitmapImage(new Uri(localUri))
+                            };
+                            Canvas.SetLeft(img, left);
+                            Canvas.SetTop(img, top);
+                            TileLayerCanvas.Children.Add(img);
+                        }
+                        else
+                        {
+                            string key = (_isDark ? "d" : "l") + "_" + _zoom + "_" + wx + "_" + y;
+                            if (!_inFlightTiles.Contains(key))
+                            {
+                                _inFlightTiles.Add(key);
+                                FetchTileAndRefreshAsync(_isDark, _zoom, wx, y, key);
+                            }
+                        }
+                    }
+                }
+            }
+
+            var pts = new PointCollection();
+            if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+            {
+                foreach (var p in _currentRoute.Points)
+                {
+                    double px = OfflineTileEngine.LonToTileXDouble(p.Longitude, _zoom) * 256.0 - ox;
+                    double py = OfflineTileEngine.LatToTileYDouble(p.Latitude, _zoom) * 256.0 - oy;
+                    pts.Add(new Point(px, py));
+                }
+            }
+            NativeRouteLine.Points = pts;
+
+            double mx = OfflineTileEngine.LonToTileXDouble(_curLon, _zoom) * 256.0 - ox;
+            double my = OfflineTileEngine.LatToTileYDouble(_curLat, _zoom) * 256.0 - oy;
+            Canvas.SetLeft(NativeGpsDot, mx - 8.0);
+            Canvas.SetTop(NativeGpsDot, my - 8.0);
         }
 
-        private async void SyncMapStateToJs()
+        private async void FetchTileAndRefreshAsync(bool dark, int z, int x, int y, string key)
         {
-            if (!_mapHtmlReady) return;
             try
             {
-                await MapWebView.InvokeScriptAsync("setMyPos", new string[] {
-                    _curLat.ToString(CultureInfo.InvariantCulture),
-                    _curLon.ToString(CultureInfo.InvariantCulture),
-                    _navigating ? "1" : "0"
-                });
-                if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+                string cached = await _tiles.FetchAndCacheTileAsync(dark, z, x, y);
+                if (cached != null && z == _zoom && dark == _isDark && !_oledActive)
                 {
-                    var sb = new StringBuilder("[");
-                    for (int i = 0; i < _currentRoute.Points.Count; i++)
-                    {
-                        if (i > 0) sb.Append(",");
-                        sb.Append("[").Append(_currentRoute.Points[i].Latitude.ToString(CultureInfo.InvariantCulture))
-                          .Append(",").Append(_currentRoute.Points[i].Longitude.ToString(CultureInfo.InvariantCulture)).Append("]");
-                    }
-                    sb.Append("]");
-                    await MapWebView.InvokeScriptAsync("setRoute", new string[] { sb.ToString() });
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () => SyncMapStateToJs());
                 }
             }
             catch { }
+            finally
+            {
+                _inFlightTiles.Remove(key);
+            }
         }
 
-        private async void ZoomIn_Click(object sender, RoutedEventArgs e)
+        private void NativeMap_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            _zoom = Math.Min(18, _zoom + 1);
-            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setZoomDelta", new string[] { "1" }); } catch { }
+            SyncMapStateToJs();
         }
 
-        private async void ZoomOut_Click(object sender, RoutedEventArgs e)
+        private void NativeMap_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
-            _zoom = Math.Max(3, _zoom - 1);
-            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setZoomDelta", new string[] { "-1" }); } catch { }
+            if (_oledActive) return;
+            double dx = e.Delta.Translation.X;
+            double dy = e.Delta.Translation.Y;
+            double cx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - dx;
+            double cy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - dy;
+            _viewLon = OfflineTileEngine.TileXToLon(cx / 256.0, _zoom);
+            _viewLat = Math.Max(-85.0, Math.Min(85.0, OfflineTileEngine.TileYToLat(cy / 256.0, _zoom)));
+            SyncMapStateToJs();
+        }
+
+        private void ZoomIn_Click(object sender, RoutedEventArgs e)
+        {
+            _zoom = Math.Min(16, _zoom + 1);
+            SyncMapStateToJs();
+        }
+
+        private void ZoomOut_Click(object sender, RoutedEventArgs e)
+        {
+            _zoom = Math.Max(5, _zoom - 1);
+            SyncMapStateToJs();
         }
 
         private async void InitLocation()
@@ -263,13 +278,7 @@ render();
                     _geolocator.PositionChanged += Geolocator_PositionChanged;
                     Geoposition pos = await _geolocator.GetGeopositionAsync();
                     UpdatePosition(pos.Coordinate);
-                    if (_mapHtmlReady)
-                    {
-                        await MapWebView.InvokeScriptAsync("setCenter", new string[] {
-                            _curLat.ToString(CultureInfo.InvariantCulture),
-                            _curLon.ToString(CultureInfo.InvariantCulture), "15"
-                        });
-                    }
+                    _viewLat = _curLat; _viewLon = _curLon; SyncMapStateToJs();
                     MapStatusPill.Visibility = Visibility.Collapsed;
                 }
                 else ShowMapStatus("Location permission is off");
@@ -311,7 +320,14 @@ render();
             OledSpeedValue.Foreground = txtBrush;
             OledSpeedBadge.BorderBrush = ringBrush;
 
-            if (!_navigating) OledEtaText.Text = dispSpd.ToString("0") + " " + unitLbl;
+            if (!_navigating)
+            {
+                OledEtaText.Text = dispSpd.ToString("0") + " " + unitLbl;
+            }
+            else if (_currentRoute != null && _selectedPlace != null)
+            {
+                UpdateLiveGuidance(_curLat, _curLon);
+            }
             SyncMapStateToJs();
         }
 
@@ -330,14 +346,7 @@ render();
             _zoom = 15;
             if (_mapHtmlReady)
             {
-                try
-                {
-                    await MapWebView.InvokeScriptAsync("setCenter", new string[] {
-                        _curLat.ToString(CultureInfo.InvariantCulture),
-                        _curLon.ToString(CultureInfo.InvariantCulture), "15"
-                    });
-                }
-                catch { }
+                _viewLat = _curLat; _viewLon = _curLon; SyncMapStateToJs();
             }
             ShowMapStatus(string.Format("You: {0:0.0000}, {1:0.0000}", _curLat, _curLon));
         }
@@ -406,16 +415,157 @@ render();
             SearchResultsList.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        private static readonly string[] BuiltInOfflineSearchPlaces = new string[]
+        {
+            // Nearby essential places
+            "Petrol pump", "Fuel", "Gas station", "CNG pump", "EV charging",
+            "Hospital", "Clinic", "Pharmacy", "Medical store", "Doctor",
+            "Restaurant", "Food", "Cafe", "Coffee", "Bakery", "Hotel",
+            "ATM", "Bank", "Parking", "Bus stop", "Bus stand",
+            "Railway station", "Train station", "Airport", "Metro station",
+            "Police station", "Post office", "Temple", "Mall", "Market",
+            "Supermarket", "School", "College", "University", "Park", "Cinema",
+            // Maharashtra & major Indian cities
+            "Chhatrapati Sambhajinagar", "Aurangabad", "Pune", "Mumbai", "Nashik",
+            "Nagpur", "Jalna", "Kolhapur", "Solapur", "Satara", "Sangli",
+            "Ahmednagar", "Jalgaon", "Dhule", "Nanded", "Latur", "Akola",
+            "Amravati", "Thane", "Navi Mumbai", "Kalyan", "Panvel",
+            "Shirdi", "Lonavala", "Mahabaleshwar", "Alibaug", "Ratnagiri",
+            "Goa", "Panaji", "New Delhi", "Delhi", "Bengaluru", "Bangalore",
+            "Hyderabad", "Chennai", "Kolkata", "Ahmedabad", "Surat", "Vadodara",
+            "Jaipur", "Udaipur", "Indore", "Bhopal", "Lucknow", "Chandigarh",
+            "Kochi", "Mysuru", "Mysore", "Coimbatore", "Visakhapatnam", "Patna"
+        };
+
+        private List<string> LoadRecentSearches()
+        {
+            var raw = _settings.Values["recent_searches"] as string;
+            if (string.IsNullOrWhiteSpace(raw)) return new List<string>();
+            return raw.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Take(10).ToList();
+        }
+
+        private void SaveRecentSearch(string query)
+        {
+            if (string.IsNullOrWhiteSpace(query)) return;
+            var list = LoadRecentSearches();
+            list.RemoveAll(x => string.Equals(x, query, StringComparison.OrdinalIgnoreCase));
+            list.Insert(0, query.Trim());
+            if (list.Count > 10) list = list.Take(10).ToList();
+            _settings.Values["recent_searches"] = string.Join("|", list);
+        }
+
+        private void OpenQuickVoiceFallback(string subtitle)
+        {
+            QuickVoiceSubtitle.Text = subtitle;
+            var recents = LoadRecentSearches();
+            if (recents.Count > 0)
+            {
+                QuickRecentsList.ItemsSource = recents;
+                QuickRecentsHeader.Visibility = Visibility.Visible;
+                QuickRecentsList.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                QuickRecentsHeader.Visibility = Visibility.Collapsed;
+                QuickRecentsList.Visibility = Visibility.Collapsed;
+            }
+            QuickVoiceOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void CloseQuickVoice_Click(object sender, RoutedEventArgs e)
+        {
+            QuickVoiceOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private async void QuickSearchPlace_Click(object sender, RoutedEventArgs e)
+        {
+            QuickVoiceOverlay.Visibility = Visibility.Collapsed;
+            var btn = sender as Button;
+            var place = btn != null ? (btn.Tag as string ?? "") : "";
+            if (!string.IsNullOrWhiteSpace(place)) await ExecuteVoicePlaceSearchAsync(place, speakConfirmation: true);
+        }
+
+        private async void QuickRecentsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var q = QuickRecentsList.SelectedItem as string;
+            if (string.IsNullOrWhiteSpace(q)) return;
+            QuickRecentsList.SelectedItem = null;
+            QuickVoiceOverlay.Visibility = Visibility.Collapsed;
+            await ExecuteVoicePlaceSearchAsync(q, speakConfirmation: true);
+        }
+
+        private async System.Threading.Tasks.Task ExecuteVoicePlaceSearchAsync(string query, bool speakConfirmation)
+        {
+            string clean = (query ?? "").Trim();
+            if (string.IsNullOrWhiteSpace(clean)) return;
+            SaveRecentSearch(clean);
+            SearchBox.Text = clean;
+            await RunSearchAsync();
+
+            if (speakConfirmation)
+            {
+                var foundList = SearchResultsList.ItemsSource as List<PlaceItem>;
+                if (foundList != null && foundList.Count > 0)
+                {
+                    string topName = foundList[0].Name;
+                    ShowMapStatus("Found " + topName);
+                    await _audio.SpeakAsync("Found " + topName + ".", "mb_route_ready.wav");
+                }
+                else
+                {
+                    ShowMapStatus("Couldn't find " + clean);
+                    await _audio.SpeakAsync("Couldn't find " + clean + ". Try typing the place name.", "mb_reroute.wav");
+                }
+            }
+        }
+
         private async void VoiceSearch_Click(object sender, RoutedEventArgs e)
         {
+            // Strictly for PLACE SEARCH ONLY — 100% local grammar bundled inside APPX
             try
             {
-                var recognizer = new SpeechRecognizer();
-                await recognizer.CompileConstraintsAsync();
-                SpeechRecognitionResult result = await recognizer.RecognizeWithUIAsync();
-                if (!string.IsNullOrWhiteSpace(result.Text)) { SearchBox.Text = result.Text; await RunSearchAsync(); }
+                var phrases = new List<string>(BuiltInOfflineSearchPlaces);
+                foreach (var sp in _savedPlaces)
+                {
+                    if (!string.IsNullOrWhiteSpace(sp.Name) && !phrases.Contains(sp.Name)) phrases.Add(sp.Name);
+                }
+                foreach (var r in LoadRecentSearches())
+                {
+                    if (!string.IsNullOrWhiteSpace(r) && !phrases.Contains(r)) phrases.Add(r);
+                }
+
+                ShowMapStatus("Listening offline... say a place to search");
+                using (var recognizer = new SpeechRecognizer())
+                {
+                    recognizer.Constraints.Clear();
+                    recognizer.Constraints.Add(new SpeechRecognitionListConstraint(phrases, "monobeam_places"));
+                    recognizer.Timeouts.InitialSilenceTimeout = TimeSpan.FromSeconds(4);
+                    recognizer.Timeouts.BabbleTimeout = TimeSpan.FromSeconds(2);
+                    recognizer.Timeouts.EndSilenceTimeout = TimeSpan.FromSeconds(1.2);
+
+                    var compilation = await recognizer.CompileConstraintsAsync();
+                    if (compilation.Status != SpeechRecognitionResultStatus.Success)
+                    {
+                        OpenQuickVoiceFallback("Offline speech engine unavailable — tap a nearby place or recent search:");
+                        return;
+                    }
+
+                    SpeechRecognitionResult result = await recognizer.RecognizeAsync();
+                    if (result != null && result.Status == SpeechRecognitionResultStatus.Success && !string.IsNullOrWhiteSpace(result.Text))
+                    {
+                        ShowMapStatus("Searching " + result.Text + "...");
+                        await ExecuteVoicePlaceSearchAsync(result.Text, speakConfirmation: true);
+                    }
+                    else
+                    {
+                        OpenQuickVoiceFallback("Didn't catch that place — tap a nearby place or recent search:");
+                    }
+                }
             }
-            catch { }
+            catch
+            {
+                OpenQuickVoiceFallback("Offline speech not enabled on this Lumia — tap a nearby place or recent search:");
+            }
         }
 
         private async void SearchResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -423,7 +573,9 @@ render();
             PlaceItem item = SearchResultsList.SelectedItem as PlaceItem;
             if (item == null) return;
             _selectedPlace = item;
+            SaveRecentSearch(item.Name);
             SearchResultsList.Visibility = Visibility.Collapsed;
+            try { NativeMapHost.Focus(FocusState.Programmatic); } catch { }
             RouteCard.Visibility = Visibility.Visible;
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
@@ -444,6 +596,9 @@ render();
             if (!_navigating && _currentRoute != null)
             {
                 _navigating = true;
+                _stepIndex = 0;
+                _announced500 = false;
+                _announced100 = false;
                 StartNavBtn.Content = "End navigation";
                 SearchBarPanel.Visibility = Visibility.Collapsed;
                 MapStatusPill.Visibility = Visibility.Collapsed;
@@ -481,22 +636,99 @@ render();
             RouteCard.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Visible;
-            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setRoute", new string[] { "[]" }); } catch { }
+            SyncMapStateToJs();
         }
 
-        private void EnterOled_Click(object sender, RoutedEventArgs e)
+        private async void EnterOled_Click(object sender, RoutedEventArgs e)
         {
+            _oledActive = true;
             OledOverlay.Visibility = Visibility.Visible;
             BottomNavBar.Visibility = Visibility.Collapsed;
+            SearchBarPanel.Visibility = Visibility.Collapsed;
+            RouteCard.Visibility = Visibility.Collapsed;
+            NavTopBanner.Visibility = Visibility.Collapsed;
             _audio.PlayChime("mb_oled_toggle.wav");
             if (_displayRequest == null) { _displayRequest = new DisplayRequest(); _displayRequest.RequestActive(); }
+            if (_geolocator != null) try { _geolocator.MovementThreshold = 10; } catch { }
+            ApplyThemeAndLoadMap();
+            if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
         }
 
-        private void ExitOled_Click(object sender, RoutedEventArgs e)
+        private async void ExitOled_Click(object sender, RoutedEventArgs e)
         {
+            _oledActive = false;
             OledOverlay.Visibility = Visibility.Collapsed;
             BottomNavBar.Visibility = Visibility.Visible;
+            if (_navigating) NavTopBanner.Visibility = Visibility.Visible;
+            else SearchBarPanel.Visibility = Visibility.Visible;
+            if (_currentRoute != null) RouteCard.Visibility = Visibility.Visible;
             if (_displayRequest != null) { _displayRequest.RequestRelease(); _displayRequest = null; }
+            if (_geolocator != null) try { _geolocator.MovementThreshold = 4; } catch { }
+            ApplyThemeAndLoadMap();
+        }
+
+        private async void UpdateLiveGuidance(double lat, double lon)
+        {
+            if (_currentRoute == null || _selectedPlace == null) return;
+            double distDest = HaversineMeters(lat, lon, _selectedPlace.Lat, _selectedPlace.Lon);
+            if (distDest < 40.0)
+            {
+                _navigating = false;
+                OledDistText.Text = "Arrived";
+                OledStreetText.Text = "You're here.";
+                NavInstructionText.Text = "You're here.";
+                StartNavBtn.Content = "Start navigation";
+                await _audio.SpeakAsync("You're here.", "mb_arrive.wav");
+                return;
+            }
+            var steps = _currentRoute.Steps;
+            string instr = "Continue on route";
+            double distTurn = distDest;
+            if (steps != null && steps.Count > 0)
+            {
+                if (_stepIndex >= steps.Count) _stepIndex = steps.Count - 1;
+                var cur = steps[_stepIndex];
+                instr = string.IsNullOrWhiteSpace(cur.Instruction) ? "Continue" : cur.Instruction;
+                if (cur.DistanceMeters > 10) distTurn = Math.Min(distDest, cur.DistanceMeters);
+            }
+            double avgMps = _currentRoute.TotalDurationSeconds > 1.0
+                ? Math.Max(2.0, Math.Min(28.0, _currentRoute.TotalDistanceMeters / _currentRoute.TotalDurationSeconds))
+                : 10.0;
+            int remMins = Math.Max(1, (int)Math.Round((distDest / avgMps) / 60.0));
+            string distLabel = _useMiles
+                ? (distTurn < 400 ? Math.Round(distTurn * 3.28084) + " ft" : string.Format("{0:0.1} mi", distTurn / 1609.344))
+                : (distTurn < 1000 ? (Math.Round(distTurn / 10.0) * 10) + " m" : string.Format("{0:0.1} km", distTurn / 1000.0));
+            string remDistLabel = _useMiles
+                ? string.Format("{0:0.1} mi", distDest / 1609.344)
+                : string.Format("{0:0.1} km", distDest / 1000.0);
+
+            OledDistText.Text = distLabel;
+            OledStreetText.Text = instr;
+            NavInstructionText.Text = distLabel + " · " + instr;
+            OledEtaText.Text = remMins + " min";
+            OledSubText.Text = remDistLabel + " · " + DateTime.Now.AddMinutes(remMins).ToString("t");
+
+            if (!_announced500 && distTurn <= 520.0 && distTurn > 160.0)
+            {
+                _announced500 = true;
+                await _audio.SpeakAsync("In 500 meters, " + instr, "mb_turn_prompt.wav");
+            }
+            else if (!_announced100 && distTurn <= 120.0)
+            {
+                _announced100 = true;
+                await _audio.SpeakAsync("In 100 meters, " + instr, "mb_turn_prompt.wav");
+            }
+        }
+
+        private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+        {
+            const double R = 6371000.0;
+            double dLat = (lat2 - lat1) * Math.PI / 180.0;
+            double dLon = (lon2 - lon1) * Math.PI / 180.0;
+            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+            return 2.0 * R * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
         }
 
         private void TabMap_Click(object sender, RoutedEventArgs e)
@@ -504,15 +736,9 @@ render();
             MapTab.Visibility = Visibility.Visible; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
         }
 
-        private async void TabOffline_Click(object sender, RoutedEventArgs e)
+        private void TabOffline_Click(object sender, RoutedEventArgs e)
         {
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
-            if (_allIndiaPacks.Count == 0)
-            {
-                OfflineStatusText.Text = "Getting the catalogue ready — just a moment";
-                _allIndiaPacks = await _net.FetchOfflineCatalogueAsync();
-                OfflineStatusText.Text = _allIndiaPacks.Any(p => p.IsDownloaded) ? "Your saved maps are ready offline." : "Nothing downloaded yet. Pick a region and we'll keep it ready offline.";
-            }
             ShowOfflineLevel(0);
         }
 
@@ -521,17 +747,31 @@ render();
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Visible; SettingsTab.Visibility = Visibility.Collapsed;
             SavedListView.ItemsSource = null;
             SavedListView.ItemsSource = _savedPlaces;
-            SavedStatusText.Text = _savedPlaces.Count == 0 ? "No saved places yet. Search a spot and tap Save to keep it here." : (_savedPlaces.Count + " saved place(s). Tap one to route.");
+            SavedStatusText.Text = _savedPlaces.Count == 0 ? "Tap Save on any place to keep it here." : (_savedPlaces.Count + " saved place(s)");
         }
 
-        private void SavedListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        private async void SavedListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            PlaceItem item = SavedListView.SelectedItem as PlaceItem;
+            var item = SavedListView.SelectedItem as PlaceItem;
             if (item == null) return;
             SavedListView.SelectedItem = null;
-            TabMap_Click(sender, e);
-            SearchResultsList.ItemsSource = new List<PlaceItem> { item };
-            SearchResultsList.SelectedItem = item;
+            TabMap_Click(this, new RoutedEventArgs());
+            _selectedPlace = item;
+            _viewLat = item.Lat;
+            _viewLon = item.Lon;
+            _zoom = 14;
+            SyncMapStateToJs();
+            RouteCard.Visibility = Visibility.Visible;
+            RouteTitleText.Text = item.Name;
+            RouteMetaText.Text = "Working out the best way there";
+            _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, item.Lat, item.Lon, _travelMode, GetTomTomKey());
+            if (_currentRoute != null)
+            {
+                SyncMapStateToJs();
+                double km = _currentRoute.TotalDistanceMeters / 1000.0;
+                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
+                RouteMetaText.Text = string.Format("{0} min · {1:0.1} {2} · {3}", mins, _useMiles ? km * 0.621371 : km, _useMiles ? "mi" : "km", _currentRoute.SourceLabel);
+            }
         }
 
         private void TabSettings_Click(object sender, RoutedEventArgs e)
@@ -542,32 +782,101 @@ render();
         private void OfflineBrowseWorld_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(1); }
         private void OfflineBack_Click(object sender, RoutedEventArgs e) { if (_offlineLevel > 0) ShowOfflineLevel(_offlineLevel - 1); }
 
+        private async void SaveCurrentAreaOffline_Click(object sender, RoutedEventArgs e)
+        {
+            var custom = OfflineTileEngine.CreateCustomAreaRegion(_viewLat, _viewLon);
+            await DownloadDistrictRegionAsync(custom);
+        }
+
+        private void CancelDownload_Click(object sender, RoutedEventArgs e)
+        {
+            if (_downloadCts != null) _downloadCts.Cancel();
+        }
+
         private void ShowOfflineLevel(int lvl)
         {
             _offlineLevel = lvl;
             OfflineBackBtn.Visibility = lvl == 0 ? Visibility.Collapsed : Visibility.Visible;
-            if (lvl == 0) { OfflineHeaderText.Text = "Offline maps"; OfflineListView.ItemsSource = _allIndiaPacks.Where(p => p.IsDownloaded).ToList(); }
+            var rows = new List<OfflineRegionItem>();
+
+            if (lvl == 0)
+            {
+                OfflineHeaderText.Text = "Offline maps";
+                var saved = _tiles.GetDownloadedDistricts();
+                if (saved.Count == 0)
+                {
+                    OfflineStatusText.Text = "Nothing downloaded yet. Tap Download maps to pick a district, or Save map area for anywhere on Earth.";
+                }
+                else
+                {
+                    double totMb = saved.Sum(d => d.TotalBytes) / (1024.0 * 1024.0);
+                    OfflineStatusText.Text = string.Format("{0} district(s) ready offline · {1:0.1} MB on phone", saved.Count, totMb);
+                    foreach (var d in saved)
+                    {
+                        rows.Add(new OfflineRegionItem
+                        {
+                            Slug = d.Slug,
+                            DisplayName = d.DisplayName,
+                            IsFolder = false,
+                            IsDownloaded = true,
+                            SizeBytes = d.TotalBytes,
+                            FolderSubtitle = string.Format("{0:0.1} MB · {1} tiles · Ready offline", d.TotalBytes / (1024.0 * 1024.0), d.TileCount)
+                        });
+                    }
+                }
+            }
             else if (lvl == 1)
             {
                 OfflineHeaderText.Text = "World";
-                OfflineListView.ItemsSource = _worldCatalog.Keys.Select(c => new OfflineRegionItem { DisplayName = c, IsFolder = true, FolderSubtitle = _worldCatalog[c].Count + " countries ›" }).ToList();
+                OfflineStatusText.Text = "Choose a continent";
+                foreach (var cont in _districtCatalog.Select(r => r.Continent).Distinct())
+                {
+                    int cnt = _districtCatalog.Where(r => r.Continent == cont).Select(r => r.Country).Distinct().Count();
+                    rows.Add(new OfflineRegionItem { Slug = cont, DisplayName = cont, IsFolder = true, FolderSubtitle = cnt + " country(ies) ›" });
+                }
             }
             else if (lvl == 2)
             {
                 OfflineHeaderText.Text = _selectedContinent;
-                var countries = _worldCatalog.ContainsKey(_selectedContinent) ? _worldCatalog[_selectedContinent] : new List<string>();
-                OfflineListView.ItemsSource = countries.Select(country => new OfflineRegionItem
+                OfflineStatusText.Text = "Choose a country";
+                foreach (var ctry in _districtCatalog.Where(r => r.Continent == _selectedContinent).Select(r => r.Country).Distinct())
                 {
-                    DisplayName = country,
-                    IsFolder = true,
-                    FolderSubtitle = country == "India" ? string.Format("{0} states · {1:0.2} GB total ›", _allIndiaPacks.Count, _allIndiaPacks.Sum(p => p.SizeBytes) / (1024.0 * 1024.0 * 1024.0)) : "Packs coming soon ›"
-                }).ToList();
+                    int cnt = _districtCatalog.Where(r => r.Country == ctry).Select(r => r.State).Distinct().Count();
+                    rows.Add(new OfflineRegionItem { Slug = ctry, DisplayName = ctry, IsFolder = true, FolderSubtitle = cnt + " state(s) / province(s) ›" });
+                }
             }
-            else
+            else if (lvl == 3)
             {
                 OfflineHeaderText.Text = _selectedCountry;
-                OfflineListView.ItemsSource = _selectedCountry == "India" ? _allIndiaPacks : new List<OfflineRegionItem> { new OfflineRegionItem { DisplayName = _selectedCountry, IsFolder = true, FolderSubtitle = "Packs will appear here automatically once published." } };
+                OfflineStatusText.Text = "Choose a state or province";
+                foreach (var st in _districtCatalog.Where(r => r.Country == _selectedCountry).Select(r => r.State).Distinct())
+                {
+                    int cnt = _districtCatalog.Count(r => r.Country == _selectedCountry && r.State == st);
+                    rows.Add(new OfflineRegionItem { Slug = st, DisplayName = st, IsFolder = true, FolderSubtitle = cnt + " district(s) / subdivision(s) ›" });
+                }
             }
+            else if (lvl == 4)
+            {
+                OfflineHeaderText.Text = _selectedState;
+                OfflineStatusText.Text = "Tap a district to download offline tiles (z10–z14)";
+                foreach (var reg in _districtCatalog.Where(r => r.Country == _selectedCountry && r.State == _selectedState))
+                {
+                    bool saved = _tiles.IsDistrictDownloaded(reg.Slug);
+                    int estTiles = OfflineTileEngine.EstimateTileCount(reg);
+                    double estMb = estTiles * 0.018;
+                    rows.Add(new OfflineRegionItem
+                    {
+                        Slug = reg.Slug,
+                        DisplayName = reg.DisplayName,
+                        IsFolder = false,
+                        IsDownloaded = saved,
+                        SizeBytes = (long)(estMb * 1024 * 1024),
+                        FolderSubtitle = saved ? "Downloaded · Ready offline" : string.Format("~{0:0.0} MB ({1} tiles) · Tap to download", estMb, estTiles)
+                    });
+                }
+            }
+
+            OfflineListView.ItemsSource = rows;
         }
 
         private async void OfflineListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -575,41 +884,74 @@ render();
             var sel = OfflineListView.SelectedItem as OfflineRegionItem;
             if (sel == null) return;
             OfflineListView.SelectedItem = null;
-            if (_offlineLevel == 1) { _selectedContinent = sel.DisplayName; ShowOfflineLevel(2); return; }
-            if (_offlineLevel == 2) { _selectedCountry = sel.DisplayName; ShowOfflineLevel(3); return; }
 
-            if (!_isDownloading && !sel.IsFolder && !string.IsNullOrEmpty(sel.DownloadUrl))
+            if (sel.IsFolder)
             {
-                _isDownloading = true;
-                DownloadProgressPanel.Visibility = Visibility.Visible;
-                DownloadProgressBar.Value = 0;
-                DownloadProgressText.Text = "Getting " + sel.DisplayName + " ready — 0%";
-                bool ok = await _net.DownloadOfflinePackAsync(sel, async (pct, doneBytes, totalBytes) =>
-                {
-                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
-                    {
-                        DownloadProgressBar.Value = pct;
-                        DownloadProgressText.Text = string.Format("{0}: {1:0}% ({2:0.1} / {3:0.1} MB)", sel.DisplayName, pct, doneBytes / 1048576.0, totalBytes / 1048576.0);
-                    });
-                });
-                _isDownloading = false;
-                DownloadProgressPanel.Visibility = Visibility.Collapsed;
-                OfflineStatusText.Text = ok ? ("All set. " + sel.DisplayName + " is ready offline.") : ("Couldn't finish " + sel.DisplayName + " right now.");
-                if (ok) _audio.PlayChime("mb_pack_done.wav");
-                ShowOfflineLevel(_offlineLevel);
+                if (_offlineLevel == 1) { _selectedContinent = sel.DisplayName; ShowOfflineLevel(2); }
+                else if (_offlineLevel == 2) { _selectedCountry = sel.DisplayName; ShowOfflineLevel(3); }
+                else if (_offlineLevel == 3) { _selectedState = sel.DisplayName; ShowOfflineLevel(4); }
+                return;
+            }
+
+            if (!sel.IsDownloaded)
+            {
+                var reg = _districtCatalog.FirstOrDefault(r => r.Slug == sel.Slug);
+                if (reg != null) await DownloadDistrictRegionAsync(reg);
             }
         }
 
-        private async void DeleteOfflinePack_Click(object sender, RoutedEventArgs e)
+        private async Task DownloadDistrictRegionAsync(DistrictRegion region)
+        {
+            if (_downloadCts != null) return;
+            _downloadCts = new CancellationTokenSource();
+            DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Value = 0;
+            DownloadProgressText.Text = "Downloading " + region.DisplayName + "...";
+
+            bool ok = await _tiles.DownloadDistrictAsync(
+                region,
+                _isDark,
+                async (done, total, bytes) =>
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                    {
+                        double pct = total > 0 ? (done * 100.0 / total) : 0;
+                        double mb = bytes / (1024.0 * 1024.0);
+                        DownloadProgressBar.Value = pct;
+                        DownloadProgressText.Text = string.Format("{0}: {1}/{2} tiles ({3:0.1} MB)", region.DisplayName, done, total, mb);
+                    });
+                },
+                _downloadCts.Token);
+
+            _downloadCts.Dispose();
+            _downloadCts = null;
+            DownloadProgressPanel.Visibility = Visibility.Collapsed;
+
+            if (ok)
+            {
+                _audio.PlayChime("mb_pack_done.wav");
+                OfflineStatusText.Text = region.DisplayName + " is ready offline!";
+                _viewLat = (region.MinLat + region.MaxLat) / 2.0;
+                _viewLon = (region.MinLon + region.MaxLon) / 2.0;
+                _zoom = 13;
+                SyncMapStateToJs();
+            }
+            else
+            {
+                OfflineStatusText.Text = "Download paused or cancelled. Check Wi-Fi and try again.";
+            }
+            ShowOfflineLevel(_offlineLevel);
+        }
+
+        private void DeleteOfflinePack_Click(object sender, RoutedEventArgs e)
         {
             var btn = sender as Button;
             string slug = btn != null ? (btn.Tag as string) : null;
-            if (string.IsNullOrEmpty(slug)) return;
-            var target = _allIndiaPacks.FirstOrDefault(p => p.Slug == slug);
-            if (target == null) return;
-            bool ok = await _net.DeleteOfflinePackAsync(target);
-            OfflineStatusText.Text = ok ? ("Removed " + target.DisplayName + " from this device.") : ("Couldn't remove " + target.DisplayName + ".");
+            if (string.IsNullOrWhiteSpace(slug)) return;
+            _tiles.DeleteDistrict(slug);
+            OfflineStatusText.Text = "Removed offline district from this phone.";
             ShowOfflineLevel(_offlineLevel);
+            SyncMapStateToJs();
         }
 
         private void SaveTomTomKey_Click(object sender, RoutedEventArgs e)

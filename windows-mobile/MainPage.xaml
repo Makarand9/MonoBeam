@@ -10,7 +10,17 @@
 
         <!-- TAB 0: FULL MONOCHROME MAP -->
         <Grid x:Name="MapTab" Visibility="Visible">
-            <WebView x:Name="MapWebView" DefaultBackgroundColor="#111316" />
+            <Grid x:Name="NativeMapHost" Background="#111316"
+                  ManipulationMode="TranslateX,TranslateY"
+                  ManipulationDelta="NativeMap_ManipulationDelta"
+                  SizeChanged="NativeMap_SizeChanged">
+                <Canvas x:Name="TileLayerCanvas" />
+                <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
+                    <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="6"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
+                </Canvas>
+            </Grid>
 
             <!-- Top Search Bar (Idle) -->
             <Border x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0"
@@ -116,7 +126,10 @@
 
             <!-- Live Streaming Download Progress Panel -->
             <StackPanel x:Name="DownloadProgressPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10">
-                <TextBlock x:Name="DownloadProgressText" Text="Starting download..." Foreground="#FFB000" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4" />
+                <Grid Margin="0,0,0,4">
+                    <TextBlock x:Name="DownloadProgressText" Text="Starting download..." Foreground="#FFB000" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Button Content="Cancel" Click="CancelDownload_Click" HorizontalAlignment="Right" Background="#2A1616" Foreground="#FF6B5E" FontSize="11" Padding="8,2" />
+                </Grid>
                 <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="0" Height="8" Foreground="#FFB000" Background="#262A30" />
             </StackPanel>
 
@@ -124,7 +137,9 @@
                 <Button x:Name="OfflineBackBtn" Content="Back" Click="OfflineBack_Click" Visibility="Collapsed"
                         Background="#22262C" Foreground="White" Margin="0,0,8,0" />
                 <Button Content="Download maps" Click="OfflineBrowseWorld_Click"
-                        Background="White" Foreground="Black" FontWeight="SemiBold" />
+                        Background="White" Foreground="Black" FontWeight="SemiBold" Margin="0,0,8,0" />
+                <Button Content="Save map area" Click="SaveCurrentAreaOffline_Click"
+                        Background="#1F2329" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1" FontSize="12" />
             </StackPanel>
 
             <ListView x:Name="OfflineListView" Grid.Row="3" SelectionChanged="OfflineListView_SelectionChanged">
@@ -216,7 +231,54 @@
         </ScrollViewer>
 
         <!-- PURE #000000 AMOLED OLED POWER SAVING OVERLAY (with Speedometer!) -->
-        <Grid x:Name="OledOverlay" Visibility="Collapsed" Background="#000000">
+        <!-- Built-in Offline Place Search Fallback (Search ONLY, 100% inside APPX) -->
+        <Grid x:Name="QuickVoiceOverlay" Visibility="Collapsed" Background="#E6000000">
+            <Border VerticalAlignment="Center" Margin="16" Padding="14" Background="#121417" BorderBrush="#3A3F47" BorderThickness="1" CornerRadius="10">
+                <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Grid>
+                            <TextBlock x:Name="QuickVoiceTitle" Text="Voice search places" Foreground="White" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <Button Content="Close" Click="CloseQuickVoice_Click" HorizontalAlignment="Right" Background="#262A30" Foreground="White" Padding="12,5" FontSize="12" />
+                        </Grid>
+                        <TextBlock x:Name="QuickVoiceSubtitle" Margin="0,6,0,0" Text="Tap a nearby place or recent search" Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" />
+
+                        <TextBlock Margin="0,12,0,6" Text="NEARBY PLACES" Foreground="#888E96" FontSize="11" FontWeight="Bold" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Grid.Row="0" Grid.Column="0" Content="Petrol pump" Tag="Petrol pump" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="0,0,4,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="0" Grid.Column="1" Content="Hospital" Tag="Hospital" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="2,0,2,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="0" Grid.Column="2" Content="Restaurant" Tag="Restaurant" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="4,0,0,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="1" Grid.Column="0" Content="Pharmacy" Tag="Pharmacy" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="0,0,4,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="1" Grid.Column="1" Content="ATM" Tag="ATM" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="2,0,2,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="1" Grid.Column="2" Content="Bus stand" Tag="Bus stand" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="4,0,0,6" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="2" Grid.Column="0" Content="Railway" Tag="Railway station" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="2" Grid.Column="1" Content="Parking" Tag="Parking" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="2,0,2,0" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                            <Button Grid.Row="2" Grid.Column="2" Content="Hotel" Tag="Hotel" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
+                        </Grid>
+
+                        <TextBlock x:Name="QuickRecentsHeader" Margin="0,12,0,4" Text="RECENT SEARCHES" Foreground="#888E96" FontSize="11" FontWeight="Bold" Visibility="Collapsed" />
+                        <ListView x:Name="QuickRecentsList" MaxHeight="150" Visibility="Collapsed" SelectionChanged="QuickRecentsList_SelectionChanged">
+                            <ListView.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding}" Foreground="White" FontSize="13" Padding="4,6" />
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <Grid x:Name="OledOverlay" Visibility="Collapsed" Background="Transparent">
             <Border VerticalAlignment="Top" Margin="16,18,16,0" Background="#0C0C0C" BorderBrush="#262626" BorderThickness="1" Padding="16">
                 <StackPanel>
                     <TextBlock x:Name="OledDistText" Text="Lights down" Foreground="White" FontSize="30" FontWeight="Bold" />
@@ -225,7 +287,7 @@
             </Border>
 
             <!-- Pure White Navigation Arrow Puck -->
-            <Border VerticalAlignment="Center" HorizontalAlignment="Center" Width="72" Height="72"
+            <Border VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False" Width="72" Height="72"
                     Background="#141414" CornerRadius="36">
                 <TextBlock Text="▲" Foreground="White" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Border>
