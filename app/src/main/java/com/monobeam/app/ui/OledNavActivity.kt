@@ -158,6 +158,16 @@ class OledNavActivity : ComponentActivity() {
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+                // True static OLED Power Saving: block all map scroll/pan/zoom; tapping OLED screen or dim X exits immediately to Normal mode
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable {
+                            app.navController.startLocationUpdates(powerSaving = false)
+                            startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            finish()
+                        }
+                )
 
                 // Top Maneuver Banner + "Then" chip
                 val currentStep = state.route?.steps?.getOrNull(state.currentStepIndex + 1)
@@ -207,17 +217,7 @@ class OledNavActivity : ComponentActivity() {
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            IconButton(onClick = {
-                                brightnessIndex = (brightnessIndex + 1) % brightnessSteps.size
-                                applyBrightness(brightnessSteps[brightnessIndex])
-                            }) {
-                                val bIcon = when (brightnessIndex) {
-                                    1 -> Icons.Default.BrightnessLow
-                                    2 -> Icons.Default.BrightnessHigh
-                                    else -> Icons.Default.BrightnessAuto
-                                }
-                                Icon(bIcon, "Brightness", tint = Color.White)
-                            }
+
                         }
                     }
 

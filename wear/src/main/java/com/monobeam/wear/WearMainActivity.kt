@@ -16,9 +16,13 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -209,7 +213,22 @@ private fun WearMonoBeamRoot(
         }
     }
     LaunchedEffect(syncedRoutePts) {
-        if (syncedRoutePts.size >= 2) watchRoutePts = syncedRoutePts
+        watchRoutePts = if (syncedRoutePts.size >= 3) syncedRoutePts else emptyList()
+    }
+    LaunchedEffect(nav.navigating) {
+        val act = context as? Activity
+        if (nav.navigating) {
+            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            watchRoutePts = emptyList()
+            watchBannerText = null
+        }
+    }
+    // Physical Back button / swipe-right in OLED mode exits OLED back to Normal Dark mode first (never closes app!)
+    BackHandler(enabled = screen == WatchScreen.MAP && mapMode == WatchMapMode.OLED) {
+        mapMode = WatchMapMode.DARK
+        prefs.edit().putString("watch_map_mode", WatchMapMode.DARK.name).apply()
     }
     LaunchedEffect(incomingVoiceCue) {
         val cue = incomingVoiceCue ?: return@LaunchedEffect
@@ -746,6 +765,7 @@ private fun HubActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WatchMapScreen(
     context: Context,
@@ -799,8 +819,18 @@ private fun WatchMapScreen(
         }
     }
 
-    LaunchedEffect(mode, mapView) {
-        runCatching { mapView.setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 30) }
+    LaunchedEffect(mode, mapView, mapRef) {
+        val isOled = mode == WatchMapMode.OLED
+        runCatching { mapView.setMaximumFps(if (isOled) 5 else 30) }
+        runCatching {
+            mapRef?.uiSettings?.apply {
+                isScrollGesturesEnabled = !isOled
+                isZoomGesturesEnabled = !isOled
+                isDoubleTapGesturesEnabled = !isOled
+                isRotateGesturesEnabled = !isOled
+                isTiltGesturesEnabled = false
+            }
+        }
     }
 
     LaunchedEffect(styleUri, mapRef) {
@@ -907,50 +937,106 @@ private fun WatchMapScreen(
         // Toggle between Live Map View, Clean Turn-by-Turn Card View, All Steps, and Trip Controls (Google Maps Wear OS flow)
         var navViewMode by remember { mutableStateOf(0) } // 0=Map, 1=TurnCard+Controls, 2=AllSteps
         if (nav.navigating && navViewMode == 0) {
-            // Left circular Exit/Controls button & Right circular Recenter button (exact Google Maps Wear OS layout)
-            Row(
-                Modifier
-                    .align(Alignment.Center)
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SmallWatchCircleBtn(Icons.Default.Close, "Trip controls") { navViewMode = 1 }
-                SmallWatchCircleBtn(Icons.Default.MyLocation, "Recenter") {
-                    currentLatLng?.let { loc -> mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 250) }
+            // In pure OLED Power Saving mode: hide side buttons completely and show only a tiny, very dim bottom-left X to exit OLED!
+            if (mode == WatchMapMode.OLED) {
+                // Full-screen static shield in OLED Power Saving mode: zero pan/scroll/zoom; single tap exits OLED!
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .combinedClickable(onClick = onCycleMode, onLongClick = onCycleMode)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 18.dp, bottom = 52.dp)
+                        .size(28.dp)
+                        .combinedClickable(onClick = onCycleMode, onLongClick = onCycleMode),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Exit OLED mode",
+                        tint = Color.White.copy(alpha = 0.28f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            } else {
+                Row(
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SmallWatchCircleBtn(Icons.Default.Close, "Trip controls") { navViewMode = 1 }
+                    SmallWatchCircleBtn(Icons.Default.MyLocation, "Recenter") {
+                        currentLatLng?.let { loc -> mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 250) }
+                    }
                 }
             }
-            // Bottom rounded turn card (tap to open Turn Card / See All Steps / Controls)
+            // Minimal translucent bottom turn card: tap = Trip controls, long-press = toggle Dark/OLED/Light!
+            val isOled = mode == WatchMapMode.OLED
+            val cardBg = if (isOled) Color(0xCC000000) else Color(0x800C0E12)
+            val cardBorder = if (isOled) Color(0x2EFFFFFF) else Color(0x45FFB000)
             Surface(
-                onClick = { navViewMode = 1 },
                 shape = RoundedCornerShape(18.dp),
-                color = Color(0xEB111316),
-                border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                color = cardBg,
+                border = BorderStroke(1.dp, cardBorder),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 24.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        when {
-                            nav.modifier.contains("left") -> Icons.Default.TurnLeft
-                            nav.modifier.contains("right") -> Icons.Default.TurnRight
-                            else -> Icons.Default.Straight
-                        },
-                        null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+                    .combinedClickable(
+                        onClick = { if (isOled) onCycleMode() else navViewMode = 1 },
+                        onLongClick = onCycleMode
                     )
-                    Column {
-                        if (nav.distance.isNotBlank()) {
-                            Text(nav.distance, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    // Subtle amber-gold OLED contrast watermark inside card in Normal mode (strictly monochrome/hidden in pure OLED mode!)
+                    if (!isOled) {
+                        Icon(
+                            Icons.Default.Contrast,
+                            contentDescription = null,
+                            tint = Color(0x24FFB000),
+                            modifier = Modifier
+                                .align(Alignment.CenterEnd)
+                                .padding(end = 8.dp)
+                                .size(24.dp)
+                        )
+                    }
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            when {
+                                nav.modifier.contains("left") -> Icons.Default.TurnLeft
+                                nav.modifier.contains("right") -> Icons.Default.TurnRight
+                                else -> Icons.Default.Straight
+                            },
+                            null,
+                            tint = if (isOled) Color(0xFFEAEAEA) else Color(0xD9FFFFFF),
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Column {
+                            if (nav.distance.isNotBlank()) {
+                                Text(
+                                    nav.distance,
+                                    color = if (isOled) Color.White else Color(0xEBFFFFFF),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                nav.instruction,
+                                color = if (isOled) Color(0xFFB0B0B0) else Color(0xBFD0D5DC),
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Text(nav.instruction, color = Color(0xFFD0D5DC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1117,8 +1203,8 @@ private fun WatchMapScreen(
         if (!nav.navigating) Surface(
             onClick = onCloseToHub,
             shape = CircleShape,
-            color = Color(0xE6141619),
-            border = BorderStroke(1.dp, Color(0xFF444444)),
+            color = Color(0x660C0E12),
+            border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1134,8 +1220,8 @@ private fun WatchMapScreen(
                 if (loc != null) mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5), 350)
             },
             shape = CircleShape,
-            color = Color(0xE6141619),
-            border = BorderStroke(1.dp, Color(0xFF444444)),
+            color = Color(0x660C0E12),
+            border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1143,33 +1229,7 @@ private fun WatchMapScreen(
             }
         }
 
-        // Bottom Zoom (− / Mode / +)
-        Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SmallWatchCircleBtn(Icons.Default.Remove, "Zoom out") {
-                mapRef?.let { m -> m.animateCamera(CameraUpdateFactory.zoomTo((m.cameraPosition.zoom - 1.2).coerceAtLeast(3.0)), 180) }
-            }
-            Surface(
-                onClick = onCycleMode,
-                shape = RoundedCornerShape(14.dp),
-                color = if (mode == WatchMapMode.OLED) Color.Black else Color(0xE6141619),
-                border = BorderStroke(1.2.dp, if (mode == WatchMapMode.OLED) Color(0xFFFFB000) else Color(0xFF555555))
-            ) {
-                Text(
-                    mode.label,
-                    color = if (mode == WatchMapMode.OLED) Color(0xFFFFB000) else Color.White,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-            }
-            SmallWatchCircleBtn(Icons.Default.Add, "Zoom in") {
-                mapRef?.let { m -> m.animateCamera(CameraUpdateFactory.zoomTo((m.cameraPosition.zoom + 1.2).coerceAtMost(19.0)), 180) }
-            }
-        }
+
     }
 }
 
@@ -1178,12 +1238,12 @@ private fun SmallWatchCircleBtn(icon: androidx.compose.ui.graphics.vector.ImageV
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color(0xE6141619),
-        border = BorderStroke(1.dp, Color(0xFF444444)),
-        modifier = Modifier.size(30.dp)
+        color = Color(0x660C0E12),
+        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+        modifier = Modifier.size(28.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, desc, tint = Color.White, modifier = Modifier.size(16.dp))
+            Icon(icon, desc, tint = Color(0xA6FFFFFF), modifier = Modifier.size(15.dp))
         }
     }
 }
