@@ -55,15 +55,16 @@ namespace MonoBeamW10M.Services
 
         public static List<DistrictRegion> GetWorldCatalog()
         {
-            var list = new List<DistrictRegion>(800);
+            var list = new List<DistrictRegion>(1100);
+            string assetsDir = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets");
 
             // 1. Load complete India dataset (all 36 States & Union Territories, all 735 official districts)
             try
             {
-                string csvPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "india_districts.csv");
-                if (File.Exists(csvPath))
+                string indiaCsv = Path.Combine(assetsDir, "india_districts.csv");
+                if (File.Exists(indiaCsv))
                 {
-                    string[] lines = File.ReadAllLines(csvPath);
+                    string[] lines = File.ReadAllLines(indiaCsv);
                     for (int i = 0; i < lines.Length; i++)
                     {
                         string[] p = lines[i].Split('|');
@@ -87,39 +88,36 @@ namespace MonoBeamW10M.Services
             }
             catch { }
 
-            // 2. Worldwide major regions across all 6 inhabited continents (plus "Save map area" for any spot on Earth)
-            list.AddRange(new List<DistrictRegion>
+            // 2. Load complete World dataset (all 249 other ISO-3166 countries & territories across all 7 continents)
+            try
             {
-                // Asia (International)
-                new DistrictRegion { Slug = "ae-dubai", DisplayName = "Dubai", Continent = "Asia", Country = "United Arab Emirates", State = "Dubai", MinLat = 25.04, MinLon = 55.10, MaxLat = 25.34, MaxLon = 55.44 },
-                new DistrictRegion { Slug = "sg-singapore", DisplayName = "Singapore", Continent = "Asia", Country = "Singapore", State = "Singapore", MinLat = 1.22, MinLon = 103.62, MaxLat = 1.47, MaxLon = 104.04 },
-                new DistrictRegion { Slug = "th-bangkok", DisplayName = "Bangkok Metro", Continent = "Asia", Country = "Thailand", State = "Bangkok", MinLat = 13.62, MinLon = 100.38, MaxLat = 13.90, MaxLon = 100.72 },
-                new DistrictRegion { Slug = "jp-tokyo", DisplayName = "Tokyo 23 Wards", Continent = "Asia", Country = "Japan", State = "Kanto", MinLat = 35.58, MinLon = 139.60, MaxLat = 35.78, MaxLon = 139.88 },
-                new DistrictRegion { Slug = "jp-osaka", DisplayName = "Osaka", Continent = "Asia", Country = "Japan", State = "Kansai", MinLat = 34.58, MinLon = 135.38, MaxLat = 34.78, MaxLon = 135.60 },
-                new DistrictRegion { Slug = "kr-seoul", DisplayName = "Seoul", Continent = "Asia", Country = "South Korea", State = "Seoul", MinLat = 37.44, MinLon = 126.82, MaxLat = 37.68, MaxLon = 127.16 },
-                // Europe
-                new DistrictRegion { Slug = "uk-london", DisplayName = "Greater London", Continent = "Europe", Country = "United Kingdom", State = "England", MinLat = 51.40, MinLon = -0.28, MaxLat = 51.62, MaxLon = 0.08 },
-                new DistrictRegion { Slug = "uk-manchester", DisplayName = "Greater Manchester", Continent = "Europe", Country = "United Kingdom", State = "England", MinLat = 53.40, MinLon = -2.36, MaxLat = 53.54, MaxLon = -2.14 },
-                new DistrictRegion { Slug = "de-berlin", DisplayName = "Berlin", Continent = "Europe", Country = "Germany", State = "Berlin", MinLat = 52.42, MinLon = 13.24, MaxLat = 52.60, MaxLon = 13.56 },
-                new DistrictRegion { Slug = "de-munich", DisplayName = "Munich", Continent = "Europe", Country = "Germany", State = "Bavaria", MinLat = 48.06, MinLon = 11.44, MaxLat = 48.22, MaxLon = 11.68 },
-                new DistrictRegion { Slug = "fr-paris", DisplayName = "Paris Metro", Continent = "Europe", Country = "France", State = "Ile-de-France", MinLat = 48.80, MinLon = 2.22, MaxLat = 48.92, MaxLon = 2.44 },
-                new DistrictRegion { Slug = "it-rome", DisplayName = "Rome", Continent = "Europe", Country = "Italy", State = "Lazio", MinLat = 41.80, MinLon = 12.38, MaxLat = 41.98, MaxLon = 12.60 },
-                new DistrictRegion { Slug = "es-madrid", DisplayName = "Madrid", Continent = "Europe", Country = "Spain", State = "Madrid", MinLat = 40.34, MinLon = -3.80, MaxLat = 40.52, MaxLon = -3.58 },
-                // North America
-                new DistrictRegion { Slug = "us-ca-sf", DisplayName = "San Francisco Bay", Continent = "North America", Country = "United States", State = "California", MinLat = 37.68, MinLon = -122.52, MaxLat = 37.84, MaxLon = -122.34 },
-                new DistrictRegion { Slug = "us-ca-la", DisplayName = "Los Angeles", Continent = "North America", Country = "United States", State = "California", MinLat = 33.90, MinLon = -118.48, MaxLat = 34.16, MaxLon = -118.14 },
-                new DistrictRegion { Slug = "us-ny-nyc", DisplayName = "New York City", Continent = "North America", Country = "United States", State = "New York", MinLat = 40.66, MinLon = -74.06, MaxLat = 40.86, MaxLon = -73.86 },
-                new DistrictRegion { Slug = "ca-on-toronto", DisplayName = "Toronto", Continent = "North America", Country = "Canada", State = "Ontario", MinLat = 43.58, MinLon = -79.56, MaxLat = 43.80, MaxLon = -79.22 },
-                // South America
-                new DistrictRegion { Slug = "br-sp-saopaulo", DisplayName = "Sao Paulo", Continent = "South America", Country = "Brazil", State = "Sao Paulo", MinLat = -23.68, MinLon = -46.78, MaxLat = -23.46, MaxLon = -46.48 },
-                new DistrictRegion { Slug = "ar-ba-buenosaires", DisplayName = "Buenos Aires", Continent = "South America", Country = "Argentina", State = "Buenos Aires", MinLat = -34.70, MinLon = -58.54, MaxLat = -34.52, MaxLon = -58.34 },
-                // Africa
-                new DistrictRegion { Slug = "za-wc-capetown", DisplayName = "Cape Town", Continent = "Africa", Country = "South Africa", State = "Western Cape", MinLat = -34.04, MinLon = 18.36, MaxLat = -33.84, MaxLon = 18.60 },
-                new DistrictRegion { Slug = "eg-c-cairo", DisplayName = "Cairo", Continent = "Africa", Country = "Egypt", State = "Cairo", MinLat = 29.96, MinLon = 31.14, MaxLat = 30.16, MaxLon = 31.38 },
-                // Oceania
-                new DistrictRegion { Slug = "au-nsw-sydney", DisplayName = "Sydney", Continent = "Oceania", Country = "Australia", State = "New South Wales", MinLat = -33.98, MinLon = 151.06, MaxLat = -33.76, MaxLon = 151.32 },
-                new DistrictRegion { Slug = "au-vic-melbourne", DisplayName = "Melbourne", Continent = "Oceania", Country = "Australia", State = "Victoria", MinLat = -37.92, MinLon = 144.84, MaxLat = -37.70, MaxLon = 145.12 }
-            });
+                string worldCsv = Path.Combine(assetsDir, "world_countries.csv");
+                if (File.Exists(worldCsv))
+                {
+                    string[] lines = File.ReadAllLines(worldCsv);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string[] p = lines[i].Split('|');
+                        if (p.Length < 11) continue;
+                        list.Add(new DistrictRegion
+                        {
+                            Slug = p[0],
+                            DisplayName = p[1],
+                            Continent = p[2],
+                            Country = p[3],
+                            State = p[4],
+                            MinLat = double.Parse(p[5], CultureInfo.InvariantCulture),
+                            MinLon = double.Parse(p[6], CultureInfo.InvariantCulture),
+                            MaxLat = double.Parse(p[7], CultureInfo.InvariantCulture),
+                            MaxLon = double.Parse(p[8], CultureInfo.InvariantCulture),
+                            MinZoom = int.Parse(p[9], CultureInfo.InvariantCulture),
+                            MaxZoom = int.Parse(p[10], CultureInfo.InvariantCulture)
+                        });
+                    }
+                }
+            }
+            catch { }
+
             return list;
         }
 

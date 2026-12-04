@@ -72,12 +72,35 @@ namespace MonoBeamW10M.Services
         {
             try
             {
+                double span = Math.Max(maxLat - minLat, maxLon - minLon);
+                double rMinLat = minLat, rMinLon = minLon, rMaxLat = maxLat, rMaxLon = maxLon;
+                string hwFilter;
+                if (span <= 1.5)
+                {
+                    hwFilter = "^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$";
+                }
+                else if (span <= 4.5)
+                {
+                    hwFilter = "^(motorway|trunk|primary|secondary)$";
+                }
+                else
+                {
+                    // For large countries, clamp road-graph download to +/-2.2 deg around center for fast reliable offline highway routing
+                    double cLat = (minLat + maxLat) * 0.5;
+                    double cLon = (minLon + maxLon) * 0.5;
+                    rMinLat = Math.Max(minLat, cLat - 2.2);
+                    rMaxLat = Math.Min(maxLat, cLat + 2.2);
+                    rMinLon = Math.Max(minLon, cLon - 2.2);
+                    rMaxLon = Math.Min(maxLon, cLon + 2.2);
+                    hwFilter = "^(motorway|trunk|primary)$";
+                }
+
                 string bbox = string.Format(
                     CultureInfo.InvariantCulture,
                     "{0:F4},{1:F4},{2:F4},{3:F4}",
-                    minLat, minLon, maxLat, maxLon);
+                    rMinLat, rMinLon, rMaxLat, rMaxLon);
 
-                string query = "[out:json][timeout:20];way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|motorway_link|trunk_link|primary_link|secondary_link)$\"](" + bbox + ");out geom;";
+                string query = "[out:json][timeout:20];way[\"highway\"~\"" + hwFilter + "\"](" + bbox + ");out geom;";
                 string enc = Uri.EscapeDataString(query);
 
                 string[] endpoints = new string[]
