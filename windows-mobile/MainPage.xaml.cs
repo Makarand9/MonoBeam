@@ -282,7 +282,7 @@ namespace MonoBeamW10M
                                 if (!_inFlightTraffic.Contains(fKey))
                                 {
                                     _inFlightTraffic.Add(fKey);
-                                    FetchTrafficTileAndShowAsync(ttKey, _zoom, wx, y, tKey, fKey, left, top);
+                                    FetchTrafficTileAndShowAsync(ttKey, _zoom, wx, y, tKey, fKey, x);
                                 }
                             }
                         }
@@ -317,6 +317,10 @@ namespace MonoBeamW10M
                     prevPy = cyp;
                 }
             }
+            var casingPts = new PointCollection();
+            for (int ci = 0; ci < pts.Count; ci++) casingPts.Add(pts[ci]);
+            NativeRouteCasing.Points = casingPts;
+            NativeRouteCasing.Stroke = new SolidColorBrush(_oledActive || _isDark ? Windows.UI.Color.FromArgb(224, 0, 0, 0) : Windows.UI.Color.FromArgb(224, 255, 255, 255));
             NativeRouteLine.Points = pts;
 
             // True Vector Wireframe OLED Mode: draw razor-sharp native Direct2D <Polyline> roads over #000000
@@ -398,7 +402,7 @@ namespace MonoBeamW10M
             }
         }
 
-        private async void FetchTrafficTileAndShowAsync(string key, int z, int x, int y, string tileKey, string fetchKey, double left, double top)
+        private async void FetchTrafficTileAndShowAsync(string key, int z, int x, int y, string tileKey, string fetchKey, int gridX)
         {
             try
             {
@@ -410,15 +414,24 @@ namespace MonoBeamW10M
                         if (z != _zoom || _oledActive || !TrafficToggle.IsOn) return;
                         if (!_activeTrafficImages.ContainsKey(tileKey))
                         {
+                            // Recompute live pixel origin at completion time so TomTom traffic locks pixel-for-pixel onto roads!
+                            double curW = NativeMapHost.ActualWidth;
+                            double curH = NativeMapHost.ActualHeight;
+                            if (curW < 50 || curH < 50) return;
+                            double curOx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - curW / 2.0;
+                            double curOy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - curH / 2.0;
+                            double liveLeft = Math.Round(gridX * 256.0 - curOx);
+                            double liveTop = Math.Round(y * 256.0 - curOy);
                             var img = new Image
                             {
                                 Width = 256,
                                 Height = 256,
                                 Stretch = Stretch.Fill,
+                                UseLayoutRounding = true,
                                 Source = new BitmapImage(new Uri(uri + "?t=" + DateTime.UtcNow.Ticks))
                             };
-                            Canvas.SetLeft(img, left);
-                            Canvas.SetTop(img, top);
+                            Canvas.SetLeft(img, liveLeft);
+                            Canvas.SetTop(img, liveTop);
                             TrafficLayerCanvas.Children.Add(img);
                             _activeTrafficImages[tileKey] = img;
                         }

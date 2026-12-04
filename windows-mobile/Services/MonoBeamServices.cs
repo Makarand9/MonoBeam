@@ -273,10 +273,10 @@ namespace MonoBeamW10M.Services
             string deProf = mode == "Walk" ? "routed-foot" : (mode == "Bike" ? "routed-bike" : "routed-car");
             string[] osrmUrls = new string[]
             {
-                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=simplified&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
+                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
             };
 
             foreach (string url in osrmUrls)

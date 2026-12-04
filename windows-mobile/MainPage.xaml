@@ -15,11 +15,13 @@
                   ManipulationDelta="NativeMap_ManipulationDelta"
                   DoubleTapped="NativeMap_DoubleTapped"
                   SizeChanged="NativeMap_SizeChanged">
-                <Canvas x:Name="TileLayerCanvas" />
+                <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
             <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
-                <Canvas x:Name="TrafficLayerCanvas" IsHitTestVisible="False" />
+                <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
                 <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
-                    <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="6"
+                    <Polyline x:Name="NativeRouteCasing" Stroke="#E0000000" StrokeThickness="8.5"
+                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                    <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.6"
                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                     <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
                 </Canvas>
