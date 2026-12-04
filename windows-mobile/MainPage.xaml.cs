@@ -1,18 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
-using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using Windows.Devices.Geolocation;
-using Windows.Graphics.Imaging;
 using Windows.Media.SpeechRecognition;
 using Windows.Storage;
-using Windows.Storage.Streams;
 using Windows.System.Display;
 using Windows.UI;
 using Windows.UI.Core;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
-using Windows.UI.Xaml.Controls.Maps;
 using Windows.UI.Xaml.Input;
 using Windows.UI.Xaml.Media;
 using MonoBeamW10M.Services;
@@ -28,20 +26,22 @@ namespace MonoBeamW10M
 
         private bool _isDark = true;
         private bool _navigating = false;
+        private bool _mapHtmlReady = false;
         private string _travelMode = "Drive";
         private bool _useMiles = false;
         private bool _speedAlertEnabled = true;
         private int _speedLimitKmh = 80;
-        private int _voiceModeIdx = 0; // 0=Voice+Chimes, 1=Chimes, 2=Muted
-        private List<PlaceItem> _savedPlaces = new List<PlaceItem>();
+        private int _voiceModeIdx = 0;
+
         private double _curLat = 19.8762;
         private double _curLon = 75.3433;
+        private int _zoom = 13;
+
         private PlaceItem _selectedPlace;
         private NavRouteResult _currentRoute;
-        private MapIcon _myLocationPin;
-
+        private List<PlaceItem> _savedPlaces = new List<PlaceItem>();
         private List<OfflineRegionItem> _allIndiaPacks = new List<OfflineRegionItem>();
-        private int _offlineLevel = 0; // 0=Downloaded, 1=World, 2=Continent, 3=Country
+        private int _offlineLevel = 0;
         private string _selectedContinent = "";
         private string _selectedCountry = "";
         private bool _isDownloading = false;
@@ -60,10 +60,16 @@ namespace MonoBeamW10M
         {
             this.InitializeComponent();
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
+            MapWebView.NavigationCompleted += MapWebView_NavigationCompleted;
             LoadSettings();
-            ApplyMapTiles();
-            MainMap.Center = new Geopoint(new BasicGeoposition { Latitude = _curLat, Longitude = _curLon });
+            ApplyThemeAndLoadMap();
             InitLocation();
+        }
+
+        private void MapWebView_NavigationCompleted(WebView sender, WebViewNavigationCompletedEventArgs args)
+        {
+            _mapHtmlReady = true;
+            SyncMapStateToJs();
         }
 
         private void LoadSettings()
@@ -83,105 +89,166 @@ namespace MonoBeamW10M
             return local.ContainsKey("TomTomKey") ? (local["TomTomKey"] as string ?? "") : "";
         }
 
-        // Uses CustomMapTileDataSource + HttpClient (works reliably on W10M 1511 where WinINet HttpMapTileDataSource shows black!)
-        private void ApplyMapTiles()
+        // Renders a 100% self-contained HTML5 monochrome slippy-tile map (works on W10M 1511 without any retired Bing token!)
+        private void ApplyThemeAndLoadMap()
         {
-            MainMap.TileSources.Clear();
-            MainMap.Style = MapStyle.None;
-            MainMap.ColorScheme = _isDark ? MapColorScheme.Dark : MapColorScheme.Light;
-            RootGrid.Background = new SolidColorBrush(_isDark ? Color.FromArgb(255, 17, 19, 22) : Color.FromArgb(255, 244, 244, 242));
+            Color bg = _isDark ? Color.FromArgb(255, 17, 19, 22) : Color.FromArgb(255, 244, 244, 242);
+            Color barBg = _isDark ? Color.FromArgb(238, 20, 22, 25) : Color.FromArgb(245, 255, 255, 255);
+            Color barFg = _isDark ? Colors.White : Color.FromArgb(255, 20, 22, 25);
+
+            RootGrid.Background = new SolidColorBrush(bg);
+            MapWebView.DefaultBackgroundColor = bg;
+            SearchBarPanel.Background = new SolidColorBrush(barBg);
+            SearchBox.Foreground = new SolidColorBrush(barFg);
+            BottomNavBar.Background = new SolidColorBrush(barBg);
             ThemeToggleBtn.Content = _isDark ? "Dark" : "Light";
 
-            bool darkSnapshot = _isDark;
             string ttKey = GetTomTomKey();
-
-            var customBase = new CustomMapTileDataSource();
-            customBase.BitmapRequested += async (sender, args) =>
+            bool showTraffic = TrafficToggle.IsOn && !string.IsNullOrWhiteSpace(ttKey);
+            string tileTemplate;
+            string cssFilter;
+            if (!string.IsNullOrWhiteSpace(ttKey))
             {
-                var deferral = args.Request.GetDeferral();
-                try
-                {
-                    string url;
-                    if (!string.IsNullOrWhiteSpace(ttKey))
-                    {
-                        string style = darkSnapshot ? "night" : "main";
-                        url = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?tileSize=256&key={4}",
-                            style, args.ZoomLevel, args.X, args.Y, Uri.EscapeDataString(ttKey));
-                    }
-                    else
-                    {
-                        string style = darkSnapshot ? "dark_all" : "light_all";
-                        url = string.Format("https://a.basemaps.cartocdn.com/{0}/{1}/{2}/{3}.png",
-                            style, args.ZoomLevel, args.X, args.Y);
-                    }
-                    byte[] png = await _net.FetchTileBytesAsync(url);
-                    if (png != null && png.Length > 0)
-                    {
-                        using (var ras = new InMemoryRandomAccessStream())
-                        {
-                            await ras.WriteAsync(png.AsBuffer());
-                            ras.Seek(0);
-                            BitmapDecoder dec = await BitmapDecoder.CreateAsync(ras);
-                            PixelDataProvider pdp = await dec.GetPixelDataAsync(
-                                BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied,
-                                new BitmapTransform { ScaledWidth = 256, ScaledHeight = 256 }, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-                            byte[] pixels = pdp.DetachPixelData();
-                            // Desaturate to pure monochrome if TomTom tile
-                            if (!string.IsNullOrWhiteSpace(ttKey))
-                            {
-                                for (int i = 0; i < pixels.Length; i += 4)
-                                {
-                                    byte lum = (byte)(0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]);
-                                    pixels[i] = lum; pixels[i + 1] = lum; pixels[i + 2] = lum;
-                                }
-                            }
-                            args.Request.PixelData = RandomAccessStreamReference.CreateFromStream(await PixelsToStreamAsync(pixels));
-                        }
-                    }
-                }
-                catch { }
-                finally { deferral.Complete(); }
-            };
-            MainMap.TileSources.Add(new MapTileSource(customBase) { AllowOverstretch = true });
-
-            if (TrafficToggle.IsOn && !string.IsNullOrWhiteSpace(ttKey))
-            {
-                var customTraffic = new CustomMapTileDataSource();
-                customTraffic.BitmapRequested += async (sender, args) =>
-                {
-                    var deferral = args.Request.GetDeferral();
-                    try
-                    {
-                        string url = string.Format("https://api.tomtom.com/traffic/map/4/tile/flow/relative/{0}/{1}/{2}.png?key={3}",
-                            args.ZoomLevel, args.X, args.Y, Uri.EscapeDataString(ttKey));
-                        byte[] png = await _net.FetchTileBytesAsync(url);
-                        if (png != null && png.Length > 0)
-                        {
-                            using (var ras = new InMemoryRandomAccessStream())
-                            {
-                                await ras.WriteAsync(png.AsBuffer());
-                                ras.Seek(0);
-                                BitmapDecoder dec = await BitmapDecoder.CreateAsync(ras);
-                                PixelDataProvider pdp = await dec.GetPixelDataAsync(
-                                    BitmapPixelFormat.Rgba8, BitmapAlphaMode.Premultiplied,
-                                    new BitmapTransform { ScaledWidth = 256, ScaledHeight = 256 }, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage);
-                                args.Request.PixelData = RandomAccessStreamReference.CreateFromStream(await PixelsToStreamAsync(pdp.DetachPixelData()));
-                            }
-                        }
-                    }
-                    catch { }
-                    finally { deferral.Complete(); }
-                };
-                MainMap.TileSources.Add(new MapTileSource(customTraffic) { ZIndex = 2 });
+                string style = _isDark ? "night" : "main";
+                tileTemplate = "https://api.tomtom.com/map/1/tile/basic/" + style + "/{z}/{x}/{y}.png?tileSize=256&key=" + Uri.EscapeDataString(ttKey);
+                cssFilter = "grayscale(100%) contrast(112%)";
             }
+            else
+            {
+                tileTemplate = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+                cssFilter = _isDark ? "grayscale(100%) invert(94%) contrast(108%) brightness(92%)" : "grayscale(100%) contrast(105%)";
+            }
+            string trafficTemplate = showTraffic
+                ? ("https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.png?key=" + Uri.EscapeDataString(ttKey))
+                : "";
+            string bgHex = _isDark ? "#111316" : "#F4F4F2";
+            string routeHex = _isDark ? "#FFFFFF" : "#111316";
+            string dotStroke = _isDark ? "#000000" : "#FFFFFF";
+
+            string html = BuildSlippyMapHtml(tileTemplate, trafficTemplate, cssFilter, bgHex, routeHex, dotStroke);
+            _mapHtmlReady = false;
+            MapWebView.NavigateToString(html);
         }
 
-        private async System.Threading.Tasks.Task<InMemoryRandomAccessStream> PixelsToStreamAsync(byte[] rgba)
+        private string BuildSlippyMapHtml(string tileUrl, string trafficUrl, string cssFilter, string bgHex, string routeHex, string dotStroke)
         {
-            var outStream = new InMemoryRandomAccessStream();
-            await outStream.WriteAsync(rgba.AsBuffer());
-            outStream.Seek(0);
-            return outStream;
+            string latStr = _curLat.ToString(CultureInfo.InvariantCulture);
+            string lonStr = _curLon.ToString(CultureInfo.InvariantCulture);
+            return @"<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no'/>
+<style>
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:" + bgHex + @";touch-action:none;}
+#tiles{position:absolute;left:0;top:0;width:100%;height:100%;filter:" + cssFilter + @";-webkit-filter:" + cssFilter + @";}
+#traffic{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
+#overlay{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;}
+.t{position:absolute;width:256px;height:256px;user-select:none;-webkit-user-drag:none;}
+</style></head><body>
+<div id='tiles'></div><div id='traffic'></div><canvas id='overlay'></canvas>
+<script>
+var lat=" + latStr + @", lon=" + lonStr + @", zoom=" + _zoom + @";
+var myLat=lat, myLon=lon, routePts=[];
+var tileTpl='" + tileUrl + @"', trafficTpl='" + trafficUrl + @"';
+var routeCol='" + routeHex + @"', dotStroke='" + dotStroke + @"';
+var tilesDiv=document.getElementById('tiles'), trafDiv=document.getElementById('traffic'), cvs=document.getElementById('overlay');
+var ctx=cvs.getContext('2d'), dragging=false, lastX=0, lastY=0;
+
+function lon2x(lo,z){return (lo+180)/360*Math.pow(2,z);}
+function lat2y(la,z){var r=la*Math.PI/180;return (1-Math.log(Math.tan(r)+1/Math.cos(r))/Math.PI)/2*Math.pow(2,z);}
+function x2lon(x,z){return x/Math.pow(2,z)*360-180;}
+function y2lat(y,z){var n=Math.PI-2*Math.PI*y/Math.pow(2,z);return 180/Math.PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));}
+
+function render(){
+  var w=window.innerWidth, h=window.innerHeight;
+  cvs.width=w; cvs.height=h;
+  var cx=lon2x(lon,zoom)*256, cy=lat2y(lat,zoom)*256;
+  var ox=cx-w/2, oy=cy-h/2;
+  var x0=Math.floor(ox/256), y0=Math.floor(oy/256);
+  var x1=Math.floor((ox+w)/256), y1=Math.floor((oy+h)/256);
+  var maxT=Math.pow(2,zoom);
+  var html='', thtml='';
+  for(var x=x0;x<=x1;x++){
+    for(var y=y0;y<=y1;y++){
+      if(y<0||y>=maxT) continue;
+      var wx=((x%maxT)+maxT)%maxT;
+      var left=Math.round(x*256-ox), top=Math.round(y*256-oy);
+      var u=tileTpl.replace('{z}',zoom).replace('{x}',wx).replace('{y}',y);
+      html+=""<img class='t' style='left:""+left+""px;top:""+top+""px' src='""+u+""'/>"";
+      if(trafficTpl){
+        var tu=trafficTpl.replace('{z}',zoom).replace('{x}',wx).replace('{y}',y);
+        thtml+=""<img class='t' style='left:""+left+""px;top:""+top+""px' src='""+tu+""'/>"";
+      }
+    }
+  }
+  tilesDiv.innerHTML=html;
+  trafDiv.innerHTML=thtml;
+  ctx.clearRect(0,0,w,h);
+  if(routePts.length>=2){
+    ctx.beginPath();
+    for(var i=0;i<routePts.length;i++){
+      var px=lon2x(routePts[i][1],zoom)*256-ox, py=lat2y(routePts[i][0],zoom)*256-oy;
+      if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
+    }
+    ctx.strokeStyle=routeCol; ctx.lineWidth=6; ctx.lineCap='round'; ctx.lineJoin='round'; ctx.stroke();
+  }
+  var mx=lon2x(myLon,zoom)*256-ox, my=lat2y(myLat,zoom)*256-oy;
+  ctx.beginPath(); ctx.arc(mx,my,8,0,Math.PI*2); ctx.fillStyle=routeCol; ctx.fill();
+  ctx.lineWidth=3; ctx.strokeStyle=dotStroke; ctx.stroke();
+}
+
+function setCenter(la,lo,z){ lat=parseFloat(la); lon=parseFloat(lo); if(z) zoom=parseInt(z); render(); }
+function setMyPos(la,lo,follow){ myLat=parseFloat(la); myLon=parseFloat(lo); if(follow==='1'){lat=myLat;lon=myLon;} render(); }
+function setZoomDelta(d){ zoom=Math.max(3,Math.min(18,zoom+parseInt(d))); render(); }
+function setRoute(jsonStr){ try{routePts=JSON.parse(jsonStr);}catch(e){routePts=[];} render(); }
+
+document.addEventListener('pointerdown',function(e){dragging=true;lastX=e.clientX;lastY=e.clientY;});
+document.addEventListener('pointermove',function(e){
+  if(!dragging) return;
+  var dx=e.clientX-lastX, dy=e.clientY-lastY; lastX=e.clientX; lastY=e.clientY;
+  var cx=lon2x(lon,zoom)*256-dx, cy=lat2y(lat,zoom)*256-dy;
+  lon=x2lon(cx/256,zoom); lat=Math.max(-85,Math.min(85,y2lat(cy/256,zoom)));
+  render();
+});
+document.addEventListener('pointerup',function(){dragging=false;});
+window.addEventListener('resize',render);
+render();
+</script></body></html>";
+        }
+
+        private async void SyncMapStateToJs()
+        {
+            if (!_mapHtmlReady) return;
+            try
+            {
+                await MapWebView.InvokeScriptAsync("setMyPos", new string[] {
+                    _curLat.ToString(CultureInfo.InvariantCulture),
+                    _curLon.ToString(CultureInfo.InvariantCulture),
+                    _navigating ? "1" : "0"
+                });
+                if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+                {
+                    var sb = new StringBuilder("[");
+                    for (int i = 0; i < _currentRoute.Points.Count; i++)
+                    {
+                        if (i > 0) sb.Append(",");
+                        sb.Append("[").Append(_currentRoute.Points[i].Latitude.ToString(CultureInfo.InvariantCulture))
+                          .Append(",").Append(_currentRoute.Points[i].Longitude.ToString(CultureInfo.InvariantCulture)).Append("]");
+                    }
+                    sb.Append("]");
+                    await MapWebView.InvokeScriptAsync("setRoute", new string[] { sb.ToString() });
+                }
+            }
+            catch { }
+        }
+
+        private async void ZoomIn_Click(object sender, RoutedEventArgs e)
+        {
+            _zoom = Math.Min(18, _zoom + 1);
+            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setZoomDelta", new string[] { "1" }); } catch { }
+        }
+
+        private async void ZoomOut_Click(object sender, RoutedEventArgs e)
+        {
+            _zoom = Math.Max(3, _zoom - 1);
+            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setZoomDelta", new string[] { "-1" }); } catch { }
         }
 
         private async void InitLocation()
@@ -196,19 +263,18 @@ namespace MonoBeamW10M
                     _geolocator.PositionChanged += Geolocator_PositionChanged;
                     Geoposition pos = await _geolocator.GetGeopositionAsync();
                     UpdatePosition(pos.Coordinate);
-                    MainMap.Center = new Geopoint(new BasicGeoposition { Latitude = _curLat, Longitude = _curLon });
-                    MainMap.ZoomLevel = 15;
+                    if (_mapHtmlReady)
+                    {
+                        await MapWebView.InvokeScriptAsync("setCenter", new string[] {
+                            _curLat.ToString(CultureInfo.InvariantCulture),
+                            _curLon.ToString(CultureInfo.InvariantCulture), "15"
+                        });
+                    }
                     MapStatusPill.Visibility = Visibility.Collapsed;
                 }
-                else
-                {
-                    ShowMapStatus("Location permission is off");
-                }
+                else ShowMapStatus("Location permission is off");
             }
-            catch
-            {
-                ShowMapStatus("Waiting for GPS signal");
-            }
+            catch { ShowMapStatus("Waiting for GPS signal"); }
         }
 
         private void ShowMapStatus(string msg)
@@ -226,7 +292,6 @@ namespace MonoBeamW10M
         {
             _curLat = coord.Point.Position.Latitude;
             _curLon = coord.Point.Position.Longitude;
-            // Guard against double.NaN on W10M when stationary!
             double kmh = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value) && !double.IsInfinity(coord.Speed.Value))
                 ? Math.Max(0, Math.Round(coord.Speed.Value * 3.6))
                 : 0;
@@ -247,19 +312,7 @@ namespace MonoBeamW10M
             OledSpeedBadge.BorderBrush = ringBrush;
 
             if (!_navigating) OledEtaText.Text = dispSpd.ToString("0") + " " + unitLbl;
-
-            var pt = new Geopoint(new BasicGeoposition { Latitude = _curLat, Longitude = _curLon });
-            if (_myLocationPin == null)
-            {
-                _myLocationPin = new MapIcon { Location = pt, Title = "You", NormalizedAnchorPoint = new Windows.Foundation.Point(0.5, 0.5), ZIndex = 5 };
-                MainMap.MapElements.Add(_myLocationPin);
-            }
-            else
-            {
-                _myLocationPin.Location = pt;
-            }
-
-            if (_navigating) MainMap.Center = pt;
+            SyncMapStateToJs();
         }
 
         private async void LocateMe_Click(object sender, RoutedEventArgs e)
@@ -274,8 +327,18 @@ namespace MonoBeamW10M
                 }
             }
             catch { }
-            MainMap.Center = new Geopoint(new BasicGeoposition { Latitude = _curLat, Longitude = _curLon });
-            MainMap.ZoomLevel = 15.5;
+            _zoom = 15;
+            if (_mapHtmlReady)
+            {
+                try
+                {
+                    await MapWebView.InvokeScriptAsync("setCenter", new string[] {
+                        _curLat.ToString(CultureInfo.InvariantCulture),
+                        _curLon.ToString(CultureInfo.InvariantCulture), "15"
+                    });
+                }
+                catch { }
+            }
             ShowMapStatus(string.Format("You: {0:0.0000}, {1:0.0000}", _curLat, _curLon));
         }
 
@@ -284,7 +347,7 @@ namespace MonoBeamW10M
             _isDark = !_isDark;
             DarkThemeToggle.IsOn = _isDark;
             ApplicationData.Current.LocalSettings.Values["DarkTheme"] = _isDark;
-            ApplyMapTiles();
+            ApplyThemeAndLoadMap();
         }
 
         private void DarkThemeToggle_Toggled(object sender, RoutedEventArgs e)
@@ -292,7 +355,7 @@ namespace MonoBeamW10M
             if (_isDark == DarkThemeToggle.IsOn) return;
             _isDark = DarkThemeToggle.IsOn;
             ApplicationData.Current.LocalSettings.Values["DarkTheme"] = _isDark;
-            ApplyMapTiles();
+            ApplyThemeAndLoadMap();
         }
 
         private void TravelModeRadio_Checked(object sender, RoutedEventArgs e)
@@ -304,20 +367,36 @@ namespace MonoBeamW10M
         private void VoiceModeRadio_Checked(object sender, RoutedEventArgs e)
         {
             if (_audio == null) return;
-            _audio.Muted = (VoiceMutedRadio != null && VoiceMutedRadio.IsChecked == true);
-            _audio.ChimesOnly = (VoiceChimesRadio != null && VoiceChimesRadio.IsChecked == true);
+            _voiceModeIdx = (VoiceMutedRadio != null && VoiceMutedRadio.IsChecked == true) ? 2 : ((VoiceChimesRadio != null && VoiceChimesRadio.IsChecked == true) ? 1 : 0);
+            _audio.Muted = (_voiceModeIdx == 2);
+            _audio.ChimesOnly = (_voiceModeIdx == 1);
+            if (QuickMuteBtn != null) QuickMuteBtn.Content = _voiceModeIdx == 0 ? "Voice" : (_voiceModeIdx == 1 ? "Chime" : "Mute");
         }
 
-        private void WifiAutoUpdateToggle_Toggled(object sender, RoutedEventArgs e)
+        private void QuickMute_Click(object sender, RoutedEventArgs e)
         {
-            ApplicationData.Current.LocalSettings.Values["WifiAutoUpdate"] = WifiAutoUpdateToggle.IsOn;
+            _voiceModeIdx = (_voiceModeIdx + 1) % 3;
+            _audio.Muted = (_voiceModeIdx == 2);
+            _audio.ChimesOnly = (_voiceModeIdx == 1);
+            QuickMuteBtn.Content = _voiceModeIdx == 0 ? "Voice" : (_voiceModeIdx == 1 ? "Chime" : "Mute");
+            if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = (_voiceModeIdx == 0);
+            if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = (_voiceModeIdx == 1);
+            if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = (_voiceModeIdx == 2);
         }
 
-        private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        private void UnitRadio_Checked(object sender, RoutedEventArgs e)
         {
-            if (e.Key == Windows.System.VirtualKey.Enter) await RunSearchAsync();
+            _useMiles = (UnitMiRadio != null && UnitMiRadio.IsChecked == true);
+            string u = _useMiles ? "mph" : "km/h";
+            if (HomeSpeedUnit != null) HomeSpeedUnit.Text = u;
+            if (OledSpeedUnit != null) OledSpeedUnit.Text = u;
         }
 
+        private void SpeedAlertToggle_Toggled(object sender, RoutedEventArgs e) { _speedAlertEnabled = SpeedAlertToggle.IsOn; }
+        private void SpeedLimitSlider_ValueChanged(object sender, Windows.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) { _speedLimitKmh = (int)e.NewValue; }
+        private void WifiAutoUpdateToggle_Toggled(object sender, RoutedEventArgs e) { ApplicationData.Current.LocalSettings.Values["WifiAutoUpdate"] = WifiAutoUpdateToggle.IsOn; }
+
+        private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) await RunSearchAsync(); }
         private async void SearchGo_Click(object sender, RoutedEventArgs e) { await RunSearchAsync(); }
 
         private async System.Threading.Tasks.Task RunSearchAsync()
@@ -334,11 +413,7 @@ namespace MonoBeamW10M
                 var recognizer = new SpeechRecognizer();
                 await recognizer.CompileConstraintsAsync();
                 SpeechRecognitionResult result = await recognizer.RecognizeWithUIAsync();
-                if (!string.IsNullOrWhiteSpace(result.Text))
-                {
-                    SearchBox.Text = result.Text;
-                    await RunSearchAsync();
-                }
+                if (!string.IsNullOrWhiteSpace(result.Text)) { SearchBox.Text = result.Text; await RunSearchAsync(); }
             }
             catch { }
         }
@@ -356,33 +431,12 @@ namespace MonoBeamW10M
             _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, item.Lat, item.Lon, _travelMode, GetTomTomKey());
             if (_currentRoute != null)
             {
-                DrawRoute(_currentRoute);
+                SyncMapStateToJs();
                 double km = _currentRoute.TotalDistanceMeters / 1000.0;
                 int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                RouteMetaText.Text = string.Format("{0} min · {1:0.1} km · {2}", mins, km, _currentRoute.SourceLabel);
+                RouteMetaText.Text = string.Format("{0} min · {1:0.1} {2} · {3}", mins, _useMiles ? km * 0.621371 : km, _useMiles ? "mi" : "km", _currentRoute.SourceLabel);
             }
-            else
-            {
-                RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
-            }
-        }
-
-        private void DrawRoute(NavRouteResult route)
-        {
-            MainMap.MapElements.Clear();
-            _myLocationPin = null;
-            var line = new MapPolyline
-            {
-                Path = new Geopath(route.Points),
-                StrokeColor = _isDark ? Colors.White : Colors.Black,
-                StrokeThickness = 6
-            };
-            MainMap.MapElements.Add(line);
-            if (route.Points.Count > 0)
-            {
-                MainMap.Center = new Geopoint(route.Points[0]);
-                MainMap.ZoomLevel = 14;
-            }
+            else RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
         }
 
         private async void StartStopNav_Click(object sender, RoutedEventArgs e)
@@ -416,20 +470,18 @@ namespace MonoBeamW10M
         {
             if (_selectedPlace == null) return;
             if (!_savedPlaces.Any(p => p.Name == _selectedPlace.Name)) _savedPlaces.Add(_selectedPlace);
-            ApplicationData.Current.LocalSettings.Values["LastSavedPlace"] = _selectedPlace.Name;
             _audio.PlayChime("mb_pack_done.wav");
             ShowMapStatus("Saved " + _selectedPlace.Name);
         }
 
-        private void ClearRoute_Click(object sender, RoutedEventArgs e)
+        private async void ClearRoute_Click(object sender, RoutedEventArgs e)
         {
             _navigating = false;
             _currentRoute = null;
-            MainMap.MapElements.Clear();
-            _myLocationPin = null;
             RouteCard.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Visible;
+            if (_mapHtmlReady) try { await MapWebView.InvokeScriptAsync("setRoute", new string[] { "[]" }); } catch { }
         }
 
         private void EnterOled_Click(object sender, RoutedEventArgs e)
@@ -437,38 +489,36 @@ namespace MonoBeamW10M
             OledOverlay.Visibility = Visibility.Visible;
             BottomNavBar.Visibility = Visibility.Collapsed;
             _audio.PlayChime("mb_oled_toggle.wav");
-            if (_displayRequest == null)
-            {
-                _displayRequest = new DisplayRequest();
-                _displayRequest.RequestActive();
-            }
+            if (_displayRequest == null) { _displayRequest = new DisplayRequest(); _displayRequest.RequestActive(); }
         }
 
         private void ExitOled_Click(object sender, RoutedEventArgs e)
         {
             OledOverlay.Visibility = Visibility.Collapsed;
             BottomNavBar.Visibility = Visibility.Visible;
-            if (_displayRequest != null)
-            {
-                _displayRequest.RequestRelease();
-                _displayRequest = null;
-            }
+            if (_displayRequest != null) { _displayRequest.RequestRelease(); _displayRequest = null; }
         }
 
         private void TabMap_Click(object sender, RoutedEventArgs e)
         {
-            MapTab.Visibility = Visibility.Visible;
-            OfflineTab.Visibility = Visibility.Collapsed;
-            SavedTab.Visibility = Visibility.Collapsed;
-            SettingsTab.Visibility = Visibility.Collapsed;
+            MapTab.Visibility = Visibility.Visible; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
+        }
+
+        private async void TabOffline_Click(object sender, RoutedEventArgs e)
+        {
+            MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
+            if (_allIndiaPacks.Count == 0)
+            {
+                OfflineStatusText.Text = "Getting the catalogue ready — just a moment";
+                _allIndiaPacks = await _net.FetchOfflineCatalogueAsync();
+                OfflineStatusText.Text = _allIndiaPacks.Any(p => p.IsDownloaded) ? "Your saved maps are ready offline." : "Nothing downloaded yet. Pick a region and we'll keep it ready offline.";
+            }
+            ShowOfflineLevel(0);
         }
 
         private void TabSaved_Click(object sender, RoutedEventArgs e)
         {
-            MapTab.Visibility = Visibility.Collapsed;
-            OfflineTab.Visibility = Visibility.Collapsed;
-            SavedTab.Visibility = Visibility.Visible;
-            SettingsTab.Visibility = Visibility.Collapsed;
+            MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Visible; SettingsTab.Visibility = Visibility.Collapsed;
             SavedListView.ItemsSource = null;
             SavedListView.ItemsSource = _savedPlaces;
             SavedStatusText.Text = _savedPlaces.Count == 0 ? "No saved places yet. Search a spot and tap Save to keep it here." : (_savedPlaces.Count + " saved place(s). Tap one to route.");
@@ -484,56 +534,23 @@ namespace MonoBeamW10M
             SearchResultsList.SelectedItem = item;
         }
 
-        private async void TabOffline_Click(object sender, RoutedEventArgs e)
-        {
-            MapTab.Visibility = Visibility.Collapsed;
-            OfflineTab.Visibility = Visibility.Visible;
-            SavedTab.Visibility = Visibility.Collapsed;
-            SettingsTab.Visibility = Visibility.Collapsed;
-            if (_allIndiaPacks.Count == 0)
-            {
-                OfflineStatusText.Text = "Getting the catalogue ready — just a moment";
-                _allIndiaPacks = await _net.FetchOfflineCatalogueAsync();
-                OfflineStatusText.Text = _allIndiaPacks.Any(p => p.IsDownloaded)
-                    ? "Your saved maps are ready offline."
-                    : "Nothing downloaded yet. Pick a region and we'll keep it ready offline.";
-            }
-            ShowOfflineLevel(0);
-        }
-
         private void TabSettings_Click(object sender, RoutedEventArgs e)
         {
-            MapTab.Visibility = Visibility.Collapsed;
-            OfflineTab.Visibility = Visibility.Collapsed;
-            SavedTab.Visibility = Visibility.Collapsed;
-            SettingsTab.Visibility = Visibility.Visible;
+            MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
         }
 
         private void OfflineBrowseWorld_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(1); }
-
-        private void OfflineBack_Click(object sender, RoutedEventArgs e)
-        {
-            if (_offlineLevel > 0) ShowOfflineLevel(_offlineLevel - 1);
-        }
+        private void OfflineBack_Click(object sender, RoutedEventArgs e) { if (_offlineLevel > 0) ShowOfflineLevel(_offlineLevel - 1); }
 
         private void ShowOfflineLevel(int lvl)
         {
             _offlineLevel = lvl;
             OfflineBackBtn.Visibility = lvl == 0 ? Visibility.Collapsed : Visibility.Visible;
-            if (lvl == 0)
-            {
-                OfflineHeaderText.Text = "Offline maps";
-                OfflineListView.ItemsSource = _allIndiaPacks.Where(p => p.IsDownloaded).ToList();
-            }
+            if (lvl == 0) { OfflineHeaderText.Text = "Offline maps"; OfflineListView.ItemsSource = _allIndiaPacks.Where(p => p.IsDownloaded).ToList(); }
             else if (lvl == 1)
             {
                 OfflineHeaderText.Text = "World";
-                OfflineListView.ItemsSource = _worldCatalog.Keys.Select(c => new OfflineRegionItem
-                {
-                    DisplayName = c,
-                    IsFolder = true,
-                    FolderSubtitle = _worldCatalog[c].Count + " countries ›"
-                }).ToList();
+                OfflineListView.ItemsSource = _worldCatalog.Keys.Select(c => new OfflineRegionItem { DisplayName = c, IsFolder = true, FolderSubtitle = _worldCatalog[c].Count + " countries ›" }).ToList();
             }
             else if (lvl == 2)
             {
@@ -549,17 +566,7 @@ namespace MonoBeamW10M
             else
             {
                 OfflineHeaderText.Text = _selectedCountry;
-                if (_selectedCountry == "India")
-                {
-                    OfflineListView.ItemsSource = _allIndiaPacks;
-                }
-                else
-                {
-                    OfflineListView.ItemsSource = new List<OfflineRegionItem>
-                    {
-                        new OfflineRegionItem { DisplayName = _selectedCountry, IsFolder = true, FolderSubtitle = "Packs will appear here automatically once published." }
-                    };
-                }
+                OfflineListView.ItemsSource = _selectedCountry == "India" ? _allIndiaPacks : new List<OfflineRegionItem> { new OfflineRegionItem { DisplayName = _selectedCountry, IsFolder = true, FolderSubtitle = "Packs will appear here automatically once published." } };
             }
         }
 
@@ -568,7 +575,6 @@ namespace MonoBeamW10M
             var sel = OfflineListView.SelectedItem as OfflineRegionItem;
             if (sel == null) return;
             OfflineListView.SelectedItem = null;
-
             if (_offlineLevel == 1) { _selectedContinent = sel.DisplayName; ShowOfflineLevel(2); return; }
             if (_offlineLevel == 2) { _selectedCountry = sel.DisplayName; ShowOfflineLevel(3); return; }
 
@@ -578,73 +584,20 @@ namespace MonoBeamW10M
                 DownloadProgressPanel.Visibility = Visibility.Visible;
                 DownloadProgressBar.Value = 0;
                 DownloadProgressText.Text = "Getting " + sel.DisplayName + " ready — 0%";
-                OfflineStatusText.Text = "Downloading " + sel.DisplayName + " straight to device storage...";
-
                 bool ok = await _net.DownloadOfflinePackAsync(sel, async (pct, doneBytes, totalBytes) =>
                 {
                     await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
                     {
                         DownloadProgressBar.Value = pct;
-                        DownloadProgressText.Text = string.Format("{0}: {1:0}% ({2:0.1} / {3:0.1} MB)",
-                            sel.DisplayName, pct, doneBytes / 1048576.0, totalBytes / 1048576.0);
+                        DownloadProgressText.Text = string.Format("{0}: {1:0}% ({2:0.1} / {3:0.1} MB)", sel.DisplayName, pct, doneBytes / 1048576.0, totalBytes / 1048576.0);
                     });
                 });
-
                 _isDownloading = false;
                 DownloadProgressPanel.Visibility = Visibility.Collapsed;
-                OfflineStatusText.Text = ok
-                    ? ("All set. " + sel.DisplayName + " is ready offline.")
-                    : ("Couldn't finish " + sel.DisplayName + " right now. Check your connection.");
+                OfflineStatusText.Text = ok ? ("All set. " + sel.DisplayName + " is ready offline.") : ("Couldn't finish " + sel.DisplayName + " right now.");
                 if (ok) _audio.PlayChime("mb_pack_done.wav");
                 ShowOfflineLevel(_offlineLevel);
             }
-        }
-
-        private void SaveTomTomKey_Click(object sender, RoutedEventArgs e)
-        {
-            ApplicationData.Current.LocalSettings.Values["TomTomKey"] = (TomTomKeyBox.Text ?? "").Trim();
-            ApplyMapTiles();
-            _audio.PlayChime("mb_pack_done.wav");
-        }
-
-        private void TrafficToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            ApplicationData.Current.LocalSettings.Values["LiveTraffic"] = TrafficToggle.IsOn;
-            ApplyMapTiles();
-        }
-
-        private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
-        {
-            await _audio.SpeakAsync("All set. MonoBeam is ready.", "mb_route_ready.wav");
-        }
-
-        private void QuickMute_Click(object sender, RoutedEventArgs e)
-        {
-            _voiceModeIdx = (_voiceModeIdx + 1) % 3;
-            _audio.Muted = (_voiceModeIdx == 2);
-            _audio.ChimesOnly = (_voiceModeIdx == 1);
-            QuickMuteBtn.Content = _voiceModeIdx == 0 ? "Voice" : (_voiceModeIdx == 1 ? "Chime" : "Mute");
-            if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = (_voiceModeIdx == 0);
-            if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = (_voiceModeIdx == 1);
-            if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = (_voiceModeIdx == 2);
-        }
-
-        private void UnitRadio_Checked(object sender, RoutedEventArgs e)
-        {
-            _useMiles = (UnitMiRadio != null && UnitMiRadio.IsChecked == true);
-            string u = _useMiles ? "mph" : "km/h";
-            if (HomeSpeedUnit != null) HomeSpeedUnit.Text = u;
-            if (OledSpeedUnit != null) OledSpeedUnit.Text = u;
-        }
-
-        private void SpeedAlertToggle_Toggled(object sender, RoutedEventArgs e)
-        {
-            _speedAlertEnabled = SpeedAlertToggle.IsOn;
-        }
-
-        private void SpeedLimitSlider_ValueChanged(object sender, Windows.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
-        {
-            _speedLimitKmh = (int)e.NewValue;
         }
 
         private async void DeleteOfflinePack_Click(object sender, RoutedEventArgs e)
@@ -657,6 +610,24 @@ namespace MonoBeamW10M
             bool ok = await _net.DeleteOfflinePackAsync(target);
             OfflineStatusText.Text = ok ? ("Removed " + target.DisplayName + " from this device.") : ("Couldn't remove " + target.DisplayName + ".");
             ShowOfflineLevel(_offlineLevel);
+        }
+
+        private void SaveTomTomKey_Click(object sender, RoutedEventArgs e)
+        {
+            ApplicationData.Current.LocalSettings.Values["TomTomKey"] = (TomTomKeyBox.Text ?? "").Trim();
+            ApplyThemeAndLoadMap();
+            _audio.PlayChime("mb_pack_done.wav");
+        }
+
+        private void TrafficToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            ApplicationData.Current.LocalSettings.Values["LiveTraffic"] = TrafficToggle.IsOn;
+            ApplyThemeAndLoadMap();
+        }
+
+        private async void PreviewVoice_Click(object sender, RoutedEventArgs e)
+        {
+            await _audio.SpeakAsync("All set. MonoBeam is ready.", "mb_route_ready.wav");
         }
     }
 }

@@ -2,7 +2,6 @@
     x:Class="MonoBeamW10M.MainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:maps="using:Windows.UI.Xaml.Controls.Maps"
     Background="#000000">
 
     <Grid x:Name="RootGrid" Background="#111316">
@@ -11,7 +10,7 @@
 
         <!-- TAB 0: FULL MONOCHROME MAP -->
         <Grid x:Name="MapTab" Visibility="Visible">
-            <maps:MapControl x:Name="MainMap" ZoomLevel="12" ColorScheme="Dark" />
+            <WebView x:Name="MapWebView" DefaultBackgroundColor="#111316" />
 
             <!-- Top Search Bar (Idle) -->
             <Border x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0"
@@ -62,7 +61,11 @@
                         FontSize="12" Margin="0,0,0,8" />
                 <Button x:Name="QuickMuteBtn" Content="Voice" Click="QuickMute_Click" Width="60" Height="42"
                         Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1"
-                        FontSize="11" />
+                        FontSize="11" Margin="0,0,0,8" />
+                <StackPanel Orientation="Horizontal">
+                    <Button Content="-" Click="ZoomOut_Click" Width="28" Height="36" Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,4,0" Padding="0" />
+                    <Button Content="+" Click="ZoomIn_Click" Width="28" Height="36" Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1" Padding="0" />
+                </StackPanel>
             </StackPanel>
 
             <!-- Homescreen Monochrome Speedometer with Speed Limit Warning Ring -->
