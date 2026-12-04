@@ -97,7 +97,7 @@
             </StackPanel>
 
             <!-- Homescreen Monochrome Speedometer with Speed Limit Warning Ring -->
-            <Border x:Name="HomeSpeedBadge" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="14,0,0,68"
+            <Border x:Name="HomeSpeedBadge" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="14,0,0,68"
                     Width="62" Height="62" CornerRadius="31" Background="#E8141619" BorderBrush="#44FFFFFF" BorderThickness="1.5">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock x:Name="HomeSpeedValue" Text="0" Foreground="White" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" />
@@ -349,18 +349,17 @@
             </Border>
         </Grid>
 
-        <Grid x:Name="OledOverlay" Visibility="Collapsed" Background="Transparent">
-            <!-- Optional dim scrim controlled by top-right brightness icon -->
+        <Grid x:Name="OledOverlay" Visibility="Collapsed" Background="#01000000" Tapped="ExitOled_Tapped">
+            <!-- Full-screen static shield: blocks map scroll/pan; tapping anywhere exits OLED back to Normal mode -->
             <Grid x:Name="OledDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
 
-            <!-- Top Rounded Pill (exact match to Android OLED mode) -->
+            <!-- Top Rounded Pill (exact 1-to-1 match to Android Pixel OLED — no brightness A button!) -->
             <Border VerticalAlignment="Top" Margin="16,14,16,0" Background="#E60A0A0A"
-                    BorderBrush="#262626" BorderThickness="1" CornerRadius="22" Padding="14,12">
+                    BorderBrush="#262626" BorderThickness="1" CornerRadius="22" Padding="14,12" IsHitTestVisible="False">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="&#x2191;" Foreground="White" FontSize="26" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="2,0,14,0" />
@@ -368,44 +367,34 @@
                         <TextBlock x:Name="OledDistText" Text="Lights down" Foreground="White" FontSize="22" FontWeight="Bold" />
                         <TextBlock x:Name="OledStreetText" Text="We'll keep guiding you." Foreground="#9E9E9E" FontSize="13" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button x:Name="OledDimBtn" Grid.Column="2" Content="A" Click="CycleOledDim_Click"
-                            Width="36" Height="36" Background="Transparent" Foreground="White"
-                            BorderBrush="#333333" BorderThickness="1" FontSize="14" FontWeight="Bold"
-                            VerticalAlignment="Center" Margin="8,0,0,0" />
+                    <Button x:Name="OledDimBtn" Visibility="Collapsed" Click="CycleOledDim_Click" />
                 </Grid>
             </Border>
 
-            <!-- Bottom Row 1: Speedometer Badge (Left) + Pure White Arrow Puck (Center) -->
+            <!-- Centered Pure White Navigation Arrow Puck (no speedometer clutter in OLED!) -->
             <Grid VerticalAlignment="Bottom" Margin="18,0,18,86" IsHitTestVisible="False">
-                <Border x:Name="OledSpeedBadge" HorizontalAlignment="Left" VerticalAlignment="Center"
-                        Width="56" Height="56" CornerRadius="28" Background="#0A0A0A" BorderBrush="#262626" BorderThickness="1.2">
-                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock x:Name="OledSpeedValue" Text="0" Foreground="White" FontSize="17" FontWeight="Bold" HorizontalAlignment="Center" />
-                        <TextBlock x:Name="OledSpeedUnit" Text="km/h" Foreground="#8E8E8E" FontSize="9" HorizontalAlignment="Center" />
+                <Border x:Name="OledSpeedBadge" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBlock x:Name="OledSpeedValue" Text="0" />
+                        <TextBlock x:Name="OledSpeedUnit" Text="km/h" />
                     </StackPanel>
                 </Border>
-
                 <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Width="58" Height="58" CornerRadius="29" Background="#141414">
-                    <TextBlock Text="&#x25B2;" Foreground="White" FontSize="24" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2" />
+                        Width="56" Height="56" CornerRadius="28" Background="#141414">
+                    <TextBlock Text="&#x25B2;" Foreground="White" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2" />
                 </Border>
             </Grid>
 
-            <!-- Bottom Row 2: ETA / Speed (Left) + [× Normal mode] Pill (Right) -->
+            <!-- Bottom Row: Tiny dim bottom-left X + Centered ETA (exact match to Android Pixel OLED!) -->
             <Grid VerticalAlignment="Bottom" Margin="18,0,18,18">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="OledEtaText" Text="0 km/h" Foreground="White" FontSize="24" FontWeight="Bold" />
-                    <TextBlock x:Name="OledSubText" Text="OLED Power Saving" Foreground="#8E8E8E" FontSize="12" />
+                <Button Content="&#x2715;" Click="ExitOled_Click"
+                        HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                        Width="36" Height="36" Background="Transparent" BorderThickness="0"
+                        Foreground="White" Opacity="0.28" FontSize="16" Padding="0" />
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                    <TextBlock x:Name="OledEtaText" Text="OLED" Foreground="White" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="OledSubText" Text="" Foreground="#8E8E8E" FontSize="12" HorizontalAlignment="Center" />
                 </StackPanel>
-                <Border Grid.Column="1" Background="#0C0C0C" BorderBrush="#2E2E2E" BorderThickness="1" CornerRadius="20" VerticalAlignment="Center">
-                    <Button Content="&#x2715;  Normal mode" Click="ExitOled_Click"
-                            Background="Transparent" Foreground="White" BorderThickness="0"
-                            FontSize="13" FontWeight="SemiBold" Padding="14,8" />
-                </Border>
             </Grid>
         </Grid>
 

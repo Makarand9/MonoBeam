@@ -983,6 +983,7 @@ namespace MonoBeamW10M
             _navigating = false;
             StartNavBtn.Content = "Start navigation";
             ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+            HomeSpeedBadge.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             BottomNavBar.Visibility = Visibility.Visible;
             SearchBarPanel.Visibility = Visibility.Visible;
@@ -1014,6 +1015,7 @@ namespace MonoBeamW10M
                 MapStatusPill.Visibility = Visibility.Collapsed;
                 NavTopBanner.Visibility = Visibility.Visible;
                 ActiveNavBottomBar.Visibility = Visibility.Visible;
+            HomeSpeedBadge.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
 
                 var firstStep = _currentRoute.Steps.Count > 0 ? _currentRoute.Steps[0] : null;
                 string firstInstr = firstStep != null && !string.IsNullOrWhiteSpace(firstStep.Instruction)
@@ -1144,6 +1146,8 @@ namespace MonoBeamW10M
             OledDimScrim.Opacity = _oledDimLevel == 0 ? 0.0 : (_oledDimLevel == 1 ? 0.35 : 0.62);
             OledDimBtn.Content = _oledDimLevel == 0 ? "A" : (_oledDimLevel == 1 ? "L" : "D");
         }
+
+        private void ExitOled_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { ExitOled_Click(sender, new RoutedEventArgs()); }
 
         private async void ExitOled_Click(object sender, RoutedEventArgs e)
         {

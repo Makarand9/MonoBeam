@@ -47,7 +47,7 @@ namespace MonoBeamW10M.Services
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.8 (Nokia Lumia UWP)");
             string localPath = ApplicationData.Current.LocalFolder.Path;
-            _tilesRootPath = Path.Combine(localPath, "OfflineTiles_v4");
+            _tilesRootPath = Path.Combine(localPath, "OfflineTiles_v3");
             _manifestsRootPath = Path.Combine(localPath, "OfflineDistricts");
             Directory.CreateDirectory(_tilesRootPath);
             Directory.CreateDirectory(_manifestsRootPath);
@@ -209,22 +209,16 @@ namespace MonoBeamW10M.Services
                         int gray = (int)(pixels[i + 2] * 0.299 + pixels[i + 1] * 0.587 + pixels[i] * 0.114);
                         if (darkMode)
                         {
-                            // Tuned AMOLED Dark-Mode S-Curve:
-                            // Crushes pale land/park/residential noise to pure #000000, keeps subtle water/context dim,
-                            // and boosts roads & labels cleanly to crisp silver-white!
+                            // Proven crisp monochrome dark formula (preserves white/yellow rural roads + pure black background)
                             gray = 255 - gray;
-                            if (gray < 64)
+                            if (gray < 46)
                             {
                                 gray = 0;
                             }
-                            else if (gray < 88)
-                            {
-                                gray = (int)((gray - 64) * 0.65);
-                            }
                             else
                             {
-                                gray = (int)((gray - 88) * 1.48 + 42);
-                                if (gray > 246) gray = 246;
+                                gray = (int)((gray - 46) * 1.18 + 30);
+                                if (gray > 240) gray = 240;
                             }
                         }
                         else
