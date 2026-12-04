@@ -1,3 +1,4 @@
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -54,50 +55,72 @@ namespace MonoBeamW10M.Services
 
         public static List<DistrictRegion> GetWorldCatalog()
         {
-            return new List<DistrictRegion>
+            var list = new List<DistrictRegion>(800);
+
+            // 1. Load complete India dataset (all 36 States & Union Territories, all 735 official districts)
+            try
             {
-                // Asia -> India -> Maharashtra (Districts)
-                new DistrictRegion { Slug = "in-mh-sambhajinagar", DisplayName = "Chhatrapati Sambhajinagar", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.76, MinLon = 75.20, MaxLat = 19.99, MaxLon = 75.46 },
-                new DistrictRegion { Slug = "in-mh-pune", DisplayName = "Pune District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 18.40, MinLon = 73.72, MaxLat = 18.66, MaxLon = 74.00 },
-                new DistrictRegion { Slug = "in-mh-mumbai", DisplayName = "Mumbai & Suburban", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 18.89, MinLon = 72.77, MaxLat = 19.27, MaxLon = 72.99 },
-                new DistrictRegion { Slug = "in-mh-nashik", DisplayName = "Nashik District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.90, MinLon = 73.68, MaxLat = 20.10, MaxLon = 73.88 },
-                new DistrictRegion { Slug = "in-mh-nagpur", DisplayName = "Nagpur District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 21.05, MinLon = 78.98, MaxLat = 21.23, MaxLon = 79.18 },
-                new DistrictRegion { Slug = "in-mh-jalna", DisplayName = "Jalna District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.78, MinLon = 75.82, MaxLat = 19.92, MaxLon = 75.96 },
-                new DistrictRegion { Slug = "in-mh-kolhapur", DisplayName = "Kolhapur District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 16.64, MinLon = 74.16, MaxLat = 16.76, MaxLon = 74.30 },
-                new DistrictRegion { Slug = "in-mh-solapur", DisplayName = "Solapur District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 17.60, MinLon = 75.84, MaxLat = 17.74, MaxLon = 75.98 },
-                new DistrictRegion { Slug = "in-mh-ahmednagar", DisplayName = "Ahmednagar District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.04, MinLon = 74.68, MaxLat = 19.16, MaxLon = 74.80 },
-                new DistrictRegion { Slug = "in-mh-jalgaon", DisplayName = "Jalgaon District", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 20.95, MinLon = 75.50, MaxLat = 21.06, MaxLon = 75.64 },
-                new DistrictRegion { Slug = "in-mh-thane", DisplayName = "Thane & Navi Mumbai", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.00, MinLon = 72.94, MaxLat = 19.28, MaxLon = 73.18 },
-                new DistrictRegion { Slug = "in-mh-shirdi", DisplayName = "Shirdi & Rahata", Continent = "Asia", Country = "India", State = "Maharashtra", MinLat = 19.71, MinLon = 74.41, MaxLat = 19.82, MaxLon = 74.54 },
+                string csvPath = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets", "india_districts.csv");
+                if (File.Exists(csvPath))
+                {
+                    string[] lines = File.ReadAllLines(csvPath);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string[] p = lines[i].Split('|');
+                        if (p.Length < 9) continue;
+                        list.Add(new DistrictRegion
+                        {
+                            Slug = p[0],
+                            DisplayName = p[1],
+                            Continent = "Asia",
+                            Country = "India",
+                            State = p[2],
+                            MinLat = double.Parse(p[3], CultureInfo.InvariantCulture),
+                            MinLon = double.Parse(p[4], CultureInfo.InvariantCulture),
+                            MaxLat = double.Parse(p[5], CultureInfo.InvariantCulture),
+                            MaxLon = double.Parse(p[6], CultureInfo.InvariantCulture),
+                            MinZoom = int.Parse(p[7], CultureInfo.InvariantCulture),
+                            MaxZoom = int.Parse(p[8], CultureInfo.InvariantCulture)
+                        });
+                    }
+                }
+            }
+            catch { }
 
-                // Asia -> India -> Other States (Subdivisions)
-                new DistrictRegion { Slug = "in-ga-north", DisplayName = "North Goa", Continent = "Asia", Country = "India", State = "Goa", MinLat = 15.44, MinLon = 73.70, MaxLat = 15.72, MaxLon = 74.02 },
-                new DistrictRegion { Slug = "in-ga-south", DisplayName = "South Goa", Continent = "Asia", Country = "India", State = "Goa", MinLat = 15.10, MinLon = 73.85, MaxLat = 15.44, MaxLon = 74.18 },
-                new DistrictRegion { Slug = "in-dl-central", DisplayName = "New Delhi & Central", Continent = "Asia", Country = "India", State = "Delhi NCR", MinLat = 28.50, MinLon = 77.08, MaxLat = 28.74, MaxLon = 77.32 },
-                new DistrictRegion { Slug = "in-dl-gurugram", DisplayName = "Gurugram District", Continent = "Asia", Country = "India", State = "Delhi NCR", MinLat = 28.38, MinLon = 76.96, MaxLat = 28.54, MaxLon = 77.14 },
-                new DistrictRegion { Slug = "in-dl-noida", DisplayName = "Noida & Gautam Buddha Nagar", Continent = "Asia", Country = "India", State = "Delhi NCR", MinLat = 28.48, MinLon = 77.28, MaxLat = 28.66, MaxLon = 77.46 },
-                new DistrictRegion { Slug = "in-ka-bengaluru", DisplayName = "Bengaluru Urban", Continent = "Asia", Country = "India", State = "Karnataka", MinLat = 12.84, MinLon = 77.46, MaxLat = 13.12, MaxLon = 77.74 },
-                new DistrictRegion { Slug = "in-ka-mysuru", DisplayName = "Mysuru District", Continent = "Asia", Country = "India", State = "Karnataka", MinLat = 12.24, MinLon = 76.58, MaxLat = 12.38, MaxLon = 76.72 },
-                new DistrictRegion { Slug = "in-gj-ahmedabad", DisplayName = "Ahmedabad District", Continent = "Asia", Country = "India", State = "Gujarat", MinLat = 22.92, MinLon = 72.46, MaxLat = 23.14, MaxLon = 72.70 },
-                new DistrictRegion { Slug = "in-gj-surat", DisplayName = "Surat District", Continent = "Asia", Country = "India", State = "Gujarat", MinLat = 21.10, MinLon = 72.74, MaxLat = 21.28, MaxLon = 72.92 },
-                new DistrictRegion { Slug = "in-tn-chennai", DisplayName = "Chennai Metro", Continent = "Asia", Country = "India", State = "Tamil Nadu", MinLat = 12.92, MinLon = 80.14, MaxLat = 13.18, MaxLon = 80.32 },
-                new DistrictRegion { Slug = "in-ts-hyderabad", DisplayName = "Hyderabad Metro", Continent = "Asia", Country = "India", State = "Telangana", MinLat = 17.30, MinLon = 78.34, MaxLat = 17.54, MaxLon = 78.60 },
-
-                // Asia -> Japan
+            // 2. Worldwide major regions across all 6 inhabited continents (plus "Save map area" for any spot on Earth)
+            list.AddRange(new List<DistrictRegion>
+            {
+                // Asia (International)
+                new DistrictRegion { Slug = "ae-dubai", DisplayName = "Dubai", Continent = "Asia", Country = "United Arab Emirates", State = "Dubai", MinLat = 25.04, MinLon = 55.10, MaxLat = 25.34, MaxLon = 55.44 },
+                new DistrictRegion { Slug = "sg-singapore", DisplayName = "Singapore", Continent = "Asia", Country = "Singapore", State = "Singapore", MinLat = 1.22, MinLon = 103.62, MaxLat = 1.47, MaxLon = 104.04 },
+                new DistrictRegion { Slug = "th-bangkok", DisplayName = "Bangkok Metro", Continent = "Asia", Country = "Thailand", State = "Bangkok", MinLat = 13.62, MinLon = 100.38, MaxLat = 13.90, MaxLon = 100.72 },
                 new DistrictRegion { Slug = "jp-tokyo", DisplayName = "Tokyo 23 Wards", Continent = "Asia", Country = "Japan", State = "Kanto", MinLat = 35.58, MinLon = 139.60, MaxLat = 35.78, MaxLon = 139.88 },
-                new DistrictRegion { Slug = "jp-yokohama", DisplayName = "Yokohama", Continent = "Asia", Country = "Japan", State = "Kanto", MinLat = 35.36, MinLon = 139.54, MaxLat = 35.54, MaxLon = 139.72 },
-
+                new DistrictRegion { Slug = "jp-osaka", DisplayName = "Osaka", Continent = "Asia", Country = "Japan", State = "Kansai", MinLat = 34.58, MinLon = 135.38, MaxLat = 34.78, MaxLon = 135.60 },
+                new DistrictRegion { Slug = "kr-seoul", DisplayName = "Seoul", Continent = "Asia", Country = "South Korea", State = "Seoul", MinLat = 37.44, MinLon = 126.82, MaxLat = 37.68, MaxLon = 127.16 },
                 // Europe
                 new DistrictRegion { Slug = "uk-london", DisplayName = "Greater London", Continent = "Europe", Country = "United Kingdom", State = "England", MinLat = 51.40, MinLon = -0.28, MaxLat = 51.62, MaxLon = 0.08 },
                 new DistrictRegion { Slug = "uk-manchester", DisplayName = "Greater Manchester", Continent = "Europe", Country = "United Kingdom", State = "England", MinLat = 53.40, MinLon = -2.36, MaxLat = 53.54, MaxLon = -2.14 },
                 new DistrictRegion { Slug = "de-berlin", DisplayName = "Berlin", Continent = "Europe", Country = "Germany", State = "Berlin", MinLat = 52.42, MinLon = 13.24, MaxLat = 52.60, MaxLon = 13.56 },
                 new DistrictRegion { Slug = "de-munich", DisplayName = "Munich", Continent = "Europe", Country = "Germany", State = "Bavaria", MinLat = 48.06, MinLon = 11.44, MaxLat = 48.22, MaxLon = 11.68 },
                 new DistrictRegion { Slug = "fr-paris", DisplayName = "Paris Metro", Continent = "Europe", Country = "France", State = "Ile-de-France", MinLat = 48.80, MinLon = 2.22, MaxLat = 48.92, MaxLon = 2.44 },
-
+                new DistrictRegion { Slug = "it-rome", DisplayName = "Rome", Continent = "Europe", Country = "Italy", State = "Lazio", MinLat = 41.80, MinLon = 12.38, MaxLat = 41.98, MaxLon = 12.60 },
+                new DistrictRegion { Slug = "es-madrid", DisplayName = "Madrid", Continent = "Europe", Country = "Spain", State = "Madrid", MinLat = 40.34, MinLon = -3.80, MaxLat = 40.52, MaxLon = -3.58 },
                 // North America
                 new DistrictRegion { Slug = "us-ca-sf", DisplayName = "San Francisco Bay", Continent = "North America", Country = "United States", State = "California", MinLat = 37.68, MinLon = -122.52, MaxLat = 37.84, MaxLon = -122.34 },
-                new DistrictRegion { Slug = "us-ny-nyc", DisplayName = "New York City", Continent = "North America", Country = "United States", State = "New York", MinLat = 40.66, MinLon = -74.06, MaxLat = 40.86, MaxLon = -73.86 }
-            };
+                new DistrictRegion { Slug = "us-ca-la", DisplayName = "Los Angeles", Continent = "North America", Country = "United States", State = "California", MinLat = 33.90, MinLon = -118.48, MaxLat = 34.16, MaxLon = -118.14 },
+                new DistrictRegion { Slug = "us-ny-nyc", DisplayName = "New York City", Continent = "North America", Country = "United States", State = "New York", MinLat = 40.66, MinLon = -74.06, MaxLat = 40.86, MaxLon = -73.86 },
+                new DistrictRegion { Slug = "ca-on-toronto", DisplayName = "Toronto", Continent = "North America", Country = "Canada", State = "Ontario", MinLat = 43.58, MinLon = -79.56, MaxLat = 43.80, MaxLon = -79.22 },
+                // South America
+                new DistrictRegion { Slug = "br-sp-saopaulo", DisplayName = "Sao Paulo", Continent = "South America", Country = "Brazil", State = "Sao Paulo", MinLat = -23.68, MinLon = -46.78, MaxLat = -23.46, MaxLon = -46.48 },
+                new DistrictRegion { Slug = "ar-ba-buenosaires", DisplayName = "Buenos Aires", Continent = "South America", Country = "Argentina", State = "Buenos Aires", MinLat = -34.70, MinLon = -58.54, MaxLat = -34.52, MaxLon = -58.34 },
+                // Africa
+                new DistrictRegion { Slug = "za-wc-capetown", DisplayName = "Cape Town", Continent = "Africa", Country = "South Africa", State = "Western Cape", MinLat = -34.04, MinLon = 18.36, MaxLat = -33.84, MaxLon = 18.60 },
+                new DistrictRegion { Slug = "eg-c-cairo", DisplayName = "Cairo", Continent = "Africa", Country = "Egypt", State = "Cairo", MinLat = 29.96, MinLon = 31.14, MaxLat = 30.16, MaxLon = 31.38 },
+                // Oceania
+                new DistrictRegion { Slug = "au-nsw-sydney", DisplayName = "Sydney", Continent = "Oceania", Country = "Australia", State = "New South Wales", MinLat = -33.98, MinLon = 151.06, MaxLat = -33.76, MaxLon = 151.32 },
+                new DistrictRegion { Slug = "au-vic-melbourne", DisplayName = "Melbourne", Continent = "Oceania", Country = "Australia", State = "Victoria", MinLat = -37.92, MinLon = 144.84, MaxLat = -37.70, MaxLon = 145.12 }
+            });
+            return list;
         }
 
         public static DistrictRegion CreateCustomAreaRegion(double centerLat, double centerLon)
