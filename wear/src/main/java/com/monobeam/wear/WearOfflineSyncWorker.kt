@@ -421,7 +421,7 @@ object WatchWorldOffline {
         val appCtx = context.applicationContext
         val tilesDir = File(WatchOfflineDownloader.packsDir(appCtx), "world_${c.slug}").apply { mkdirs() }
         val marker = markerFile(appCtx, c.slug)
-        val rp = WatchRemotePack(slug = "world_${c.slug}", name = c.country, tilesUrl = "", tilesSizeBytes = 0L)
+        val rp = WatchRemotePack(slug = "world_${c.slug}", name = c.country, tilesUrl = "", tilesSizeBytes = 0L, updatedAt = "")
         WatchOfflineDownloader.downloadWorldTiles(appCtx, c, tilesDir, marker, rp)
     }
 }
