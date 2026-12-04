@@ -303,7 +303,7 @@ object WorldOfflineEngine {
 
             // 2. On-device A* across downloaded world road graphs
             runCatching {
-                val files = routingDir(context).listFiles { f -> f.name.startsWith("graph_") && f.name.endsWith(".txt") }
+                val files = routingDir(context).listFiles()?.filter { f -> f.name.startsWith("graph_") && f.name.endsWith(".txt") }
                     ?: return@withContext null
                 if (files.isEmpty()) return@withContext null
 

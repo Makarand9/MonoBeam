@@ -106,16 +106,14 @@ class NavigationController(
         scope.launch {
             _state.update { it.copy(calculatingRoute = true, statusMessage = "Working out the best way there") }
             val destLatLon = LatLon(dest.lat, dest.lon)
-            var (route, warning) = router.calculateRoute(origin, destLatLon, _state.value.travelMode)
-            if (route != null) {
-                WorldOfflineEngine.saveRouteToCache(context, origin, destLatLon, _state.value.travelMode, route)
+            val (primaryRoute, primaryWarning) = router.calculateRoute(origin, destLatLon, _state.value.travelMode)
+            val route = if (primaryRoute != null) {
+                WorldOfflineEngine.saveRouteToCache(context, origin, destLatLon, _state.value.travelMode, primaryRoute)
+                primaryRoute
             } else {
-                val worldOffline = WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
-                if (worldOffline != null) {
-                    route = worldOffline
-                    warning = null
-                }
+                WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
             }
+            val warning = if (route != null) null else primaryWarning
             _state.update {
                 it.copy(
                     calculatingRoute = false,
