@@ -55,7 +55,7 @@ namespace MonoBeamW10M.Services
                     "      <text hint-style=\"captionSubtle\" hint-wrap=\"true\">" + Esc(turnLine) + "</text>" +
                     "      <text hint-style=\"captionSubtle\">" + Esc(etaLine) + "</text>" +
                     "    </binding>" +
-                    "    <binding template=\"TileWide\" branding=\"name\">" +
+                    "    <binding template=\"TileWide\" branding=\"name\" hint-lockDetailedStatus1=\"" + Esc(title + " · " + etaLine) + "\" hint-lockDetailedStatus2=\"" + Esc(turnLine) + "\" hint-lockDetailedStatus3=\"" + Esc(navigating ? ("Speed: " + speedText + " · MonoBeam") : detailOffline) + "\">" +
                     "      <image placement=\"peek\" src=\"Assets/Wide310x150Logo.png\" />" +
                     "      <text hint-style=\"subtitle\" hint-wrap=\"false\">" + Esc(title) + "</text>" +
                     "      <text hint-style=\"body\" hint-wrap=\"true\">" + Esc(turnLine) + "</text>" +
@@ -78,6 +78,19 @@ namespace MonoBeamW10M.Services
                 var updater = TileUpdateManager.CreateTileUpdaterForApplication();
                 updater.EnableNotificationQueue(false);
                 updater.Update(new TileNotification(doc));
+
+                // Also update Lock Screen badge so Quick Status & Detailed Status wake cleanly
+                var badgeUpdater = BadgeUpdateManager.CreateBadgeUpdaterForApplication();
+                if (navigating)
+                {
+                    var bDoc = new XmlDocument();
+                    bDoc.LoadXml("<badge value=\"activity\"/>");
+                    badgeUpdater.Update(new BadgeNotification(bDoc));
+                }
+                else
+                {
+                    badgeUpdater.Clear();
+                }
             }
             catch { }
         }
@@ -102,6 +115,9 @@ namespace MonoBeamW10M.Services
                     "      <text>MonoBeam active navigation</text>" +
                     "    </binding>" +
                     "  </visual>" +
+                    "  <actions>" +
+                    "    <action content=\"Exit navigation\" arguments=\"action=exit_nav\" activationType=\"foreground\" />" +
+                    "  </actions>" +
                     "  <audio silent=\"true\" />" +
                     "</toast>";
 

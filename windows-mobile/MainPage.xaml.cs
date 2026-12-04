@@ -77,8 +77,11 @@ namespace MonoBeamW10M
             { "Australia & Oceania", new List<string> { "Australia", "New Zealand" } }
         };
 
+        public static MainPage Current { get; private set; }
+
         public MainPage()
         {
+            Current = this;
             this.InitializeComponent();
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
             LoadSettings();
@@ -917,6 +920,8 @@ namespace MonoBeamW10M
             LaneRightIcon.Foreground = isRight ? bright : dim;
             LaneStraightIcon.Foreground = (!isLeft && !isRight) ? bright : dim;
         }
+
+        public void EndNavigationFromNotification() { EndActiveNav_Click(this, new RoutedEventArgs()); }
 
         private void EndActiveNav_Click(object sender, RoutedEventArgs e)
         {
