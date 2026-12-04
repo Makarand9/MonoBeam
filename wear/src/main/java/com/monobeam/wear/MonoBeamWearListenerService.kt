@@ -78,15 +78,21 @@ class MonoBeamWearListenerService : WearableListenerService() {
                         prefs.edit().putString("synced_map_mode", mode).apply()
                         WearNavBus.syncedMode.value = mode
                     }
-                    val routeArr = o.optJSONArray("routePts")
-                    if (routeArr != null && routeArr.length() >= 2) {
-                        val pts = (0 until routeArr.length()).mapNotNull { i ->
-                            val pair = routeArr.optJSONArray(i)
-                            if (pair != null && pair.length() >= 2) LatLng(pair.getDouble(0), pair.getDouble(1)) else null
-                        }
+                    val poly = o.optString("routePoly", "")
+                    if (poly.isNotBlank()) {
+                        val pts = decodePolyline(poly)
                         if (pts.size >= 2) WearNavBus.syncedRoute.value = pts
-                    } else if (!nav) {
-                        WearNavBus.syncedRoute.value = emptyList()
+                    } else {
+                        val routeArr = o.optJSONArray("routePts")
+                        if (routeArr != null && routeArr.length() >= 2) {
+                            val pts = (0 until routeArr.length()).mapNotNull { i ->
+                                val pair = routeArr.optJSONArray(i)
+                                if (pair != null && pair.length() >= 2) LatLng(pair.getDouble(0), pair.getDouble(1)) else null
+                            }
+                            if (pts.size >= 2) WearNavBus.syncedRoute.value = pts
+                        } else if (!nav) {
+                            WearNavBus.syncedRoute.value = emptyList()
+                        }
                     }
                     WearNavBus.state.value = WearNavState(
                         navigating = nav,
@@ -150,5 +156,38 @@ class MonoBeamWearListenerService : WearableListenerService() {
         runCatching { bgAudio?.release() }
         bgAudio = null
         super.onDestroy()
+    }
+
+    private fun decodePolyline(encoded: String): List<LatLng> {
+        val result = ArrayList<LatLng>(encoded.length / 4)
+        var index = 0
+        var lat = 0
+        var lng = 0
+        val len = encoded.length
+        while (index < len) {
+            var b: Int
+            var shift = 0
+            var res = 0
+            do {
+                b = encoded[index++].code - 63
+                res = res or ((b and 0x1f) shl shift)
+                shift += 5
+            } while (b >= 0x20 && index < len)
+            val dlat = if ((res and 1) != 0) (res shr 1).inv() else (res shr 1)
+            lat += dlat
+
+            shift = 0
+            res = 0
+            while (index < len) {
+                b = encoded[index++].code - 63
+                res = res or ((b and 0x1f) shl shift)
+                shift += 5
+                if (b < 0x20) break
+            }
+            val dlng = if ((res and 1) != 0) (res shr 1).inv() else (res shr 1)
+            lng += dlng
+            result.add(LatLng(lat / 1e5, lng / 1e5))
+        }
+        return result
     }
 }

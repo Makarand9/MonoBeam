@@ -702,7 +702,7 @@ private fun WatchMapScreen(
     }
 
     LaunchedEffect(mode, mapView) {
-        runCatching { mapView.setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 15) }
+        runCatching { mapView.setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 30) }
     }
 
     LaunchedEffect(styleUri, mapRef) {
@@ -733,25 +733,40 @@ private fun WatchMapScreen(
                             )
                         )
                     }
+                    if (routePts.size >= 2) {
+                        style.getSourceAs<GeoJsonSource>("w-route-src")?.setGeoJson(
+                            Feature.fromGeometry(LineString.fromLngLats(routePts.map { Point.fromLngLat(it.longitude, it.latitude) }))
+                        )
+                    }
+                    currentLatLng?.let { loc ->
+                        style.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(
+                            Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
+                        )
+                    }
                 }
             }
         }
     }
 
-    LaunchedEffect(currentLatLng, routePts, mapRef) {
+    LaunchedEffect(currentLatLng, mapRef) {
+        val m = mapRef ?: return@LaunchedEffect
+        val loc = currentLatLng ?: return@LaunchedEffect
+        runCatching {
+            m.style?.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(
+                Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
+            )
+        }
+    }
+
+    LaunchedEffect(routePts, mapRef) {
         val m = mapRef ?: return@LaunchedEffect
         runCatching {
-            if (currentLatLng != null) {
-                m.style?.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(
-                    Feature.fromGeometry(Point.fromLngLat(currentLatLng.longitude, currentLatLng.latitude))
-                )
-            }
             m.style?.getSourceAs<GeoJsonSource>("w-route-src")?.setGeoJson(
                 if (routePts.size >= 2) Feature.fromGeometry(LineString.fromLngLats(routePts.map { Point.fromLngLat(it.longitude, it.latitude) }))
                 else Feature.fromGeometry(LineString.fromLngLats(emptyList()))
             )
             if (routePts.isNotEmpty()) {
-                m.animateCamera(CameraUpdateFactory.newLatLngZoom(routePts.first(), 14.5), 350)
+                m.animateCamera(CameraUpdateFactory.newLatLngZoom(routePts.first(), 15.0), 300)
             }
         }
     }
@@ -760,7 +775,7 @@ private fun WatchMapScreen(
         AndroidView(
             factory = {
                 mapView.apply {
-                    setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 15)
+                    setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 30)
                     getMapAsync { m ->
                         mapRef = m
                         onMapReady(m)
