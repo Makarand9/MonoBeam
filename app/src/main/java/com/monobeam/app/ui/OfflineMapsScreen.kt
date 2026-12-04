@@ -343,7 +343,7 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                                 val pack = slug?.let { packsBySlug[it] }
                                 val statusTag = when {
                                     pack?.downloaded == true -> "Downloaded"
-                                    pack?.downloading == true -> "Downloading ${pack.progressPercent}%"
+                                    pack?.downloading == true -> "Downloading ${(pack.progress * 100).toInt()}%"
                                     pack != null -> "${pack.displayName} pack"
                                     else -> "Ready"
                                 }
