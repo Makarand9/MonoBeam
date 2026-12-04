@@ -53,6 +53,9 @@ namespace MonoBeamW10M
         private readonly HashSet<string> _inFlightTiles = new HashSet<string>();
         private readonly Dictionary<string, Image> _activeTileImages = new Dictionary<string, Image>();
         private string _lastTileKeyPrefix = "";
+        private readonly Dictionary<string, Image> _activeTrafficImages = new Dictionary<string, Image>();
+        private readonly HashSet<string> _inFlightTraffic = new HashSet<string>();
+        private int _lastTrafficZoom = -1;
         private CancellationTokenSource _downloadCts;
         private double _viewLat = 19.8762;
         private double _viewLon = 75.3433;
@@ -232,6 +235,59 @@ namespace MonoBeamW10M
                     TileLayerCanvas.Children.Remove(_activeTileImages[k]);
                     _activeTileImages.Remove(k);
                 }
+
+                // Live Amber Traffic Overlay (matching Android MonoBeam!)
+                string ttKey = GetTomTomKey();
+                bool showTraffic = !_oledActive && TrafficToggle.IsOn && !string.IsNullOrWhiteSpace(ttKey) && _zoom >= 8;
+                if (!showTraffic)
+                {
+                    TrafficLayerCanvas.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    TrafficLayerCanvas.Visibility = Visibility.Visible;
+                    if (_lastTrafficZoom != _zoom)
+                    {
+                        TrafficLayerCanvas.Children.Clear();
+                        _activeTrafficImages.Clear();
+                        _lastTrafficZoom = _zoom;
+                    }
+                    var neededTraffic = new HashSet<string>();
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        for (int y = y0; y <= y1; y++)
+                        {
+                            if (y < 0 || y >= maxT) continue;
+                            int wx = ((x % maxT) + maxT) % maxT;
+                            double left = Math.Round(x * 256.0 - ox);
+                            double top = Math.Round(y * 256.0 - oy);
+                            string tKey = _zoom + "_" + x + "_" + y;
+                            neededTraffic.Add(tKey);
+
+                            Image tImg;
+                            if (_activeTrafficImages.TryGetValue(tKey, out tImg))
+                            {
+                                Canvas.SetLeft(tImg, left);
+                                Canvas.SetTop(tImg, top);
+                            }
+                            else
+                            {
+                                string fKey = _zoom + "_" + wx + "_" + y;
+                                if (!_inFlightTraffic.Contains(fKey))
+                                {
+                                    _inFlightTraffic.Add(fKey);
+                                    FetchTrafficTileAndShowAsync(ttKey, _zoom, wx, y, tKey, fKey, left, top);
+                                }
+                            }
+                        }
+                    }
+                    var staleT = _activeTrafficImages.Keys.Where(k => !neededTraffic.Contains(k)).ToList();
+                    foreach (var k in staleT)
+                    {
+                        TrafficLayerCanvas.Children.Remove(_activeTrafficImages[k]);
+                        _activeTrafficImages.Remove(k);
+                    }
+                }
             }
 
             var pts = new PointCollection();
@@ -277,6 +333,40 @@ namespace MonoBeamW10M
             finally
             {
                 _inFlightTiles.Remove(key);
+            }
+        }
+
+        private async void FetchTrafficTileAndShowAsync(string key, int z, int x, int y, string tileKey, string fetchKey, double left, double top)
+        {
+            try
+            {
+                string uri = await _tiles.FetchAmberTrafficTileAsync(key, z, x, y);
+                if (uri != null && z == _zoom && !_oledActive && TrafficToggle.IsOn)
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+                    {
+                        if (z != _zoom || _oledActive || !TrafficToggle.IsOn) return;
+                        if (!_activeTrafficImages.ContainsKey(tileKey))
+                        {
+                            var img = new Image
+                            {
+                                Width = 256,
+                                Height = 256,
+                                Stretch = Stretch.Fill,
+                                Source = new BitmapImage(new Uri(uri + "?t=" + DateTime.UtcNow.Ticks))
+                            };
+                            Canvas.SetLeft(img, left);
+                            Canvas.SetTop(img, top);
+                            TrafficLayerCanvas.Children.Add(img);
+                            _activeTrafficImages[tileKey] = img;
+                        }
+                    });
+                }
+            }
+            catch { }
+            finally
+            {
+                _inFlightTraffic.Remove(fetchKey);
             }
         }
 

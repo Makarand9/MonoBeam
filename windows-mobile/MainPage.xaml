@@ -16,6 +16,7 @@
                   DoubleTapped="NativeMap_DoubleTapped"
                   SizeChanged="NativeMap_SizeChanged">
                 <Canvas x:Name="TileLayerCanvas" />
+                <Canvas x:Name="TrafficLayerCanvas" IsHitTestVisible="False" />
                 <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
                     <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="6"
                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />

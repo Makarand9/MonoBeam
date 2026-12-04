@@ -425,5 +425,102 @@ namespace MonoBeamW10M.Services
             catch { }
             try { File.Delete(manifestPath); } catch { }
         }
+
+        private async Task<byte[]> TintTrafficTileAmberAsync(byte[] pngBytes)
+        {
+            try
+            {
+                using (var inStream = new InMemoryRandomAccessStream())
+                {
+                    await inStream.WriteAsync(pngBytes.AsBuffer());
+                    inStream.Seek(0);
+                    BitmapDecoder decoder = await BitmapDecoder.CreateAsync(inStream);
+                    PixelDataProvider provider = await decoder.GetPixelDataAsync(
+                        BitmapPixelFormat.Bgra8,
+                        BitmapAlphaMode.Straight,
+                        new BitmapTransform(),
+                        ExifOrientationMode.IgnoreExifOrientation,
+                        ColorManagementMode.DoNotColorManage);
+                    byte[] pixels = provider.DetachPixelData();
+                    for (int i = 0; i < pixels.Length; i += 4)
+                    {
+                        byte b = pixels[i];
+                        byte g = pixels[i + 1];
+                        byte r = pixels[i + 2];
+                        byte a = pixels[i + 3];
+                        if (a < 25) continue;
+
+                        // TomTom green free-flow has high G and low R -> hide it so only actual congestion glows amber (matching Android!)
+                        if (g > r + 35 && g > 110)
+                        {
+                            pixels[i + 3] = 0;
+                        }
+                        else if (r > 130 && g < 90)
+                        {
+                            // Heavy jam -> deeper warm amber-orange (#FF7A00)
+                            pixels[i] = 0;
+                            pixels[i + 1] = 122;
+                            pixels[i + 2] = 255;
+                            pixels[i + 3] = (byte)Math.Min(235, (int)a);
+                        }
+                        else
+                        {
+                            // Moderate slowdown -> exact MonoBeam amber-gold (#FFB000)
+                            pixels[i] = 0;
+                            pixels[i + 1] = 176;
+                            pixels[i + 2] = 255;
+                            pixels[i + 3] = (byte)Math.Min(220, (int)a);
+                        }
+                    }
+                    using (var outStream = new InMemoryRandomAccessStream())
+                    {
+                        BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
+                        encoder.SetPixelData(
+                            BitmapPixelFormat.Bgra8,
+                            BitmapAlphaMode.Straight,
+                            decoder.PixelWidth,
+                            decoder.PixelHeight,
+                            96,
+                            96,
+                            pixels);
+                        await encoder.FlushAsync();
+                        outStream.Seek(0);
+                        byte[] result = new byte[outStream.Size];
+                        await outStream.ReadAsync(result.AsBuffer(), (uint)result.Length, InputStreamOptions.None);
+                        return result;
+                    }
+                }
+            }
+            catch
+            {
+                return pngBytes;
+            }
+        }
+
+        public async Task<string> FetchAmberTrafficTileAsync(string tomTomKey, int z, int x, int y)
+        {
+            if (string.IsNullOrWhiteSpace(tomTomKey)) return null;
+            string url = string.Format(
+                "https://api.tomtom.com/traffic/map/4/tile/flow/relative/{0}/{1}/{2}.png?key={3}",
+                z, x, y, Uri.EscapeDataString(tomTomKey));
+            try
+            {
+                byte[] raw = await _http.GetByteArrayAsync(url);
+                if (raw != null && raw.Length > 80)
+                {
+                    byte[] tinted = await TintTrafficTileAmberAsync(raw);
+                    string dir = Path.Combine(_tilesRootPath, "traffic_amber", z.ToString(), x.ToString());
+                    Directory.CreateDirectory(dir);
+                    string dest = Path.Combine(dir, y.ToString() + ".png");
+                    string tmp = dest + ".tmp";
+                    File.WriteAllBytes(tmp, tinted);
+                    if (File.Exists(dest)) File.Delete(dest);
+                    File.Move(tmp, dest);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v2/traffic_amber/{0}/{1}/{2}.png", z, x, y);
+                }
+            }
+            catch { }
+            return null;
+        }
     }
 }
