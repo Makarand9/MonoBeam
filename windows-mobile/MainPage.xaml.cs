@@ -46,6 +46,8 @@ namespace MonoBeamW10M
         private int _zoom = 13;
 
         private PlaceItem _selectedPlace;
+        private PlaceItem _customStartPlace;
+        private bool _hasValidFix = false;
         private NavRouteResult _currentRoute;
         private List<PlaceItem> _savedPlaces = new List<PlaceItem>();
         private readonly OfflineTileEngine _tiles = new OfflineTileEngine();
@@ -165,7 +167,7 @@ namespace MonoBeamW10M
 
             {
                 TileLayerCanvas.Visibility = Visibility.Visible;
-                TileLayerCanvas.Opacity = _oledActive ? 0.24 : 1.0;
+                TileLayerCanvas.Opacity = _oledActive ? 0.42 : 1.0;
                 bool useDarkTiles = _oledActive ? true : _isDark;
                 string prefix = (useDarkTiles ? "d_" : "l_") + _zoom + "_";
                 if (_lastTileKeyPrefix != prefix)
@@ -318,6 +320,7 @@ namespace MonoBeamW10M
             double my = OfflineTileEngine.LatToTileYDouble(_curLat, _zoom) * 256.0 - oy;
             Canvas.SetLeft(NativeGpsDot, mx - 8.0);
             Canvas.SetTop(NativeGpsDot, my - 8.0);
+            NativeGpsDot.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private async void FetchTileAndRefreshAsync(bool dark, int z, int x, int y, string key)
@@ -432,7 +435,7 @@ namespace MonoBeamW10M
                 var access = await Geolocator.RequestAccessAsync();
                 if (access == GeolocationAccessStatus.Allowed)
                 {
-                    _geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.High, MovementThreshold = 4 };
+                    _geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default, MovementThreshold = 8 };
                     _geolocator.PositionChanged += Geolocator_PositionChanged;
                     Geoposition pos = await _geolocator.GetGeopositionAsync();
                     UpdatePosition(pos.Coordinate);
@@ -457,11 +460,28 @@ namespace MonoBeamW10M
 
         private void UpdatePosition(Geocoordinate coord)
         {
-            _curLat = coord.Point.Position.Latitude;
-            _curLon = coord.Point.Position.Longitude;
+            double newLat = coord.Point.Position.Latitude;
+            double newLon = coord.Point.Position.Longitude;
             double kmh = (coord.Speed.HasValue && !double.IsNaN(coord.Speed.Value) && !double.IsInfinity(coord.Speed.Value))
                 ? Math.Max(0, Math.Round(coord.Speed.Value * 3.6))
                 : 0;
+
+            // Hybrid indoor stability filter: reject wild GPS jumps when standing still or accuracy is poor
+            if (_hasValidFix)
+            {
+                double acc = coord.Accuracy;
+                if (acc > 120.0) return;
+                double movedM = HaversineMeters(_curLat, _curLon, newLat, newLon);
+                if (kmh < 3.0 && movedM < 15.0)
+                {
+                    // Standing still indoors — keep dot steady without wandering!
+                    newLat = _curLat;
+                    newLon = _curLon;
+                }
+            }
+            _curLat = newLat;
+            _curLon = newLon;
+            _hasValidFix = true;
             double dispSpd = _useMiles ? Math.Round(kmh * 0.621371) : kmh;
             string unitLbl = _useMiles ? "mph" : "km/h";
             bool over = _speedAlertEnabled && kmh > _speedLimitKmh;
@@ -745,7 +765,7 @@ namespace MonoBeamW10M
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
 
-            _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, item.Lat, item.Lon, _travelMode, GetTomTomKey());
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
             if (_currentRoute != null)
             {
                 SyncMapStateToJs();
@@ -771,19 +791,89 @@ namespace MonoBeamW10M
             return Math.Round(km).ToString(CultureInfo.InvariantCulture) + " km";
         }
 
+        private double RouteOriginLat() { return _customStartPlace != null ? _customStartPlace.Lat : _curLat; }
+        private double RouteOriginLon() { return _customStartPlace != null ? _customStartPlace.Lon : _curLon; }
+
+        private void ToggleStartInput_Click(object sender, RoutedEventArgs e)
+        {
+            StartLocationPanel.Visibility = StartLocationPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private async void SetCustomStart_Click(object sender, RoutedEventArgs e)
+        {
+            string q = StartLocationBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(q)) return;
+            try
+            {
+                StartLocationBox.IsEnabled = false;
+                StartLocationBox.IsEnabled = true;
+                Windows.UI.ViewManagement.InputPane.GetForCurrentView().TryHide();
+            }
+            catch { }
+            StartLocationLabel.Text = "Finding " + q + "...";
+            var hits = await _net.SearchAsync(q, _curLat, _curLon, GetTomTomKey());
+            if (hits.Count > 0)
+            {
+                _customStartPlace = hits[0];
+                StartLocationLabel.Text = "From: " + _customStartPlace.Name;
+                StartLocationPanel.Visibility = Visibility.Collapsed;
+                await RecalculateActiveRouteAsync();
+            }
+            else
+            {
+                StartLocationLabel.Text = "Couldn't find " + q + " (using GPS)";
+            }
+        }
+
+        private async void ResetStartToGps_Click(object sender, RoutedEventArgs e)
+        {
+            _customStartPlace = null;
+            StartLocationBox.Text = "";
+            StartLocationLabel.Text = "From: Your location";
+            StartLocationPanel.Visibility = Visibility.Collapsed;
+            await RecalculateActiveRouteAsync();
+        }
+
+        private async Task RecalculateActiveRouteAsync()
+        {
+            if (_selectedPlace == null) return;
+            RouteMetaText.Text = "Working out the best way there...";
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
+            if (_currentRoute != null)
+            {
+                SyncMapStateToJs();
+                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
+                RouteMetaText.Text = string.Format(CultureInfo.InvariantCulture, "{0} min · {1} · {2}", mins, FormatDistanceClean(_currentRoute.TotalDistanceMeters), _currentRoute.SourceLabel);
+            }
+            else
+            {
+                RouteMetaText.Text = "Couldn't find a route right now.";
+            }
+        }
+
         private void UpdateRouteModeButtons()
         {
-            var activeBg = new SolidColorBrush(Colors.White);
-            var activeFg = new SolidColorBrush(Colors.Black);
-            var idleBg = new SolidColorBrush(Color.FromArgb(255, 38, 42, 48));
-            var idleFg = new SolidColorBrush(Colors.White);
+            var activeBg = new SolidColorBrush(Color.FromArgb(255, 31, 35, 41));
+            var activeBorder = new SolidColorBrush(Color.FromArgb(255, 255, 176, 0));
+            var idleBg = new SolidColorBrush(Color.FromArgb(255, 26, 29, 34));
+            var idleBorder = new SolidColorBrush(Color.FromArgb(255, 68, 74, 82));
+            var whiteFg = new SolidColorBrush(Colors.White);
+            var amberFg = new SolidColorBrush(Color.FromArgb(255, 255, 176, 0));
 
             RouteModeCarBtn.Background = _travelMode == "Drive" ? activeBg : idleBg;
-            RouteModeCarBtn.Foreground = _travelMode == "Drive" ? activeFg : idleFg;
+            RouteModeCarBtn.BorderBrush = _travelMode == "Drive" ? activeBorder : idleBorder;
+            RouteModeCarBtn.BorderThickness = new Thickness(_travelMode == "Drive" ? 2 : 1);
+            RouteModeCarBtn.Foreground = _travelMode == "Drive" ? amberFg : whiteFg;
+
             RouteModeMotoBtn.Background = _travelMode == "Motorcycle" ? activeBg : idleBg;
-            RouteModeMotoBtn.Foreground = _travelMode == "Motorcycle" ? activeFg : idleFg;
+            RouteModeMotoBtn.BorderBrush = _travelMode == "Motorcycle" ? activeBorder : idleBorder;
+            RouteModeMotoBtn.BorderThickness = new Thickness(_travelMode == "Motorcycle" ? 2 : 1);
+            RouteModeMotoBtn.Foreground = _travelMode == "Motorcycle" ? amberFg : whiteFg;
+
             RouteModeWalkBtn.Background = _travelMode == "Walk" ? activeBg : idleBg;
-            RouteModeWalkBtn.Foreground = _travelMode == "Walk" ? activeFg : idleFg;
+            RouteModeWalkBtn.BorderBrush = _travelMode == "Walk" ? activeBorder : idleBorder;
+            RouteModeWalkBtn.BorderThickness = new Thickness(_travelMode == "Walk" ? 2 : 1);
+            RouteModeWalkBtn.Foreground = _travelMode == "Walk" ? amberFg : whiteFg;
         }
 
         private async void RouteMode_Click(object sender, RoutedEventArgs e)
@@ -795,7 +885,7 @@ namespace MonoBeamW10M
             if (_selectedPlace != null)
             {
                 RouteMetaText.Text = "Recalculating route...";
-                _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
+                _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
                 if (_currentRoute != null)
                 {
                     SyncMapStateToJs();
@@ -809,6 +899,47 @@ namespace MonoBeamW10M
             }
         }
 
+        private string FormatDurationClean(double seconds)
+        {
+            int mins = Math.Max(1, (int)Math.Round(seconds / 60.0));
+            if (mins < 60) return mins + " min";
+            int hrs = mins / 60;
+            int rem = mins % 60;
+            return hrs + " hr " + rem + " min";
+        }
+
+        private void UpdateTurnArrows(string modifier, string instruction)
+        {
+            string m = ((modifier ?? "") + " " + (instruction ?? "")).ToLowerInvariant();
+            bool isLeft = m.Contains("left");
+            bool isRight = m.Contains("right");
+            NavTurnArrowText.Text = isLeft ? "↰" : (isRight ? "↱" : "↑");
+            var bright = new SolidColorBrush(Colors.White);
+            var dim = new SolidColorBrush(Color.FromArgb(255, 90, 96, 104));
+            LaneLeftIcon.Foreground = isLeft ? bright : dim;
+            LaneRightIcon.Foreground = isRight ? bright : dim;
+            LaneStraightIcon.Foreground = (!isLeft && !isRight) ? bright : dim;
+        }
+
+        private void EndActiveNav_Click(object sender, RoutedEventArgs e)
+        {
+            _navigating = false;
+            StartNavBtn.Content = "Start navigation";
+            ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+            NavTopBanner.Visibility = Visibility.Collapsed;
+            BottomNavBar.Visibility = Visibility.Visible;
+            SearchBarPanel.Visibility = Visibility.Visible;
+            RouteCard.Visibility = Visibility.Collapsed;
+            _currentRoute = null;
+            _selectedPlace = null;
+            _customStartPlace = null;
+            StartLocationLabel.Text = "From: Your location";
+            StartLocationPanel.Visibility = Visibility.Collapsed;
+            ResetOledIdleText();
+            PushLiveTileUpdate();
+            SyncMapStateToJs();
+        }
+
         private async void StartStopNav_Click(object sender, RoutedEventArgs e)
         {
             if (!_navigating && _currentRoute != null)
@@ -818,27 +949,48 @@ namespace MonoBeamW10M
                 _announced500 = false;
                 _announced100 = false;
                 StartNavBtn.Content = "End navigation";
+
+                // Hide RouteCard, BottomNavBar, SearchBarPanel -> show exact Android Active Navigation UI!
+                RouteCard.Visibility = Visibility.Collapsed;
+                BottomNavBar.Visibility = Visibility.Collapsed;
                 SearchBarPanel.Visibility = Visibility.Collapsed;
                 MapStatusPill.Visibility = Visibility.Collapsed;
                 NavTopBanner.Visibility = Visibility.Visible;
-                string first = _currentRoute.Steps.Count > 0 ? _currentRoute.Steps[0].Instruction : "Head out on your route";
-                NavInstructionText.Text = first;
-                OledStreetText.Text = first;
-                int mins = Math.Max(1, (int)Math.Round(_currentRoute.TotalDurationSeconds / 60.0));
-                OledDistText.Text = mins + " min";
-                OledEtaText.Text = string.Format("{0} min", mins);
-                OledSubText.Text = FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t");
+                ActiveNavBottomBar.Visibility = Visibility.Visible;
+
+                var firstStep = _currentRoute.Steps.Count > 0 ? _currentRoute.Steps[0] : null;
+                string firstInstr = firstStep != null && !string.IsNullOrWhiteSpace(firstStep.Instruction)
+                    ? firstStep.Instruction
+                    : "Head out on your route";
+                double firstDist = (firstStep != null && firstStep.DistanceMeters > 10)
+                    ? firstStep.DistanceMeters
+                    : _currentRoute.TotalDistanceMeters;
+                string etaStr = FormatDurationClean(_currentRoute.TotalDurationSeconds);
+                string totDistStr = FormatDistanceClean(_currentRoute.TotalDistanceMeters);
+                string arrTime = DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t");
+                string spdStr = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
+
+                NavDistanceText.Text = FormatDistanceClean(firstDist);
+                NavInstructionText.Text = firstInstr;
+                UpdateTurnArrows(firstStep != null ? firstStep.Modifier : "straight", firstInstr);
+                ActiveNavEtaText.Text = etaStr;
+                ActiveNavSubText.Text = totDistStr + " · " + arrTime + " · " + spdStr;
+
+                OledDistText.Text = FormatDistanceClean(firstDist);
+                OledStreetText.Text = firstInstr;
+                OledEtaText.Text = etaStr;
+                OledSubText.Text = totDistStr + " · " + arrTime;
+
+                _viewLat = RouteOriginLat();
+                _viewLon = RouteOriginLon();
+                _zoom = Math.Max(_zoom, 15);
+                SyncMapStateToJs();
                 PushLiveTileUpdate();
-                await _audio.SpeakAsync("All set. " + first, "mb_route_ready.wav");
+                await _audio.SpeakAsync("All set. " + firstInstr, "mb_route_ready.wav");
             }
             else
             {
-                _navigating = false;
-                StartNavBtn.Content = "Start navigation";
-                SearchBarPanel.Visibility = Visibility.Visible;
-                NavTopBanner.Visibility = Visibility.Collapsed;
-                ResetOledIdleText();
-                PushLiveTileUpdate();
+                EndActiveNav_Click(sender, e);
             }
         }
 
@@ -884,7 +1036,11 @@ namespace MonoBeamW10M
             _navigating = false;
             _currentRoute = null;
             _selectedPlace = null;
+            _customStartPlace = null;
+            StartLocationLabel.Text = "From: Your location";
+            StartLocationPanel.Visibility = Visibility.Collapsed;
             RouteCard.Visibility = Visibility.Collapsed;
+            ActiveNavBottomBar.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Visible;
             ResetOledIdleText();
@@ -902,10 +1058,11 @@ namespace MonoBeamW10M
             MapStatusPill.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Collapsed;
             RouteCard.Visibility = Visibility.Collapsed;
+            ActiveNavBottomBar.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             _audio.PlayChime("mb_oled_toggle.wav");
             if (_displayRequest == null) { _displayRequest = new DisplayRequest(); _displayRequest.RequestActive(); }
-            if (_geolocator != null) try { _geolocator.MovementThreshold = 10; } catch { }
+            if (_geolocator != null) try { _geolocator.MovementThreshold = 12; } catch { }
             ApplyThemeAndLoadMap();
             if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
             else ResetOledIdleText();
@@ -925,14 +1082,24 @@ namespace MonoBeamW10M
         {
             _oledActive = false;
             OledOverlay.Visibility = Visibility.Collapsed;
-            BottomNavBar.Visibility = Visibility.Visible;
             RightRailPanel.Visibility = Visibility.Visible;
             HomeSpeedBadge.Visibility = Visibility.Visible;
-            if (_navigating) NavTopBanner.Visibility = Visibility.Visible;
-            else SearchBarPanel.Visibility = Visibility.Visible;
-            if (_currentRoute != null) RouteCard.Visibility = Visibility.Visible;
+            if (_navigating)
+            {
+                BottomNavBar.Visibility = Visibility.Collapsed;
+                RouteCard.Visibility = Visibility.Collapsed;
+                NavTopBanner.Visibility = Visibility.Visible;
+                ActiveNavBottomBar.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                BottomNavBar.Visibility = Visibility.Visible;
+                SearchBarPanel.Visibility = Visibility.Visible;
+                ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+                if (_currentRoute != null) RouteCard.Visibility = Visibility.Visible;
+            }
             if (_displayRequest != null) { _displayRequest.RequestRelease(); _displayRequest = null; }
-            if (_geolocator != null) try { _geolocator.MovementThreshold = 4; } catch { }
+            if (_geolocator != null) try { _geolocator.MovementThreshold = 8; } catch { }
             ApplyThemeAndLoadMap();
         }
 
@@ -967,11 +1134,18 @@ namespace MonoBeamW10M
             string distLabel = FormatDistanceClean(distTurn);
             string remDistLabel = FormatDistanceClean(distDest);
 
+            string etaFormatted = FormatDurationClean(remMins * 60.0);
+            string arrClock = DateTime.Now.AddMinutes(remMins).ToString("t");
+            string curSpd = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
             OledDistText.Text = distLabel;
             OledStreetText.Text = instr;
-            NavInstructionText.Text = distLabel + " · " + instr;
-            OledEtaText.Text = remMins + " min";
-            OledSubText.Text = remDistLabel + " · " + DateTime.Now.AddMinutes(remMins).ToString("t");
+            NavDistanceText.Text = distLabel;
+            NavInstructionText.Text = instr;
+            UpdateTurnArrows(steps != null && steps.Count > 0 ? steps[_stepIndex].Modifier : "straight", instr);
+            ActiveNavEtaText.Text = etaFormatted;
+            ActiveNavSubText.Text = remDistLabel + " · " + arrClock + " · " + curSpd;
+            OledEtaText.Text = etaFormatted;
+            OledSubText.Text = remDistLabel + " · " + arrClock;
             if ((DateTime.UtcNow - _lastTilePushUtc).TotalSeconds >= 15)
             {
                 _lastTilePushUtc = DateTime.UtcNow;
@@ -1034,7 +1208,7 @@ namespace MonoBeamW10M
             RouteCard.Visibility = Visibility.Visible;
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
-            _currentRoute = await _net.CalculateRouteAsync(_curLat, _curLon, item.Lat, item.Lon, _travelMode, GetTomTomKey());
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
             if (_currentRoute != null)
             {
                 SyncMapStateToJs();

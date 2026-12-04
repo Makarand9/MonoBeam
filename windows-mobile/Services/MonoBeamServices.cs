@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
@@ -118,7 +119,7 @@ namespace MonoBeamW10M.Services
 
         public MonoBeamNetworkService()
         {
-            _http.Timeout = TimeSpan.FromMinutes(10);
+            _http.Timeout = TimeSpan.FromSeconds(20);
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.2");
         }
 
@@ -146,7 +147,7 @@ namespace MonoBeamW10M.Services
                 {
                     string url = string.Format(
                         "https://api.tomtom.com/search/2/search/{0}.json?limit=8&lat={1}&lon={2}&key={3}",
-                        Uri.EscapeDataString(query), lat, lon, Uri.EscapeDataString(tomTomKey));
+                        Uri.EscapeDataString(query), lat.ToString(CultureInfo.InvariantCulture), lon.ToString(CultureInfo.InvariantCulture), Uri.EscapeDataString(tomTomKey));
                     string raw = await _http.GetStringAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
                     JsonArray arr = root.GetNamedArray("results");
@@ -177,7 +178,7 @@ namespace MonoBeamW10M.Services
             {
                 string url = string.Format(
                     "https://photon.komoot.io/api/?q={0}&limit=8&lat={1}&lon={2}",
-                    Uri.EscapeDataString(query), lat, lon);
+                    Uri.EscapeDataString(query), lat.ToString(CultureInfo.InvariantCulture), lon.ToString(CultureInfo.InvariantCulture));
                 string raw = await _http.GetStringAsync(url);
                 JsonObject root = JsonObject.Parse(raw);
                 JsonArray feats = root.GetNamedArray("features");
@@ -206,14 +207,22 @@ namespace MonoBeamW10M.Services
 
         public async Task<NavRouteResult> CalculateRouteAsync(double fLat, double fLon, double tLat, double tLon, string mode, string tomTomKey)
         {
+            string fLatS = fLat.ToString(CultureInfo.InvariantCulture);
+            string fLonS = fLon.ToString(CultureInfo.InvariantCulture);
+            string tLatS = tLat.ToString(CultureInfo.InvariantCulture);
+            string tLonS = tLon.ToString(CultureInfo.InvariantCulture);
+
+            // 1. TomTom Live Traffic Routing (when personal key provided)
             if (!string.IsNullOrWhiteSpace(tomTomKey))
             {
                 try
                 {
                     string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Motorcycle" ? "motorcycle" : (mode == "Bike" ? "bicycle" : "car"));
+                    string trafficParam = (ttMode == "car" || ttMode == "motorcycle") ? "&traffic=true" : "";
                     string url = string.Format(
-                        "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}&traffic=true&instructionsType=text&key={5}",
-                        fLat, fLon, tLat, tLon, ttMode, Uri.EscapeDataString(tomTomKey));
+                        CultureInfo.InvariantCulture,
+                        "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}{5}&instructionsType=text&key={6}",
+                        fLatS, fLonS, tLatS, tLonS, ttMode, trafficParam, Uri.EscapeDataString(tomTomKey));
                     string raw = await _http.GetStringAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
                     JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
@@ -233,12 +242,13 @@ namespace MonoBeamW10M.Services
                         {
                             JsonObject s = ins.GetObjectAt(i);
                             JsonObject p = s.GetNamedObject("point");
+                            double dOff = s.ContainsKey("routeOffsetInMeters") ? s.GetNamedNumber("routeOffsetInMeters") : 0;
                             steps.Add(new RouteStepItem
                             {
                                 Instruction = s.ContainsKey("message") ? s.GetNamedString("message") : "Continue",
                                 Road = s.ContainsKey("street") ? s.GetNamedString("street") : "",
                                 Modifier = s.ContainsKey("maneuver") ? s.GetNamedString("maneuver").ToLowerInvariant() : "straight",
-                                DistanceMeters = 0,
+                                DistanceMeters = dOff,
                                 Lat = p.GetNamedNumber("latitude"),
                                 Lon = p.GetNamedNumber("longitude")
                             });
@@ -250,59 +260,95 @@ namespace MonoBeamW10M.Services
                         Steps = steps,
                         TotalDistanceMeters = summary.GetNamedNumber("lengthInMeters"),
                         TotalDurationSeconds = summary.GetNamedNumber("travelTimeInSeconds"),
-                        SourceLabel = "Live traffic"
+                        SourceLabel = string.IsNullOrEmpty(trafficParam) ? "TomTom" : "Live traffic"
                     };
                 }
                 catch { }
             }
 
-            try
+            // 2. OSRM Public Routing (primary + German OSM mirror fallback)
+            string prof = mode == "Walk" ? "foot" : (mode == "Bike" ? "cycling" : "driving");
+            string deProf = mode == "Walk" ? "routed-foot" : (mode == "Bike" ? "routed-bike" : "routed-car");
+            string[] osrmUrls = new string[]
             {
-                string prof = mode == "Walk" ? "foot" : (mode == "Bike" ? "cycling" : "driving");
-                string url = string.Format(
-                    "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true",
-                    prof, fLon, fLat, tLon, tLat);
-                string raw = await _http.GetStringAsync(url);
-                JsonObject root = JsonObject.Parse(raw);
-                JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
-                JsonArray coords = r0.GetNamedObject("geometry").GetNamedArray("coordinates");
-                var pts = new List<BasicGeoposition>();
-                for (uint i = 0; i < coords.Count; i++)
+                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
+            };
+
+            foreach (string url in osrmUrls)
+            {
+                try
                 {
-                    JsonArray c = coords.GetArrayAt(i);
-                    pts.Add(new BasicGeoposition { Latitude = c.GetNumberAt(1), Longitude = c.GetNumberAt(0) });
-                }
-                var steps = new List<RouteStepItem>();
-                JsonArray sArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("steps");
-                for (uint i = 0; i < sArr.Count; i++)
-                {
-                    JsonObject s = sArr.GetObjectAt(i);
-                    JsonObject m = s.GetNamedObject("maneuver");
-                    JsonArray loc = m.GetNamedArray("location");
-                    string mod = m.ContainsKey("modifier") ? m.GetNamedString("modifier") : "straight";
-                    string road = s.ContainsKey("name") ? s.GetNamedString("name") : "";
-                    string txt = mod.Contains("left") ? "Turn left" : (mod.Contains("right") ? "Turn right" : "Continue straight");
-                    if (!string.IsNullOrEmpty(road)) txt += " onto " + road;
-                    steps.Add(new RouteStepItem
+                    string raw = await _http.GetStringAsync(url);
+                    JsonObject root = JsonObject.Parse(raw);
+                    JsonArray routes = root.GetNamedArray("routes");
+                    if (routes.Count == 0) continue;
+                    JsonObject r0 = routes.GetObjectAt(0);
+                    JsonArray coords = r0.GetNamedObject("geometry").GetNamedArray("coordinates");
+                    var pts = new List<BasicGeoposition>();
+                    for (uint i = 0; i < coords.Count; i++)
                     {
-                        Instruction = txt,
-                        Road = road,
-                        Modifier = mod,
-                        DistanceMeters = s.GetNamedNumber("distance"),
-                        Lat = loc.GetNumberAt(1),
-                        Lon = loc.GetNumberAt(0)
-                    });
+                        JsonArray c = coords.GetArrayAt(i);
+                        pts.Add(new BasicGeoposition { Latitude = c.GetNumberAt(1), Longitude = c.GetNumberAt(0) });
+                    }
+                    var steps = new List<RouteStepItem>();
+                    JsonArray sArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("steps");
+                    for (uint i = 0; i < sArr.Count; i++)
+                    {
+                        JsonObject s = sArr.GetObjectAt(i);
+                        JsonObject m = s.GetNamedObject("maneuver");
+                        JsonArray loc = m.GetNamedArray("location");
+                        string mod = m.ContainsKey("modifier") ? m.GetNamedString("modifier") : "straight";
+                        string road = s.ContainsKey("name") ? s.GetNamedString("name") : "";
+                        string txt = mod.Contains("left") ? "Turn left" : (mod.Contains("right") ? "Turn right" : "Continue straight");
+                        if (!string.IsNullOrEmpty(road)) txt += " onto " + road;
+                        steps.Add(new RouteStepItem
+                        {
+                            Instruction = txt,
+                            Road = road,
+                            Modifier = mod,
+                            DistanceMeters = s.GetNamedNumber("distance"),
+                            Lat = loc.GetNumberAt(1),
+                            Lon = loc.GetNumberAt(0)
+                        });
+                    }
+                    double dur = r0.GetNamedNumber("duration");
+                    if (mode == "Motorcycle") dur *= 0.90;
+                    return new NavRouteResult
+                    {
+                        Points = pts,
+                        Steps = steps,
+                        TotalDistanceMeters = r0.GetNamedNumber("distance"),
+                        TotalDurationSeconds = dur,
+                        SourceLabel = "OpenStreetMap"
+                    };
                 }
-                return new NavRouteResult
-                {
-                    Points = pts,
-                    Steps = steps,
-                    TotalDistanceMeters = r0.GetNamedNumber("distance"),
-                    TotalDurationSeconds = r0.GetNamedNumber("duration"),
-                    SourceLabel = "OpenStreetMap"
-                };
+                catch { }
             }
-            catch { return null; }
+
+            // 3. Offline Direct Fallback (so Start Navigation + OLED + Live Tiles work even with no internet!)
+            double dLat = (tLat - fLat) * Math.PI / 180.0;
+            double dLon = (tLon - fLon) * Math.PI / 180.0;
+            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(fLat * Math.PI / 180.0) * Math.Cos(tLat * Math.PI / 180.0) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+            double distM = 2.0 * 6371000.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
+            double speedMps = mode == "Walk" ? 1.35 : (mode == "Motorcycle" ? 13.5 : 12.5);
+            return new NavRouteResult
+            {
+                Points = new List<BasicGeoposition>
+                {
+                    new BasicGeoposition { Latitude = fLat, Longitude = fLon },
+                    new BasicGeoposition { Latitude = tLat, Longitude = tLon }
+                },
+                Steps = new List<RouteStepItem>
+                {
+                    new RouteStepItem { Instruction = "Head toward destination", Road = "", Modifier = "straight", DistanceMeters = distM, Lat = tLat, Lon = tLon }
+                },
+                TotalDistanceMeters = distM,
+                TotalDurationSeconds = Math.Max(60.0, distM / speedMps),
+                SourceLabel = "Offline direct"
+            };
         }
 
         public async Task<List<OfflineRegionItem>> FetchOfflineCatalogueAsync()

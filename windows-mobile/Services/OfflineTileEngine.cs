@@ -46,7 +46,7 @@ namespace MonoBeamW10M.Services
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.8 (Nokia Lumia UWP)");
             string localPath = ApplicationData.Current.LocalFolder.Path;
-            _tilesRootPath = Path.Combine(localPath, "OfflineTiles_v2");
+            _tilesRootPath = Path.Combine(localPath, "OfflineTiles_v3");
             _manifestsRootPath = Path.Combine(localPath, "OfflineDistricts");
             Directory.CreateDirectory(_tilesRootPath);
             Directory.CreateDirectory(_manifestsRootPath);
@@ -162,7 +162,7 @@ namespace MonoBeamW10M.Services
             string primaryTheme = darkMode ? "dark" : "light";
             string p1 = Path.Combine(_tilesRootPath, primaryTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
             if (File.Exists(p1) && new FileInfo(p1).Length > 100)
-                return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", primaryTheme, z, x, y);
+                return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", primaryTheme, z, x, y);
 
             return null;
         }
@@ -188,11 +188,17 @@ namespace MonoBeamW10M.Services
                         int gray = (int)(pixels[i + 2] * 0.299 + pixels[i + 1] * 0.587 + pixels[i] * 0.114);
                         if (darkMode)
                         {
-                            // High-contrast dark monochrome (dark background, crisp light roads & labels)
+                            // True #000000 black background + crisp roads for clean OLED rendering!
                             gray = 255 - gray;
-                            gray = (int)((gray - 128) * 1.15 + 118);
-                            if (gray < 14) gray = 14;
-                            if (gray > 238) gray = 238;
+                            if (gray < 46)
+                            {
+                                gray = 0;
+                            }
+                            else
+                            {
+                                gray = (int)((gray - 46) * 1.18 + 30);
+                                if (gray > 240) gray = 240;
+                            }
                         }
                         else
                         {
@@ -293,7 +299,7 @@ namespace MonoBeamW10M.Services
                     File.WriteAllBytes(tmp, inverted);
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
-                    return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
                 }
                 catch { }
             }
@@ -313,7 +319,7 @@ namespace MonoBeamW10M.Services
                     File.WriteAllBytes(tmp, monoBytes);
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
-                    return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
                 }
             }
             catch { }
@@ -516,7 +522,7 @@ namespace MonoBeamW10M.Services
                     File.WriteAllBytes(tmp, tinted);
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
-                    return string.Format("ms-appdata:///local/OfflineTiles_v2/traffic_amber/{0}/{1}/{2}.png", z, x, y);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v3/traffic_amber/{0}/{1}/{2}.png", z, x, y);
                 }
             }
             catch { }

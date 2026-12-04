@@ -52,12 +52,27 @@
                       SelectionChanged="SearchResultsList_SelectionChanged" />
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
-            <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="12,8,12,0" Visibility="Collapsed"
-                    Background="#F5111316" BorderBrush="#44FFFFFF" BorderThickness="1" Padding="14">
-                <StackPanel>
-                    <TextBlock x:Name="NavDistanceText" Text="170 m" Foreground="White" FontSize="28" FontWeight="Bold" />
-                    <TextBlock x:Name="NavInstructionText" Text="Continue straight" Foreground="#D0D4DA" FontSize="16" TextWrapping="Wrap" />
-                </StackPanel>
+            <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="14,10,14,0" Visibility="Collapsed"
+                    Background="#F2121417" BorderBrush="#2E333B" BorderThickness="1" CornerRadius="20" Padding="14,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="NavTurnArrowText" Text="&#x21B0;" Foreground="White" FontSize="34" FontWeight="Bold"
+                               VerticalAlignment="Center" Margin="2,0,14,0" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Bold" />
+                        <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,8" />
+                        <Border HorizontalAlignment="Left" Background="#16191D" BorderBrush="#30353D" BorderThickness="1" CornerRadius="10" Padding="10,4">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
+                                <TextBlock x:Name="LaneStraightIcon" Text="&#x2191;" Foreground="#5A6068" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
+                                <TextBlock x:Name="LaneRightIcon" Text="&#x21B1;" Foreground="#5A6068" FontSize="16" FontWeight="Bold" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <!-- Right-Hand Rail: OLED + Light/Dark + GPS + Quick Mute/Chime/Voice -->
@@ -93,6 +108,26 @@
             <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="0,0,0,54" Visibility="Collapsed"
                     Background="#F5141619" BorderBrush="#33FFFFFF" BorderThickness="0,1,0,0" Padding="14">
                 <StackPanel>
+                    <!-- Choose Start Location Row (like Google Maps) -->
+                    <Grid Margin="0,0,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StartLocationLabel" Text="From: Your location" Foreground="#9FA6B0" FontSize="12" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="Change start" Click="ToggleStartInput_Click"
+                                Background="#20242A" Foreground="#FFB000" FontSize="11" Padding="8,3" />
+                    </Grid>
+                    <Grid x:Name="StartLocationPanel" Visibility="Collapsed" Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="StartLocationBox" PlaceholderText="Choose start location..." Background="#1B1F24" Foreground="White" BorderThickness="1" BorderBrush="#33FFFFFF" FontSize="13" />
+                        <Button Grid.Column="1" Content="Set" Click="SetCustomStart_Click" Background="#FFB000" Foreground="Black" FontWeight="Bold" FontSize="12" Margin="6,0,0,0" Padding="10,5" />
+                        <Button Grid.Column="2" Content="GPS" Click="ResetStartToGps_Click" Background="#262A30" Foreground="White" FontSize="12" Margin="4,0,0,0" Padding="8,5" />
+                    </Grid>
                     <TextBlock x:Name="RouteTitleText" Text="Destination" Foreground="White" FontSize="18" FontWeight="SemiBold" />
                     <TextBlock x:Name="RouteMetaText" Text="Working out the best way there" Foreground="#B0B6BE" FontSize="13" Margin="0,2,0,8" />
                     <Grid Margin="0,0,0,8">
@@ -122,6 +157,26 @@
                                 Background="#262A30" Foreground="White" Margin="8,0,0,0" />
                     </Grid>
                 </StackPanel>
+            </Border>
+
+            <!-- Active Turn-by-Turn Bottom Bar (Replaces RouteCard & BottomNavBar during Navigation!) -->
+            <Border x:Name="ActiveNavBottomBar" VerticalAlignment="Bottom" Visibility="Collapsed"
+                    Background="#F5121417" BorderBrush="#2E333B" BorderThickness="0,1,0,0" CornerRadius="20,20,0,0" Padding="14,12">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Button Content="&#x2715;" Click="EndActiveNav_Click" Width="44" Height="44"
+                            Background="Transparent" Foreground="White" BorderThickness="0" FontSize="20" FontWeight="SemiBold" />
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock x:Name="ActiveNavEtaText" Text="12 min" Foreground="White" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="ActiveNavSubText" Text="5.4 km · 12:15 · 0 km/h" Foreground="#9FA6B0" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                    <Button x:Name="ActiveNavVoiceBtn" Grid.Column="2" Content="&#x1F50A;" Click="QuickMute_Click" Width="44" Height="44"
+                            Background="Transparent" Foreground="White" BorderThickness="0" FontSize="18" />
+                </Grid>
             </Border>
         </Grid>
 
