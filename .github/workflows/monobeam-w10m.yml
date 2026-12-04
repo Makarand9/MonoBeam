@@ -58,7 +58,8 @@ jobs:
           tag_name: w10m-v1.1
           name: MonoBeam Windows 10 Mobile (1511+ ARM)
           body: Native ARM .appx and .cer for Windows 10 Mobile 1511+ (sideload via Device Portal).
-          files: |
-            windows-mobile/AppPackages/**/*.appx
+                    files: |
+            windows-mobile/AppPackages/*/MonoBeamW10M_*_ARM.appx
+            windows-mobile/AppPackages/*/Dependencies/arm/*.appx
             windows-mobile/MonoBeam_Cert.cer
             
