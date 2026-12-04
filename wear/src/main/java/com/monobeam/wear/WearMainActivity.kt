@@ -33,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -356,19 +357,11 @@ private fun WearMonoBeamRoot(
                         }
                     }
 
-                    // Recents section (just like Google Maps Wear OS)
+                    // Single unified Recents section (zero duplicates, 1-tap delete + auto-syncs to Phone!)
                     Text("Recents", color = Color(0xFF9FA6B0), fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
-                    if (recents.isEmpty()) {
+                    if (recentPlaces.isEmpty() && recents.isEmpty()) {
                         Text("No recent trips yet", color = Color(0xFF6B727C), fontSize = 11.sp)
-                    } else {
-                        recents.forEach { place ->
-                            HubActionRow(Icons.Default.History, place) { navigateToQuery(place) }
-                        }
-                    }
-
-                    // Persistent Recent search history on watch (1-tap route)
-                    if (recentPlaces.isNotEmpty()) {
-                        Text("Recent", color = Color(0xFF9FA6B0), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    } else if (recentPlaces.isNotEmpty()) {
                         recentPlaces.take(5).forEach { rp ->
                             Surface(
                                 onClick = {
@@ -376,7 +369,27 @@ private fun WearMonoBeamRoot(
                                         watchBannerText = "Routing to ${rp.first}..."
                                         val origin = currentLatLng ?: LatLng(19.8762, 75.3433)
                                         val pts = routeOnWatch(http, origin, rp.second)
-                                        watchRoutePts = pts.ifEmpty { listOf(origin, rp.second) }
+                                        if (pts.size >= 3) watchRoutePts = pts
+                                        val newSid = java.util.UUID.randomUUID().toString()
+                                        val estSec = (origin.distanceTo(rp.second) / 11.0).coerceAtLeast(60.0)
+                                        val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
+                                        val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
+                                        val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
+                                        val distLbl = if (origin.distanceTo(rp.second) < 1000.0) "${origin.distanceTo(rp.second).toInt()} m" else String.format(java.util.Locale.US, "%.0f km", origin.distanceTo(rp.second) / 1000.0)
+                                        WearNavBus.state.value = WearNavState(
+                                            navigating = true,
+                                            instruction = "Head toward ${rp.first}",
+                                            distance = distLbl,
+                                            remaining = durLbl,
+                                            modifier = "straight",
+                                            sessionId = newSid,
+                                            destination = rp.first,
+                                            etaClock = etaClk,
+                                            remainingDist = distLbl,
+                                            syncedWithPhone = true
+                                        )
+                                        WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward ${rp.first}")
+                                        WearNavBus.sendWatchStartToPhone(context, newSid, rp.first, rp.second.latitude, rp.second.longitude, "DRIVE", pts)
                                         watchBannerText = rp.first
                                         screen = WatchScreen.MAP
                                         wearAudio.speakWithChime("All set. Heading to ${rp.first}.", voiceMode, isRouteStart = true)
@@ -391,13 +404,20 @@ private fun WearMonoBeamRoot(
                                     Spacer(Modifier.width(6.dp))
                                     Text(rp.first, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                     IconButton(
-                                        onClick = { recentPlaces = removeWatchRecentPlace(prefs, rp.first) },
+                                        onClick = {
+                                            recentPlaces = removeWatchRecentPlace(prefs, rp.first)
+                                            recents = recents.filterNot { it.equals(rp.first, ignoreCase = true) }
+                                        },
                                         modifier = Modifier.size(22.dp)
                                     ) {
                                         Icon(Icons.Default.Close, "Remove", tint = Color(0xFF888888), modifier = Modifier.size(13.dp))
                                     }
                                 }
                             }
+                        }
+                    } else {
+                        recents.take(5).forEach { place ->
+                            HubActionRow(Icons.Default.History, place) { navigateToQuery(place) }
                         }
                     }
 
@@ -555,29 +575,62 @@ private fun WearMonoBeamRoot(
                             ) { Text("World (249)", fontSize = 10.sp, color = if (showWorldList) Color(0xFFFFB000) else Color.White) }
                         }
                         if (showWorldList) {
-                            worldList.forEach { wc ->
-                                val saved = WatchWorldOffline.markerFile(context, wc.slug).exists()
-                                Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
-                                    Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(wc.country, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${wc.continent} · Offline map", color = Color(0xFF9FA6B0), fontSize = 10.sp)
-                                        }
-                                        if (saved) {
-                                            IconButton(onClick = {
-                                                WatchWorldOffline.markerFile(context, wc.slug).delete()
-                                                File(packsDir, "world_${wc.slug}").deleteRecursively()
-                                                packRefresh++
-                                            }, modifier = Modifier.size(32.dp)) {
-                                                Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFFB000), modifier = Modifier.size(18.dp))
+                            var selectedCont by remember { mutableStateOf("") }
+                            val savedSlugs = remember(packRefresh, dlState.activeSlug) {
+                                packsDir.listFiles()
+                                    ?.filter { it.name.startsWith("world_") && it.name.endsWith(".done") }
+                                    ?.map { it.name.removePrefix("world_").removeSuffix(".done") }
+                                    ?.toSet() ?: emptySet()
+                            }
+                            if (selectedCont.isEmpty()) {
+                                val byCont = remember(worldList) { worldList.groupBy { it.continent } }
+                                listOf("Asia", "Europe", "Africa", "North America", "South America", "Oceania", "Antarctica").forEach { cont ->
+                                    val cnt = byCont[cont]?.size ?: 0
+                                    if (cnt > 0) {
+                                        Surface(
+                                            onClick = { selectedCont = cont },
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = Color(0xFF1A1D22),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(cont, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                                Text("$cnt", color = Color(0xFF9FA6B0), fontSize = 11.sp)
                                             }
-                                        } else {
-                                            IconButton(
-                                                onClick = { WatchWorldOffline.downloadCountry(context, wc) },
-                                                enabled = dlState.activeSlug == null,
-                                                modifier = Modifier.size(32.dp)
-                                            ) {
-                                                Icon(Icons.Default.Download, "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                                        }
+                                    }
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { selectedCont = "" },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentPadding = PaddingValues(4.dp)
+                                ) { Text("← Continents ($selectedCont)", fontSize = 10.sp, color = Color.White) }
+                                worldList.filter { it.continent == selectedCont }.forEach { wc ->
+                                    val saved = savedSlugs.contains(wc.slug)
+                                    Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
+                                        Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(wc.country, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(if (saved) "Saved offline" else "Offline map", color = Color(0xFF9FA6B0), fontSize = 10.sp)
+                                            }
+                                            if (saved) {
+                                                IconButton(onClick = {
+                                                    WatchWorldOffline.markerFile(context, wc.slug).delete()
+                                                    File(packsDir, "world_${wc.slug}").deleteRecursively()
+                                                    packRefresh++
+                                                }, modifier = Modifier.size(32.dp)) {
+                                                    Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFFB000), modifier = Modifier.size(18.dp))
+                                                }
+                                            } else {
+                                                IconButton(
+                                                    onClick = { WatchWorldOffline.downloadCountry(context, wc) },
+                                                    enabled = dlState.activeSlug == null,
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.Download, "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                                                }
                                             }
                                         }
                                     }
@@ -842,8 +895,197 @@ private fun WatchMapScreen(
             modifier = Modifier.fillMaxSize()
         )
 
+        // Google Maps Wear OS Curved Top Arc (e.g. "2 hr 47 min · 14:26")
+        if (nav.navigating) {
+            val clockNow = remember(nav.remaining, nav.distance) {
+                DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
+            }
+            val arcLabel = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+            WearCurvedTopArc(text = arcLabel)
+        }
+
+        // Toggle between Live Map View, Clean Turn-by-Turn Card View, All Steps, and Trip Controls (Google Maps Wear OS flow)
+        var navViewMode by remember { mutableStateOf(0) } // 0=Map, 1=TurnCard+Controls, 2=AllSteps
+        if (nav.navigating && navViewMode == 0) {
+            // Left circular Exit/Controls button & Right circular Recenter button (exact Google Maps Wear OS layout)
+            Row(
+                Modifier
+                    .align(Alignment.Center)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SmallWatchCircleBtn(Icons.Default.Close, "Trip controls") { navViewMode = 1 }
+                SmallWatchCircleBtn(Icons.Default.MyLocation, "Recenter") {
+                    currentLatLng?.let { loc -> mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 250) }
+                }
+            }
+            // Bottom rounded turn card (tap to open Turn Card / See All Steps / Controls)
+            Surface(
+                onClick = { navViewMode = 1 },
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xEB111316),
+                border = BorderStroke(1.dp, Color(0xFF3A3F47)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        when {
+                            nav.modifier.contains("left") -> Icons.Default.TurnLeft
+                            nav.modifier.contains("right") -> Icons.Default.TurnRight
+                            else -> Icons.Default.Straight
+                        },
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column {
+                        if (nav.distance.isNotBlank()) {
+                            Text(nav.distance, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                        Text(nav.instruction, color = Color(0xFFD0D5DC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        } else if (nav.navigating && navViewMode == 1) {
+            // Fullscreen Turn-by-Turn Card + Scroll-down Trip Controls (exact Google Maps Wear OS photos!)
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                val clockNow = DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
+                val arcLabel = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 18.dp, vertical = 34.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        when {
+                            nav.modifier.contains("left") -> Icons.Default.TurnLeft
+                            nav.modifier.contains("right") -> Icons.Default.TurnRight
+                            else -> Icons.Default.Straight
+                        },
+                        null,
+                        tint = Color.White,
+                        modifier = Modifier.size(34.dp)
+                    )
+                    if (nav.distance.isNotBlank()) {
+                        Text(nav.distance, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(nav.instruction, color = Color(0xFFE0E4EA), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    // Map icon pill button
+                    Surface(
+                        onClick = { navViewMode = 0 },
+                        shape = RoundedCornerShape(22.dp),
+                        color = Color(0xFF2B2E36),
+                        modifier = Modifier.width(84.dp).height(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Map, "Show map", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    // "See all steps" outlined pill
+                    OutlinedButton(
+                        onClick = { navViewMode = 2 },
+                        shape = RoundedCornerShape(22.dp),
+                        border = BorderStroke(1.dp, Color(0xFF8A929E)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("See all steps", color = Color.White, fontSize = 12.sp) }
+
+                    if (nav.remaining.isNotBlank()) {
+                        Text(nav.remaining, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    }
+                    val subEta = listOf(nav.etaClock, nav.remainingDist).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (subEta.isNotBlank()) {
+                        Text(subEta, color = Color(0xFFB0B6BE), fontSize = 12.sp)
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+                    // Destination pill (Sirwel · ETA 17:14)
+                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF20252E), modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(nav.destination.ifBlank { "Active trip" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (nav.etaClock.isNotBlank()) {
+                                Text("ETA ${nav.etaClock}", color = Color(0xFFB8C0CC), fontSize = 11.sp)
+                            }
+                        }
+                    }
+                    // "✕ Exit" pill (stops BOTH Watch and Phone if synced!)
+                    Button(
+                        onClick = {
+                            val sid = nav.sessionId
+                            val synced = nav.syncedWithPhone
+                            WearNavBus.state.value = WearNavState()
+                            WearNavBus.syncedRoute.value = emptyList()
+                            WearOngoingNavService.stop(context)
+                            if (synced && sid.isNotBlank()) WearNavBus.sendEndNavToPhone(context, sid)
+                            navViewMode = 0
+                            onCloseToHub()
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE57373), contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Close, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Exit", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                    // "Don't show on watch" pill (stops Watch ONLY, keeps Phone navigating!)
+                    Button(
+                        onClick = {
+                            if (nav.sessionId.isNotBlank()) WearNavBus.mutedSessionId = nav.sessionId
+                            WearNavBus.state.value = WearNavState()
+                            WearNavBus.syncedRoute.value = emptyList()
+                            WearOngoingNavService.stop(context)
+                            navViewMode = 0
+                            onCloseToHub()
+                        },
+                        shape = RoundedCornerShape(22.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A262B), contentColor = Color.White),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.WatchOff, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Don't show on watch", fontSize = 12.sp, maxLines = 1)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+                WearCurvedTopArc(text = arcLabel)
+            }
+        } else if (nav.navigating && navViewMode == 2) {
+            // "See all steps" full scrollable list
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 32.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = { navViewMode = 1 }, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                        Text("Back", color = Color.White, fontSize = 12.sp)
+                    }
+                    val listSteps = if (nav.steps.isNotEmpty()) nav.steps else listOf("${nav.distance} · ${nav.instruction}")
+                    listSteps.forEach { st ->
+                        Surface(shape = RoundedCornerShape(14.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
+                            Text(st, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(10.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+            }
+        }
+
         // Top compact turn pill (if navigating or searching)
-        if (nav.navigating || bannerOverride != null) {
+        if (!nav.navigating && bannerOverride != null) {
             Surface(
                 color = Color(0xE6000000),
                 shape = RoundedCornerShape(16.dp),
@@ -871,8 +1113,8 @@ private fun WatchMapScreen(
             }
         }
 
-        // Google Maps Wear OS Left "X" button
-        Surface(
+        // Google Maps Wear OS Left "X" button (browse mode only)
+        if (!nav.navigating) Surface(
             onClick = onCloseToHub,
             shape = CircleShape,
             color = Color(0xE6141619),
@@ -884,8 +1126,8 @@ private fun WatchMapScreen(
             }
         }
 
-        // Google Maps Wear OS Right "Locate" crosshair button
-        Surface(
+        // Google Maps Wear OS Right "Locate" crosshair button (browse mode only)
+        if (!nav.navigating) Surface(
             onClick = {
                 onLocate()
                 val loc = currentLatLng
@@ -960,6 +1202,15 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     val roadMajor = when (mode) { WatchMapMode.LIGHT -> "#1C1E22"; WatchMapMode.DARK -> "#E6E8EB"; WatchMapMode.OLED -> "#484848" }
     val textCol = if (mode == WatchMapMode.LIGHT) "#1A1C20" else "#D8DCE2"
     val haloCol = bg
+    val ttKey = WearNavBus.tomTomKey.value.ifBlank {
+        context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("tomtom_api_key", "").orEmpty().trim()
+    }
+    val trafficSourceBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
+        ",\n    \"tomtom-traffic\": { \"type\": \"raster\", \"tiles\": [\"https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=$ttKey\"], \"tileSize\": 256 }"
+    } else ""
+    val trafficLayerBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
+        ",\n    { \"id\": \"watch-traffic\", \"type\": \"raster\", \"source\": \"tomtom-traffic\", \"paint\": { \"raster-opacity\": 0.65 } }"
+    } else "" 
 
     val labelsBlock = if (mode != WatchMapMode.OLED) {
         """,
@@ -999,7 +1250,7 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }
+    }$trafficSourceBlock
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
@@ -1020,7 +1271,7 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
       "source-layer": "transportation",
       "filter": ["in", "class", "primary", "trunk", "motorway"],
       "paint": { "line-color": "$roadMajor", "line-width": 2.8 }
-    }$labelsBlock
+    }$labelsBlock$trafficLayerBlock
   ]
 }
     """.trimIndent()
@@ -1103,4 +1354,32 @@ private fun removeWatchRecentPlace(
     }
     prefs.edit().putString("watch_recent_places", arr.toString()).apply()
     return updated
+}
+
+
+@Composable
+private fun WearCurvedTopArc(text: String) {
+    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+        val pad = size.minDimension * 0.085f
+        val rect = android.graphics.RectF(pad, pad, size.width - pad, size.height - pad)
+        val path = android.graphics.Path().apply {
+            addArc(rect, 215f, 110f)
+        }
+        val bgPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(200, 12, 14, 18)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = size.minDimension * 0.11f
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        val textPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            textSize = size.minDimension * 0.068f
+            textAlign = android.graphics.Paint.Align.CENTER
+            isFakeBoldText = true
+        }
+        drawContext.canvas.nativeCanvas.drawPath(path, bgPaint)
+        drawContext.canvas.nativeCanvas.drawTextOnPath(text, path, 0f, textPaint.textSize * 0.34f, textPaint)
+    }
 }

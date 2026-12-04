@@ -308,20 +308,26 @@ class OledNavActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text(
-                            text = if (state.navigating) NavigationController.formatDuration(state.remainingSeconds)
-                            else "${state.speedKmh} km/h",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (state.navigating) {
-                                "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrivalClock"
-                            } else "OLED Power Saving",
-                            color = Color(0xFF9E9E9E),
-                            fontSize = 14.sp
-                        )
+                        if (state.navigating) {
+                            Text(
+                                text = NavigationController.formatDuration(state.remainingSeconds),
+                                color = Color.White,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrivalClock",
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 14.sp
+                            )
+                        } else {
+                            Text(
+                                text = "OLED Power Saving",
+                                color = Color(0xFF9E9E9E),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                     Surface(
                         color = Color(0xFF141414),

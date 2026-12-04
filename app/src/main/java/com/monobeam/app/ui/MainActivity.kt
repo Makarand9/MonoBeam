@@ -803,7 +803,7 @@ private fun MapTabScreen(
                             fontSize = 22.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrival · ${state.speedKmh} km/h",
+                            "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrival",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )

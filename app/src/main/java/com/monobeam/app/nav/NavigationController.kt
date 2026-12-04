@@ -48,6 +48,9 @@ class NavigationController(
     private var announced500m = false
     private var announced100m = false
     private var lastRerouteMs = 0L
+    private var offRouteStreak = 0
+    private var reroutingInFlight = false
+    @Volatile private var activeSessionId: String = "" 
 
     @SuppressLint("MissingPermission")
     fun startLocationUpdates(powerSaving: Boolean = false) {
@@ -159,9 +162,53 @@ class NavigationController(
         return if (theme == "LIGHT_MONO") "LIGHT" else "DARK"
     }
 
-    fun startNavigation() {
+    private fun currentTomTomKey(): String =
+        context.getSharedPreferences("monobeam_prefs", Context.MODE_PRIVATE)
+            .getString("tomtom_api_key", "").orEmpty().trim()
+
+    private fun formatEtaClock(remainingSec: Double): String {
+        val ms = System.currentTimeMillis() + (remainingSec.coerceAtLeast(60.0) * 1000.0).toLong()
+        return java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(ms))
+    }
+
+    fun startSyncedFromWatch(
+        place: SearchResult,
+        mode: TravelMode,
+        sessionId: String,
+        syncedPoints: List<LatLon>
+    ) {
+        scope.launch {
+            activeSessionId = sessionId.ifBlank { java.util.UUID.randomUUID().toString() }
+            _state.update { it.copy(selectedPlace = place, travelMode = mode, calculatingRoute = true) }
+            val origin = _state.value.currentLocation ?: syncedPoints.firstOrNull() ?: LatLon(19.8762, 75.3433)
+            val dest = LatLon(place.lat, place.lon)
+            val (calcRoute, _) = router.calculateRoute(origin, dest, mode)
+            val finalRoute = when {
+                calcRoute != null && calcRoute.points.size >= 3 -> calcRoute
+                syncedPoints.size >= 3 -> com.monobeam.app.data.NavRoute(
+                    points = syncedPoints,
+                    steps = listOf(com.monobeam.app.data.RouteStep("Follow route to ${place.name}", place.name, "turn", "straight", haversineMeters(origin, dest), haversineMeters(origin, dest) / 11.0, dest)),
+                    totalDistanceMeters = haversineMeters(origin, dest),
+                    totalDurationSeconds = (haversineMeters(origin, dest) / 11.0).coerceAtLeast(60.0),
+                    sourceLabel = "Synced from Watch"
+                )
+                else -> calcRoute
+            }
+            if (finalRoute != null) {
+                _state.update { it.copy(calculatingRoute = false, route = finalRoute) }
+                startNavigation(existingSessionId = activeSessionId, pushToWatch = (calcRoute != null && calcRoute.points.size >= 3))
+            } else {
+                _state.update { it.copy(calculatingRoute = false) }
+            }
+        }
+    }
+
+    fun startNavigation(existingSessionId: String? = null, pushToWatch: Boolean = true) {
         val route = _state.value.route ?: return
+        activeSessionId = existingSessionId?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
         lastAnnouncedStep = -1
+        offRouteStreak = 0
+        reroutingInFlight = false
         announced500m = false
         announced100m = false
         _state.update {
@@ -178,16 +225,24 @@ class NavigationController(
         val firstLine = route.steps.firstOrNull()?.instruction ?: "Head out on your route"
         speakCue("All set. $firstLine", MonoChime.ROUTE_READY)
 
-        WearSyncManager.sendNavState(
-            context = context,
-            navigating = true,
-            instruction = firstLine,
-            distanceText = formatDistance(route.steps.firstOrNull()?.distanceMeters ?: route.totalDistanceMeters),
-            remainingText = formatDuration(route.totalDurationSeconds),
-            modifier = route.steps.firstOrNull()?.modifier ?: "straight",
-            mapMode = currentWearMapMode(),
-            routePoints = route.points
-        )
+        if (pushToWatch) {
+            WearSyncManager.sendNavState(
+                context = context,
+                navigating = true,
+                instruction = firstLine,
+                distanceText = formatDistance(route.steps.firstOrNull()?.distanceMeters ?: route.totalDistanceMeters),
+                remainingText = formatDuration(route.totalDurationSeconds),
+                modifier = route.steps.firstOrNull()?.modifier ?: "straight",
+                mapMode = currentWearMapMode(),
+                routePoints = route.points,
+                sessionId = activeSessionId,
+                destinationName = _state.value.selectedPlace?.name ?: "Destination",
+                etaClock = formatEtaClock(route.totalDurationSeconds),
+                remainingDistText = formatDistance(route.totalDistanceMeters),
+                stepsSummary = route.steps.map { "${formatDistance(it.distanceMeters)} · ${it.instruction}" },
+                tomTomKey = currentTomTomKey()
+            )
+        }
         runCatching {
             val svc = Intent(context, MonoBeamNavService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
@@ -195,9 +250,21 @@ class NavigationController(
         }
     }
 
-    fun stopNavigation() {
+    fun stopFromRemote(sessionId: String) {
+        if (sessionId.isNotBlank() && activeSessionId == sessionId && _state.value.navigating) {
+            stopNavigation(notifyWatch = false)
+        }
+    }
+
+    fun stopNavigation(notifyWatch: Boolean = true) {
+        val endedSession = activeSessionId
+        activeSessionId = ""
+        offRouteStreak = 0
+        reroutingInFlight = false
         _state.update { it.copy(navigating = false, arrived = false) }
-        WearSyncManager.sendNavState(context, false, "Ready when you are", "", "", "straight", currentWearMapMode())
+        if (notifyWatch && endedSession.isNotBlank()) {
+            WearSyncManager.sendEndNav(context, endedSession)
+        }
         context.stopService(Intent(context, MonoBeamNavService::class.java))
     }
 
@@ -264,9 +331,14 @@ class NavigationController(
             navigating = true,
             instruction = targetStep?.roadName?.ifBlank { targetStep.instruction } ?: "Continue",
             distanceText = formatDistance(distToTurn),
-            remainingText = "${formatDuration(remSec)} · ${formatDistance(remDist)}",
+            remainingText = formatDuration(remSec),
             modifier = targetStep?.modifier ?: "straight",
-            mapMode = currentWearMapMode()
+            mapMode = currentWearMapMode(),
+            sessionId = activeSessionId,
+            destinationName = dest.name,
+            etaClock = formatEtaClock(remSec),
+            remainingDistText = formatDistance(remDist),
+            tomTomKey = currentTomTomKey()
         )
 
         // Calm Microsoft-style distance-staged voice cues
@@ -281,17 +353,87 @@ class NavigationController(
             }
         }
 
-        // Simple off-route check (>90m from route vertices)
-        val minDistToPath = route.points.minOfOrNull { haversineMeters(pos, it) } ?: 0.0
+        // Google Maps-style seamless perpendicular off-route detection (no false reroutes on straight highways!)
+        val minDistToSeg = distanceToPolylineMeters(pos, route.points)
+        val goodAccuracy = s.gpsAccuracyMeters <= 0f || s.gpsAccuracyMeters <= 35f
+        if (goodAccuracy && minDistToSeg > 65.0) {
+            offRouteStreak++
+        } else {
+            offRouteStreak = 0
+        }
         val now = System.currentTimeMillis()
-        if (minDistToPath > 90.0 && now - lastRerouteMs > 15_000L) {
+        if (offRouteStreak >= 2 && !reroutingInFlight && now - lastRerouteMs > 12_000L) {
+            offRouteStreak = 0
             lastRerouteMs = now
-            speakCue("Finding a better way from here.", MonoChime.REROUTE)
-            requestRoute()
+            reroutingInFlight = true
+            speakCue("Rerouting.", MonoChime.REROUTE)
+            scope.launch {
+                try {
+                    val destLL = LatLon(dest.lat, dest.lon)
+                    val (fresh, _) = router.calculateRoute(pos, destLL, s.travelMode)
+                    val candidate = fresh ?: WorldOfflineEngine.tryRouteOffline(context, pos, destLL, s.travelMode)
+                    // Never replace a real road polyline with a 2-point straight line!
+                    if (candidate != null && candidate.points.size >= 3 && _state.value.navigating) {
+                        WorldOfflineEngine.saveRouteToCache(context, pos, destLL, s.travelMode, candidate)
+                        lastAnnouncedStep = -1
+                        announced500m = false
+                        announced100m = false
+                        _state.update {
+                            it.copy(
+                                route = candidate,
+                                currentStepIndex = 0,
+                                remainingDistanceMeters = candidate.totalDistanceMeters,
+                                remainingSeconds = candidate.totalDurationSeconds
+                            )
+                        }
+                        WearSyncManager.sendNavState(
+                            context = context,
+                            navigating = true,
+                            instruction = candidate.steps.firstOrNull()?.instruction ?: "Continue on new route",
+                            distanceText = formatDistance(candidate.steps.firstOrNull()?.distanceMeters ?: candidate.totalDistanceMeters),
+                            remainingText = formatDuration(candidate.totalDurationSeconds),
+                            modifier = candidate.steps.firstOrNull()?.modifier ?: "straight",
+                            mapMode = currentWearMapMode(),
+                            routePoints = candidate.points,
+                            sessionId = activeSessionId,
+                            destinationName = dest.name,
+                            etaClock = formatEtaClock(candidate.totalDurationSeconds),
+                            remainingDistText = formatDistance(candidate.totalDistanceMeters),
+                            stepsSummary = candidate.steps.map { "${formatDistance(it.distanceMeters)} · ${it.instruction}" },
+                            tomTomKey = currentTomTomKey()
+                        )
+                    }
+                } finally {
+                    reroutingInFlight = false
+                }
+            }
         }
     }
 
     companion object {
+        fun distanceToPolylineMeters(p: LatLon, pts: List<LatLon>): Double {
+            if (pts.isEmpty()) return 0.0
+            if (pts.size == 1) return haversineMeters(p, pts[0])
+            var best = Double.MAX_VALUE
+            val cosLat = cos(Math.toRadians(p.lat))
+            for (i in 0 until pts.size - 1) {
+                val a = pts[i]
+                val b = pts[i + 1]
+                val ax = (a.lon - p.lon) * cosLat
+                val ay = (a.lat - p.lat)
+                val bx = (b.lon - p.lon) * cosLat
+                val by = (b.lat - p.lat)
+                val dx = bx - ax
+                val dy = by - ay
+                val lenSq = dx * dx + dy * dy
+                val t = if (lenSq > 1e-14) (((-ax) * dx + (-ay) * dy) / lenSq).coerceIn(0.0, 1.0) else 0.0
+                val projLat = a.lat + t * (b.lat - a.lat)
+                val projLon = a.lon + t * (b.lon - a.lon)
+                val d = haversineMeters(p, LatLon(projLat, projLon))
+                if (d < best) best = d
+            }
+            return best
+        }
         fun haversineMeters(a: LatLon, b: LatLon): Double {
             val r = 6371000.0
             val dLat = Math.toRadians(b.lat - a.lat)
