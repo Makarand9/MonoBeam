@@ -59,7 +59,7 @@
             </Border>
 
             <!-- Right-Hand Rail: OLED + Light/Dark + GPS + Quick Mute/Chime/Voice -->
-            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0">
+            <StackPanel x:Name="RightRailPanel" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0">
                 <Button x:Name="OledToggleBtn" Content="OLED" Click="EnterOled_Click" Width="60" Height="46"
                         Background="#000000" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1.5"
                         FontWeight="Bold" FontSize="12" Margin="0,0,0,8" />
@@ -323,10 +323,10 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Content="Map" Click="TabMap_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="White" />
-            <Button Grid.Column="1" Content="Offline" Click="TabOffline_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
-            <Button Grid.Column="2" Content="Saved" Click="TabSaved_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
-            <Button Grid.Column="3" Content="Settings" Click="TabSettings_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
+            <Button Grid.Column="0" Content="Map" x:Name="TabMapBtn" Click="TabMap_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="White" />
+            <Button Grid.Column="1" Content="Offline" x:Name="TabOfflineBtn" Click="TabOffline_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
+            <Button Grid.Column="2" Content="Saved" x:Name="TabSavedBtn" Click="TabSaved_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
+            <Button Grid.Column="3" Content="Settings" x:Name="TabSettingsBtn" Click="TabSettings_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
         </Grid>
     </Grid>
 </Page>

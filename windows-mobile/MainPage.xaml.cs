@@ -107,6 +107,12 @@ namespace MonoBeamW10M
             SearchBarPanel.Background = new SolidColorBrush(barBg);
             SearchBox.Foreground = new SolidColorBrush(barFg);
             BottomNavBar.Background = new SolidColorBrush(barBg);
+            var tabFg = new SolidColorBrush(barFg);
+            var tabMuted = new SolidColorBrush(_isDark ? Color.FromArgb(255, 165, 172, 180) : Color.FromArgb(255, 70, 74, 80));
+            TabMapBtn.Foreground = MapTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
+            TabOfflineBtn.Foreground = OfflineTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
+            TabSavedBtn.Foreground = SavedTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
+            TabSettingsBtn.Foreground = SettingsTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
             ThemeToggleBtn.Content = _isDark ? "Dark" : "Light";
 
             if (_oledActive)
@@ -644,6 +650,9 @@ namespace MonoBeamW10M
             _oledActive = true;
             OledOverlay.Visibility = Visibility.Visible;
             BottomNavBar.Visibility = Visibility.Collapsed;
+            RightRailPanel.Visibility = Visibility.Collapsed;
+            HomeSpeedBadge.Visibility = Visibility.Collapsed;
+            MapStatusPill.Visibility = Visibility.Collapsed;
             SearchBarPanel.Visibility = Visibility.Collapsed;
             RouteCard.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
@@ -659,6 +668,8 @@ namespace MonoBeamW10M
             _oledActive = false;
             OledOverlay.Visibility = Visibility.Collapsed;
             BottomNavBar.Visibility = Visibility.Visible;
+            RightRailPanel.Visibility = Visibility.Visible;
+            HomeSpeedBadge.Visibility = Visibility.Visible;
             if (_navigating) NavTopBanner.Visibility = Visibility.Visible;
             else SearchBarPanel.Visibility = Visibility.Visible;
             if (_currentRoute != null) RouteCard.Visibility = Visibility.Visible;

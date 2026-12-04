@@ -160,14 +160,9 @@ namespace MonoBeamW10M.Services
         public string GetLocalTileRelativeUri(bool darkMode, int z, int x, int y)
         {
             string primaryTheme = darkMode ? "dark" : "light";
-            string altTheme = darkMode ? "light" : "dark";
             string p1 = Path.Combine(_tilesRootPath, primaryTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
             if (File.Exists(p1) && new FileInfo(p1).Length > 100)
                 return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", primaryTheme, z, x, y);
-
-            string p2 = Path.Combine(_tilesRootPath, altTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
-            if (File.Exists(p2) && new FileInfo(p2).Length > 100)
-                return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", altTheme, z, x, y);
 
             return null;
         }
@@ -234,12 +229,75 @@ namespace MonoBeamW10M.Services
             }
         }
 
+        private async Task<byte[]> InvertMonochromePngAsync(byte[] pngBytes)
+        {
+            using (var inStream = new InMemoryRandomAccessStream())
+            {
+                await inStream.WriteAsync(pngBytes.AsBuffer());
+                inStream.Seek(0);
+                BitmapDecoder decoder = await BitmapDecoder.CreateAsync(inStream);
+                PixelDataProvider provider = await decoder.GetPixelDataAsync(
+                    BitmapPixelFormat.Bgra8,
+                    BitmapAlphaMode.Premultiplied,
+                    new BitmapTransform(),
+                    ExifOrientationMode.IgnoreExifOrientation,
+                    ColorManagementMode.DoNotColorManage);
+                byte[] pixels = provider.DetachPixelData();
+                for (int i = 0; i < pixels.Length; i += 4)
+                {
+                    byte inv = (byte)(255 - pixels[i]);
+                    pixels[i] = inv;
+                    pixels[i + 1] = inv;
+                    pixels[i + 2] = inv;
+                }
+                using (var outStream = new InMemoryRandomAccessStream())
+                {
+                    BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
+                    encoder.SetPixelData(
+                        BitmapPixelFormat.Bgra8,
+                        BitmapAlphaMode.Premultiplied,
+                        decoder.PixelWidth,
+                        decoder.PixelHeight,
+                        96,
+                        96,
+                        pixels);
+                    await encoder.FlushAsync();
+                    outStream.Seek(0);
+                    byte[] result = new byte[outStream.Size];
+                    await outStream.ReadAsync(result.AsBuffer(), (uint)result.Length, InputStreamOptions.None);
+                    return result;
+                }
+            }
+        }
+
         public async Task<string> FetchAndCacheTileAsync(bool darkMode, int z, int x, int y, CancellationToken ct = default(CancellationToken))
         {
             string existing = GetLocalTileRelativeUri(darkMode, z, x, y);
             if (existing != null) return existing;
 
             string theme = darkMode ? "dark" : "light";
+            string altTheme = darkMode ? "light" : "dark";
+            string altPath = Path.Combine(_tilesRootPath, altTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
+
+            // If we already have this tile in the opposite theme on disk, invert it locally (100% offline, instant!)
+            if (File.Exists(altPath) && new FileInfo(altPath).Length > 100)
+            {
+                try
+                {
+                    byte[] altBytes = File.ReadAllBytes(altPath);
+                    byte[] inverted = await InvertMonochromePngAsync(altBytes);
+                    string dir = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
+                    Directory.CreateDirectory(dir);
+                    string dest = Path.Combine(dir, y.ToString() + ".png");
+                    string tmp = dest + ".tmp";
+                    File.WriteAllBytes(tmp, inverted);
+                    if (File.Exists(dest)) File.Delete(dest);
+                    File.Move(tmp, dest);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                }
+                catch { }
+            }
+
             string url = string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
 
             try
