@@ -279,7 +279,7 @@ object MonoBeamStyles {
       "source-layer": "transportation",
       "filter": ["in", "class", "minor", "tertiary", "secondary"],
       "layout": { "line-join": "round", "line-cap": "round" },
-      "paint": { "line-color": "#1E1E1E", "line-width": 1.6 }
+      "paint": { "line-color": "#2B2B2B", "line-width": 1.6 }
     },
     {
       "id": "oled-roads-major",
@@ -288,7 +288,7 @@ object MonoBeamStyles {
       "source-layer": "transportation",
       "filter": ["in", "class", "primary", "trunk", "motorway"],
       "layout": { "line-join": "round", "line-cap": "round" },
-      "paint": { "line-color": "#383838", "line-width": 2.6 }
+      "paint": { "line-color": "#4E4E4E", "line-width": 2.6 }
     }
   ]
 }

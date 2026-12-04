@@ -454,7 +454,37 @@ private fun WearMonoBeamRoot(
                         }
                     }
 
-                    // Offline maps & Settings pills (matching your 52c2c2ec Google Maps screenshot!)
+                    // Nearby quick-search 2-column grid (Restaurants, Groceries, Coffee, Restrooms, Parking, Parks, ATM, Transit)
+                    Text("Nearby", color = Color(0xFF9FA6B0), fontSize = 11.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+                    val nearbyRows = listOf(
+                        listOf("Restaurants" to Icons.Default.Restaurant, "Groceries" to Icons.Default.ShoppingCart),
+                        listOf("Coffee" to Icons.Default.LocalCafe, "Restrooms" to Icons.Default.Wc),
+                        listOf("Parking" to Icons.Default.LocalParking, "Parks" to Icons.Default.Park),
+                        listOf("ATM" to Icons.Default.LocalAtm, "Transit" to Icons.Default.DirectionsTransit)
+                    )
+                    nearbyRows.forEach { pair ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            pair.forEach { (label, ic) ->
+                                Surface(
+                                    onClick = { navigateToQuery(label) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = Color(0xFF1A1D22),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Column(
+                                        Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(ic, label, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Text(label, color = Color(0xFFE0E4EA), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Offline maps & Settings pills
                     HubActionRow(Icons.Default.CloudOff, "Offline maps") { screen = WatchScreen.OFFLINE }
                     HubActionRow(Icons.Default.Settings, "Settings") { screen = WatchScreen.SETTINGS }
                 }
@@ -795,7 +825,19 @@ private fun WatchMapScreen(
 ) {
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val styleUri = remember(mode) { buildWatchStyleUri(context, mode) }
+    val syncedTtKey by WearNavBus.tomTomKey.collectAsState()
+    val styleUri = remember(mode, syncedTtKey) { buildWatchStyleUri(context, mode) }
+    var phoneConnected by remember { mutableStateOf(true) }
+    LaunchedEffect(nav.navigating) {
+        while (nav.navigating) {
+            runCatching {
+                com.google.android.gms.wearable.Wearable.getNodeClient(context).connectedNodes
+                    .addOnSuccessListener { nodes -> phoneConnected = nodes.isNotEmpty() }
+                    .addOnFailureListener { phoneConnected = false }
+            }
+            delay(8000L)
+        }
+    }
 
     val mapView = remember {
         MapView(context).apply {
@@ -939,12 +981,13 @@ private fun WatchMapScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Google Maps Wear OS Curved Top Arc (e.g. "2 hr 47 min · 14:26")
+        // Dynamic Wear OS Curved Top Arc: tight-fitted to text, expands with offline cloud icon when phone disconnects!
         if (nav.navigating) {
-            val clockNow = remember(nav.remaining, nav.distance) {
+            val clockNow = remember(nav.remaining, nav.distance, phoneConnected) {
                 DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
             }
-            val arcLabel = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+            val baseArc = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+            val arcLabel = if (!phoneConnected) "\u2601\u0338 $baseArc" else baseArc
             WearCurvedTopArc(text = arcLabel)
         }
 
@@ -1066,15 +1109,17 @@ private fun WatchMapScreen(
                 }
             }
         } else if (nav.navigating && navViewMode == 1) {
-            // Fullscreen Turn-by-Turn Card + Scroll-down Trip Controls (exact Google Maps Wear OS photos!)
+            // Fullscreen Turn-by-Turn Card + Scroll-down Trip Controls (arc auto-hides on scroll so zero overlap!)
             Box(Modifier.fillMaxSize().background(Color.Black)) {
+                val subScroll = rememberScrollState()
                 val clockNow = DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
-                val arcLabel = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+                val baseArc = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+                val arcLabel = if (!phoneConnected) "\u2601\u0338 $baseArc" else baseArc
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 18.dp, vertical = 34.dp),
+                        .verticalScroll(subScroll)
+                        .padding(horizontal = 18.dp, vertical = 38.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -1149,27 +1194,11 @@ private fun WatchMapScreen(
                         Spacer(Modifier.width(6.dp))
                         Text("Exit", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
-                    // "Don't show on watch" pill (stops Watch ONLY, keeps Phone navigating!)
-                    Button(
-                        onClick = {
-                            if (nav.sessionId.isNotBlank()) WearNavBus.mutedSessionId = nav.sessionId
-                            WearNavBus.state.value = WearNavState()
-                            WearNavBus.syncedRoute.value = emptyList()
-                            WearOngoingNavService.stop(context)
-                            navViewMode = 0
-                            onCloseToHub()
-                        },
-                        shape = RoundedCornerShape(22.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4A262B), contentColor = Color.White),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.VisibilityOff, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Don't show on watch", fontSize = 12.sp, maxLines = 1)
-                    }
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(16.dp))
                 }
-                WearCurvedTopArc(text = arcLabel)
+                if (subScroll.value <= 20) {
+                    WearCurvedTopArc(text = arcLabel)
+                }
             }
         } else if (nav.navigating && navViewMode == 2) {
             // "See all steps" full scrollable list
@@ -1297,10 +1326,10 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
         context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("tomtom_api_key", "").orEmpty().trim()
     }
     val trafficSourceBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
-        ",\n    \"tomtom-traffic\": { \"type\": \"raster\", \"tiles\": [\"https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=$ttKey\"], \"tileSize\": 256 }"
+        ",\n    \"tomtom-traffic\": { \"type\": \"raster\", \"tiles\": [\"https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=$ttKey\"], \"tileSize\": 256 }"
     } else ""
     val trafficLayerBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
-        ",\n    { \"id\": \"watch-traffic\", \"type\": \"raster\", \"source\": \"tomtom-traffic\", \"paint\": { \"raster-opacity\": 0.65 } }"
+        ",\n    { \"id\": \"watch-traffic\", \"type\": \"raster\", \"source\": \"tomtom-traffic\", \"paint\": { \"raster-opacity\": 0.82, \"raster-hue-rotate\": 28, \"raster-saturation\": 0.45 } }"
     } else "" 
 
     val labelsBlock = if (mode != WatchMapMode.OLED) {
@@ -1452,23 +1481,29 @@ private fun removeWatchRecentPlace(
 private fun WearCurvedTopArc(text: String) {
     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
         val pad = size.minDimension * 0.085f
+        val radius = (size.minDimension - pad * 2f) * 0.5f
         val rect = android.graphics.RectF(pad, pad, size.width - pad, size.height - pad)
-        val path = android.graphics.Path().apply {
-            addArc(rect, 215f, 110f)
-        }
-        val bgPaint = android.graphics.Paint().apply {
-            isAntiAlias = true
-            color = android.graphics.Color.argb(200, 12, 14, 18)
-            style = android.graphics.Paint.Style.STROKE
-            strokeWidth = size.minDimension * 0.11f
-            strokeCap = android.graphics.Paint.Cap.ROUND
-        }
         val textPaint = android.graphics.Paint().apply {
             isAntiAlias = true
             color = android.graphics.Color.WHITE
-            textSize = size.minDimension * 0.068f
+            textSize = size.minDimension * 0.066f
             textAlign = android.graphics.Paint.Align.CENTER
             isFakeBoldText = true
+        }
+        // Tight dynamic pill sweep fitted exactly to the measured text width (+ tiny breathing padding)
+        val textPx = textPaint.measureText(text)
+        val rawDeg = ((textPx / radius.coerceAtLeast(1f)) * (180f / Math.PI.toFloat())) + 10f
+        val sweepDeg = rawDeg.coerceIn(36f, 128f)
+        val startDeg = 270f - (sweepDeg * 0.5f)
+        val path = android.graphics.Path().apply {
+            addArc(rect, startDeg, sweepDeg)
+        }
+        val bgPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.argb(185, 12, 14, 18)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = size.minDimension * 0.095f
+            strokeCap = android.graphics.Paint.Cap.ROUND
         }
         drawContext.canvas.nativeCanvas.drawPath(path, bgPaint)
         drawContext.canvas.nativeCanvas.drawTextOnPath(text, path, 0f, textPaint.textSize * 0.34f, textPaint)

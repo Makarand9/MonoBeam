@@ -104,10 +104,10 @@ class OledNavActivity : ComponentActivity() {
                 MonoBeamStyles.buildOledStyleUri(context, app.packManager.activePmtilesFile())
             }
 
-            // Capped low-refresh camera & route sync (~5 fps max / on position change)
-            LaunchedEffect(state.currentLocation, state.headingDegrees, state.route) {
+            // Capped low-refresh camera & route sync (~5 fps max / on map ready or position change)
+            LaunchedEffect(mapRef, state.currentLocation, state.headingDegrees, state.route) {
                 val m = mapRef ?: return@LaunchedEffect
-                val loc = state.currentLocation
+                val loc = state.currentLocation ?: state.route?.points?.firstOrNull()
                 if (loc != null) {
                     m.cameraPosition = CameraPosition.Builder()
                         .target(LatLng(loc.lat, loc.lon))
@@ -143,7 +143,8 @@ class OledNavActivity : ComponentActivity() {
                                     isTiltGesturesEnabled = false
                                 }
                                 m.setStyle(Style.Builder().fromUri(styleUri)) { style ->
-                                    style.addSource(GeoJsonSource("oled-route-src"))
+                                    val routeSrc = GeoJsonSource("oled-route-src")
+                                    style.addSource(routeSrc)
                                     style.addLayer(
                                         LineLayer("oled-route-layer", "oled-route-src").withProperties(
                                             PropertyFactory.lineColor("#FFFFFF"),
@@ -152,6 +153,23 @@ class OledNavActivity : ComponentActivity() {
                                             PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
                                         )
                                     )
+                                    // Immediately populate route & snap camera on first frame so OLED map is NEVER blank!
+                                    val liveState = app.navController.state.value
+                                    val initPts = liveState.route?.points.orEmpty()
+                                    if (initPts.size >= 2) {
+                                        routeSrc.setGeoJson(
+                                            Feature.fromGeometry(LineString.fromLngLats(initPts.map { Point.fromLngLat(it.lon, it.lat) }))
+                                        )
+                                    }
+                                    val initLoc = liveState.currentLocation ?: initPts.firstOrNull()
+                                    if (initLoc != null) {
+                                        m.cameraPosition = CameraPosition.Builder()
+                                            .target(LatLng(initLoc.lat, initLoc.lon))
+                                            .zoom(16.2)
+                                            .bearing(liveState.headingDegrees.toDouble())
+                                            .tilt(0.0)
+                                            .build()
+                                    }
                                 }
                             }
                         }
