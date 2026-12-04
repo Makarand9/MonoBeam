@@ -6,6 +6,9 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Storage;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Graphics.Imaging;
+using Windows.Storage.Streams;
 
 namespace MonoBeamW10M.Services
 {
@@ -43,7 +46,7 @@ namespace MonoBeamW10M.Services
             _http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             _http.DefaultRequestHeaders.UserAgent.ParseAdd("MonoBeam-W10M/1.8 (Nokia Lumia UWP)");
             string localPath = ApplicationData.Current.LocalFolder.Path;
-            _tilesRootPath = Path.Combine(localPath, "OfflineTiles");
+            _tilesRootPath = Path.Combine(localPath, "OfflineTiles_v2");
             _manifestsRootPath = Path.Combine(localPath, "OfflineDistricts");
             Directory.CreateDirectory(_tilesRootPath);
             Directory.CreateDirectory(_manifestsRootPath);
@@ -160,13 +163,75 @@ namespace MonoBeamW10M.Services
             string altTheme = darkMode ? "light" : "dark";
             string p1 = Path.Combine(_tilesRootPath, primaryTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
             if (File.Exists(p1) && new FileInfo(p1).Length > 100)
-                return string.Format("ms-appdata:///local/OfflineTiles/{0}/{1}/{2}/{3}.png", primaryTheme, z, x, y);
+                return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", primaryTheme, z, x, y);
 
             string p2 = Path.Combine(_tilesRootPath, altTheme, z.ToString(), x.ToString(), y.ToString() + ".png");
             if (File.Exists(p2) && new FileInfo(p2).Length > 100)
-                return string.Format("ms-appdata:///local/OfflineTiles/{0}/{1}/{2}/{3}.png", altTheme, z, x, y);
+                return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", altTheme, z, x, y);
 
             return null;
+        }
+
+        private async Task<byte[]> ConvertPngToMonochromeAsync(byte[] pngBytes, bool darkMode)
+        {
+            try
+            {
+                using (var inStream = new InMemoryRandomAccessStream())
+                {
+                    await inStream.WriteAsync(pngBytes.AsBuffer());
+                    inStream.Seek(0);
+                    BitmapDecoder decoder = await BitmapDecoder.CreateAsync(inStream);
+                    PixelDataProvider provider = await decoder.GetPixelDataAsync(
+                        BitmapPixelFormat.Bgra8,
+                        BitmapAlphaMode.Premultiplied,
+                        new BitmapTransform(),
+                        ExifOrientationMode.IgnoreExifOrientation,
+                        ColorManagementMode.DoNotColorManage);
+                    byte[] pixels = provider.DetachPixelData();
+                    for (int i = 0; i < pixels.Length; i += 4)
+                    {
+                        int gray = (int)(pixels[i + 2] * 0.299 + pixels[i + 1] * 0.587 + pixels[i] * 0.114);
+                        if (darkMode)
+                        {
+                            // High-contrast dark monochrome (dark background, crisp light roads & labels)
+                            gray = 255 - gray;
+                            gray = (int)((gray - 128) * 1.15 + 118);
+                            if (gray < 14) gray = 14;
+                            if (gray > 238) gray = 238;
+                        }
+                        else
+                        {
+                            if (gray < 10) gray = 10;
+                            if (gray > 248) gray = 248;
+                        }
+                        byte g = (byte)gray;
+                        pixels[i] = g;
+                        pixels[i + 1] = g;
+                        pixels[i + 2] = g;
+                    }
+                    using (var outStream = new InMemoryRandomAccessStream())
+                    {
+                        BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
+                        encoder.SetPixelData(
+                            BitmapPixelFormat.Bgra8,
+                            BitmapAlphaMode.Premultiplied,
+                            decoder.PixelWidth,
+                            decoder.PixelHeight,
+                            96,
+                            96,
+                            pixels);
+                        await encoder.FlushAsync();
+                        outStream.Seek(0);
+                        byte[] result = new byte[outStream.Size];
+                        await outStream.ReadAsync(result.AsBuffer(), (uint)result.Length, InputStreamOptions.None);
+                        return result;
+                    }
+                }
+            }
+            catch
+            {
+                return pngBytes;
+            }
         }
 
         public async Task<string> FetchAndCacheTileAsync(bool darkMode, int z, int x, int y, CancellationToken ct = default(CancellationToken))
@@ -175,23 +240,22 @@ namespace MonoBeamW10M.Services
             if (existing != null) return existing;
 
             string theme = darkMode ? "dark" : "light";
-            string style = darkMode ? "dark_all" : "light_all";
-            string sub = ((x + y) % 3 == 0) ? "a" : (((x + y) % 3 == 1) ? "b" : "c");
-            string url = string.Format("https://{0}.basemaps.cartocdn.com/{1}/{2}/{3}/{4}.png", sub, style, z, x, y);
+            string url = string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
 
             try
             {
-                byte[] bytes = await _http.GetByteArrayAsync(url);
-                if (bytes != null && bytes.Length > 100)
+                byte[] rawBytes = await _http.GetByteArrayAsync(url);
+                if (rawBytes != null && rawBytes.Length > 100)
                 {
+                    byte[] monoBytes = await ConvertPngToMonochromeAsync(rawBytes, darkMode);
                     string dir = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
                     Directory.CreateDirectory(dir);
                     string dest = Path.Combine(dir, y.ToString() + ".png");
                     string tmp = dest + ".tmp";
-                    File.WriteAllBytes(tmp, bytes);
+                    File.WriteAllBytes(tmp, monoBytes);
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
-                    return string.Format("ms-appdata:///local/OfflineTiles/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                    return string.Format("ms-appdata:///local/OfflineTiles_v2/{0}/{1}/{2}/{3}.png", theme, z, x, y);
                 }
             }
             catch { }
