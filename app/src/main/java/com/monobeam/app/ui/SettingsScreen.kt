@@ -17,11 +17,15 @@ import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.data.MapTheme
 import com.monobeam.app.data.VoiceMode
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(app: MonoBeamApp) {
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val voiceMode by app.store.voiceMode.collectAsStateWithLifecycle()
+    val useImperial by app.store.useImperial.collectAsStateWithLifecycle()
+    val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
+    val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
     val savedKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
@@ -29,13 +33,12 @@ fun SettingsScreen(app: MonoBeamApp) {
     Column(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("MonoBeam 1.0 · Quiet maps that stay out of your way.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+        Text("MonoBeam 1.2 · Quiet maps that stay out of your way.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
 
         // Map Appearance
         SettingsCard("Map appearance") {
@@ -45,6 +48,39 @@ fun SettingsScreen(app: MonoBeamApp) {
                     Text("Switch between matte graphite and crisp paper", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
                 }
                 Switch(checked = mapTheme == MapTheme.DARK_MONO, onCheckedChange = { app.store.toggleMapTheme() })
+            }
+        }
+
+        // Units & Speed Limit Warning
+        SettingsCard("Units and speed alerts") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilterChip(
+                    selected = !useImperial,
+                    onClick = { app.store.setUseImperial(false) },
+                    label = { Text("Kilometers (km/h)") }
+                )
+                FilterChip(
+                    selected = useImperial,
+                    onClick = { app.store.setUseImperial(true) },
+                    label = { Text("Miles (mph)") }
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Speed limit alert", fontWeight = FontWeight.Medium)
+                    val displayLimit = if (useImperial) "${(speedLimitKmh * 0.621371).roundToInt()} mph" else "$speedLimitKmh km/h"
+                    Text("Highlight speedometer above $displayLimit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                }
+                Switch(checked = speedWarning, onCheckedChange = { app.store.setSpeedWarningEnabled(it) })
+            }
+            if (speedWarning) {
+                Slider(
+                    value = speedLimitKmh.toFloat(),
+                    onValueChange = { app.store.setSpeedLimitKmh((it / 10f).roundToInt() * 10) },
+                    valueRange = 40f..120f,
+                    steps = 7
+                )
             }
         }
 
@@ -61,14 +97,14 @@ fun SettingsScreen(app: MonoBeamApp) {
                 onClick = { app.audio.speak("All set. MonoBeam is ready.", MonoChime.ROUTE_READY) },
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text("Preview voice and chime")
+                Text("Preview chime then voice")
             }
         }
 
-        // Personal Live Traffic (TomTom API key stored privately on device only)
+        // Personal Live Traffic
         SettingsCard("Live traffic (optional)") {
             Text(
-                "Paste your personal TomTom API key to enable subtle amber traffic highlights in Normal Mode. Your key stays privately on this device.",
+                "Paste your personal TomTom API key to enable subtle amber traffic highlights, incidents, and TomTom Places in Normal Mode. Your key stays privately on this device.",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
             )

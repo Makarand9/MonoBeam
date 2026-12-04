@@ -59,7 +59,6 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
     Column(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         // Header with HERE WeGo-style drill-down navigation
@@ -130,11 +129,12 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                 Button(
                     onClick = { level = BrowseLevel.WORLD },
                     shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Icon(Icons.Default.Public, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Download maps (World → Continent → Country → State)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text("Download maps", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                 }
 
                 Spacer(Modifier.height(14.dp))

@@ -28,7 +28,6 @@ fun SavedPlacesScreen(app: MonoBeamApp, onSelect: (SavedPlace) -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         Text("Saved places", fontSize = 24.sp, fontWeight = FontWeight.Bold)

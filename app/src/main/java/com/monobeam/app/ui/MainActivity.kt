@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.data.*
@@ -88,6 +89,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !isDark
+                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !isDark
+            }
             MaterialTheme(colorScheme = colors) {
                 MonoBeamRoot(app)
             }
@@ -143,7 +148,14 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                             selected = activeTab == idx,
                             onClick = { activeTab = idx },
                             icon = { Icon(icon, label) },
-                            label = { Text(label, fontSize = 11.sp) }
+                            label = { Text(label, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                            )
                         )
                     }
                 }
@@ -175,6 +187,10 @@ private fun MapTabScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val useImperial by app.store.useImperial.collectAsStateWithLifecycle()
+    val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
+    val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
+    val voiceMode by app.store.voiceMode.collectAsStateWithLifecycle()
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -353,8 +369,7 @@ private fun MapTabScreen(
             Column(
                 Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(14.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
                     .fillMaxWidth()
             ) {
                 Surface(
@@ -438,8 +453,7 @@ private fun MapTabScreen(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(14.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
                     .fillMaxWidth()
             ) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -452,7 +466,7 @@ private fun MapTabScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            NavigationController.formatDistance(state.distanceToNextTurnMeters),
+                            NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial),
                             fontSize = 26.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
@@ -536,6 +550,46 @@ private fun MapTabScreen(
                     mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 15.5), 400)
                 }
             )
+
+            // Mute / Chimes / Voice quick toggle right below Locate
+            RailIconButton(
+                icon = when (voiceMode) {
+                    VoiceMode.MUTED -> Icons.Default.VolumeOff
+                    VoiceMode.CHIMES_ONLY -> Icons.Default.NotificationsActive
+                    VoiceMode.VOICE_AND_CHIMES -> Icons.Default.VolumeUp
+                },
+                label = "Voice guidance mode",
+                onClick = {
+                    val next = when (voiceMode) {
+                        VoiceMode.VOICE_AND_CHIMES -> VoiceMode.CHIMES_ONLY
+                        VoiceMode.CHIMES_ONLY -> VoiceMode.MUTED
+                        VoiceMode.MUTED -> VoiceMode.VOICE_AND_CHIMES
+                    }
+                    app.store.setVoiceMode(next)
+                }
+            )
+        }
+
+        // Homescreen & Normal Nav Monochrome Speedometer with Speed Limit Warning
+        if (state.selectedPlace == null || state.navigating) {
+            val dispSpeed = NavigationController.formatSpeed(state.speedKmh, useImperial)
+            val unitLabel = if (useImperial) "mph" else "km/h"
+            val overSpeed = speedWarning && state.speedKmh > speedLimitKmh
+            val speedColor = if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+                border = BorderStroke(if (overSpeed) 2.5.dp else 1.dp, if (overSpeed) Color(0xFFFF5A4D) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 14.dp, bottom = if (state.navigating) 96.dp else 16.dp)
+                    .size(58.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Text("$dispSpeed", color = speedColor, fontSize = 20.sp, fontWeight = FontWeight.Bold, lineHeight = 22.sp)
+                    Text(unitLabel, color = speedColor.copy(alpha = 0.65f), fontSize = 10.sp, lineHeight = 12.sp)
+                }
+            }
         }
 
         // Bottom Route Preview Card OR Active Navigation Bar
@@ -553,7 +607,7 @@ private fun MapTabScreen(
                             Text(
                                 if (state.calculatingRoute) "Working out the best way there"
                                 else state.route?.let {
-                                    "${NavigationController.formatDuration(it.totalDurationSeconds)} · ${NavigationController.formatDistance(it.totalDistanceMeters)} · ${it.sourceLabel}"
+                                    "${NavigationController.formatDuration(it.totalDurationSeconds)} · ${NavigationController.formatDistance(it.totalDistanceMeters, useImperial)} · ${it.sourceLabel}"
                                 } ?: state.statusMessage,
                                 fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
@@ -638,7 +692,7 @@ private fun MapTabScreen(
                             fontSize = 22.sp, fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "${NavigationController.formatDistance(state.remainingDistanceMeters)} · $arrival · ${state.speedKmh} km/h",
+                            "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrival · ${state.speedKmh} km/h",
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
                         )

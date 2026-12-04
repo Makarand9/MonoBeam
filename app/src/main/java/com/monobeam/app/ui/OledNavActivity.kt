@@ -77,6 +77,10 @@ class OledNavActivity : ComponentActivity() {
 
         setContent {
             val state by app.navController.state.collectAsStateWithLifecycle()
+            val useImperial by app.store.useImperial.collectAsStateWithLifecycle()
+            val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
+            val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
+            val overSpeed = speedWarning && state.speedKmh > speedLimitKmh
             var brightnessIndex by remember { mutableIntStateOf(0) }
             var driftStep by remember { mutableIntStateOf(0) }
 
@@ -184,7 +188,7 @@ class OledNavActivity : ComponentActivity() {
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    text = if (state.navigating) NavigationController.formatDistance(state.distanceToNextTurnMeters)
+                                    text = if (state.navigating) NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial)
                                     else "Lights down",
                                     color = Color.White,
                                     fontSize = 24.sp,
@@ -260,6 +264,31 @@ class OledNavActivity : ComponentActivity() {
                     }
                 }
 
+                // Minimal Monochrome OLED Speedometer (bottom-left, amber ring only when over limit)
+                val dispSpeed = NavigationController.formatSpeed(state.speedKmh, useImperial)
+                val unitLabel = if (useImperial) "mph" else "km/h"
+                Surface(
+                    color = Color(0xFF0E0E0E),
+                    shape = CircleShape,
+                    border = BorderStroke(if (overSpeed) 2.dp else 1.dp, if (overSpeed) Color(0xFFFF5A4D) else Color(0xFF2B2B2B)),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 18.dp, bottom = 104.dp)
+                        .offset(x = dx.dp, y = dy.dp)
+                        .size(56.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(
+                            "$dispSpeed",
+                            color = if (overSpeed) Color(0xFFFF5A4D) else Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            lineHeight = 20.sp
+                        )
+                        Text(unitLabel, color = Color(0xFF8E8E8E), fontSize = 9.sp, lineHeight = 11.sp)
+                    }
+                }
+
                 // Bottom ETA bar + 1-tap exit back to Normal Mode
                 val arrivalClock = remember(state.remainingSeconds) {
                     DateFormat.getTimeFormat(context)
@@ -285,7 +314,7 @@ class OledNavActivity : ComponentActivity() {
                         )
                         Text(
                             text = if (state.navigating) {
-                                "${NavigationController.formatDistance(state.remainingDistanceMeters)} · $arrivalClock"
+                                "${NavigationController.formatDistance(state.remainingDistanceMeters, useImperial)} · $arrivalClock"
                             } else "OLED Power Saving",
                             color = Color(0xFF9E9E9E),
                             fontSize = 14.sp

@@ -255,10 +255,17 @@ class NavigationController(
             return 2 * r * atan2(sqrt(s), sqrt(1 - s))
         }
 
-        fun formatDistance(meters: Double): String = when {
-            meters < 1000.0 -> "${(meters / 10.0).roundToInt() * 10} m"
-            else -> String.format(Locale.US, "%.1f km", meters / 1000.0)
+        fun formatDistance(meters: Double, imperial: Boolean = false): String = if (imperial) {
+            val feet = meters * 3.28084
+            if (feet < 1000.0) "${(feet / 50.0).roundToInt() * 50} ft"
+            else String.format(Locale.US, "%.1f mi", meters / 1609.344)
+        } else {
+            if (meters < 1000.0) "${(meters / 10.0).roundToInt() * 10} m"
+            else String.format(Locale.US, "%.1f km", meters / 1000.0)
         }
+
+        fun formatSpeed(kmh: Int, imperial: Boolean): Int =
+            if (imperial) (kmh * 0.621371).roundToInt() else kmh
 
         fun formatDuration(seconds: Double): String {
             val mins = (seconds / 60.0).roundToInt().coerceAtLeast(1)

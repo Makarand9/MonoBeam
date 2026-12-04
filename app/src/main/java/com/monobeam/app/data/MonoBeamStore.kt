@@ -31,6 +31,15 @@ class MonoBeamStore(context: Context) {
     private val _autoUpdateWifiOnly = MutableStateFlow(prefs.getBoolean("auto_update_wifi", true))
     val autoUpdateWifiOnly: StateFlow<Boolean> = _autoUpdateWifiOnly.asStateFlow()
 
+    private val _useImperial = MutableStateFlow(prefs.getBoolean("use_imperial", false))
+    val useImperial: StateFlow<Boolean> = _useImperial.asStateFlow()
+
+    private val _speedWarningEnabled = MutableStateFlow(prefs.getBoolean("speed_warning_enabled", true))
+    val speedWarningEnabled: StateFlow<Boolean> = _speedWarningEnabled.asStateFlow()
+
+    private val _speedLimitKmh = MutableStateFlow(prefs.getInt("speed_limit_kmh", 80))
+    val speedLimitKmh: StateFlow<Int> = _speedLimitKmh.asStateFlow()
+
     private val _savedPlaces = MutableStateFlow(loadSavedPlaces())
     val savedPlaces: StateFlow<List<SavedPlace>> = _savedPlaces.asStateFlow()
 
@@ -56,6 +65,22 @@ class MonoBeamStore(context: Context) {
         val actual = enabled && _tomTomApiKey.value.isNotBlank()
         _liveTrafficEnabled.value = actual
         prefs.edit().putBoolean("live_traffic_enabled", actual).apply()
+    }
+
+    fun setUseImperial(imperial: Boolean) {
+        _useImperial.value = imperial
+        prefs.edit().putBoolean("use_imperial", imperial).apply()
+    }
+
+    fun setSpeedWarningEnabled(enabled: Boolean) {
+        _speedWarningEnabled.value = enabled
+        prefs.edit().putBoolean("speed_warning_enabled", enabled).apply()
+    }
+
+    fun setSpeedLimitKmh(limitKmh: Int) {
+        val clamped = limitKmh.coerceIn(30, 140)
+        _speedLimitKmh.value = clamped
+        prefs.edit().putInt("speed_limit_kmh", clamped).apply()
     }
 
     fun setAutoUpdateWifiOnly(enabled: Boolean) {

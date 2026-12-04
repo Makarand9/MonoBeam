@@ -14,6 +14,12 @@ import android.speech.tts.UtteranceProgressListener
 import com.monobeam.app.R
 import com.monobeam.app.data.MonoBeamStore
 import com.monobeam.app.data.VoiceMode
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class MonoChime { ROUTE_READY, TURN_PROMPT, REROUTE, OLED_TOGGLE, ARRIVE, PACK_DONE }
@@ -27,6 +33,8 @@ class MonoBeamAudio(
     private var tts: TextToSpeech? = TextToSpeech(context, this)
     private var ttsReady = false
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var pendingSpeechJob: Job? = null
     private val soundPool: SoundPool
     private val soundIds = mutableMapOf<MonoChime, Int>()
 
@@ -80,11 +88,20 @@ class MonoBeamAudio(
     fun speak(message: String, chimeFirst: MonoChime? = null) {
         val mode = store.voiceMode.value
         if (mode == VoiceMode.MUTED) return
-        if (chimeFirst != null) playChime(chimeFirst, vibrate = true)
+        pendingSpeechJob?.cancel()
+        if (chimeFirst != null) {
+            playChime(chimeFirst, vibrate = true)
+        }
         if (mode == VoiceMode.CHIMES_ONLY || !ttsReady) return
 
-        requestFocus()
-        tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mb_${System.currentTimeMillis()}")
+        pendingSpeechJob = scope.launch {
+            // Let the stereo glass chime ring cleanly BEFORE voice starts (zero chaotic overlap)
+            if (chimeFirst != null) delay(1150L)
+            if (store.voiceMode.value == VoiceMode.VOICE_AND_CHIMES && ttsReady) {
+                requestFocus()
+                tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mb_${System.currentTimeMillis()}")
+            }
+        }
     }
 
     private fun pulseHaptic(chime: MonoChime) {
