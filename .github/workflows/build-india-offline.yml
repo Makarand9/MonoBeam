@@ -113,7 +113,7 @@ jobs:
           cfg = """graphhopper:
             datareader.file: work/region.osm.pbf
             graph.location: work/graph-cache
-            graph.encoded_values: car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country
+            graph.encoded_values: car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout
             profiles:
               - name: car
                 custom_model_files: [car.json]
@@ -180,3 +180,4 @@ jobs:
             "out/${{ matrix.slug }}-routing.zip" \
             "out/${{ matrix.slug }}-w10m-graph.txt" \
             --repo "${{ github.repository }}" --clobber
+            
