@@ -1300,10 +1300,11 @@ private fun WatchMapScreen(
             val orient = FloatArray(3)
             var lastApplied = 0L
             val listener = object : SensorEventListener {
-                override fun onSensorChanged(ev: SensorEvent) {
+                override fun onSensorChanged(ev: SensorEvent?) {
+                    val vals = ev?.values ?: return
                     val now = System.currentTimeMillis()
                     if (now - lastApplied < 110L) return
-                    SensorManager.getRotationMatrixFromVector(rotMat, ev.values)
+                    SensorManager.getRotationMatrixFromVector(rotMat, vals)
                     SensorManager.getOrientation(rotMat, orient)
                     val az = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0)
                     lastApplied = now

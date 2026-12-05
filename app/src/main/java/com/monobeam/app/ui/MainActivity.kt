@@ -202,6 +202,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
             Triple(3, "settings", Icons.Default.Tune)
         )
     }
+    var showTimeline by remember { mutableStateOf(false) }
     val showPortraitBottomBar = !isLandscape && !navState.navigating && !(activeTab == 0 && navState.selectedPlace != null)
 
     BackHandler(enabled = activeTab != 0) {
@@ -682,10 +683,11 @@ private fun MapTabScreen(
             val orient = FloatArray(3)
             var lastApplied = 0L
             val listener = object : SensorEventListener {
-                override fun onSensorChanged(ev: SensorEvent) {
+                override fun onSensorChanged(ev: SensorEvent?) {
+                    val vals = ev?.values ?: return
                     val now = System.currentTimeMillis()
                     if (now - lastApplied < 90L) return
-                    SensorManager.getRotationMatrixFromVector(rotMat, ev.values)
+                    SensorManager.getRotationMatrixFromVector(rotMat, vals)
                     SensorManager.getOrientation(rotMat, orient)
                     val azimuthDeg = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0)
                     lastApplied = now

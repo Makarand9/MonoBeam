@@ -20,10 +20,11 @@ object MonoBeamStyles {
         context: Context,
         theme: MapTheme,
         offlinePmtilesFile: File?,
-        liveTrafficEnabled: Boolean = false,
-        tomTomApiKey: String = ""
+        tomTomApiKey: String = "",
+        showLiveTraffic: Boolean = false,
+        isOnline: Boolean = isDeviceOnline(context)
     ): String {
-        val isDark = theme == MapTheme.DARK
+        val isDark = theme == MapTheme.DARK_MONO
         val bg = if (isDark) "#000000" else "#F7F7F5"
         val park = if (isDark) "#07090B" else "#EAEAE6"
         val water = if (isDark) "#0B0F14" else "#D8DEE4"
@@ -40,7 +41,6 @@ object MonoBeamStyles {
         val trafficSlow = if (isDark) "#C8922E" else "#B87A14"
         val trafficJam = if (isDark) "#FFB000" else "#D98200"
 
-        val isOnline = isDeviceOnline(context)
         val useOffline = !isOnline && offlinePmtilesFile != null && offlinePmtilesFile.exists()
         val vectorSource = if (useOffline) {
             "\"url\": \"pmtiles://file://${offlinePmtilesFile!!.absolutePath}\""
@@ -49,7 +49,7 @@ object MonoBeamStyles {
         }
 
         val hasKey = isOnline && tomTomApiKey.isNotBlank()
-        val hasTraffic = liveTrafficEnabled && hasKey
+        val hasTraffic = showLiveTraffic && hasKey
 
         // TomTom Free Vector Tiles (200K/mo) enrichment when online + key set (auto-falls back to OpenFreeMap / .pmtiles if quota exhausted)
         val tomTomVectorSources = if (hasKey) {
