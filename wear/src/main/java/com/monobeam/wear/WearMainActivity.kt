@@ -192,6 +192,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WearMonoBeamRoot(
     wearAudio: WearAudio,

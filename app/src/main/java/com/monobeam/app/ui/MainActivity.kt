@@ -879,23 +879,7 @@ private fun MapTabScreen(
                                         onSearch = {
                                             keyboardController?.hide()
                                             focusManager.clearFocus()
-                                            if (nearbyStatus != null) {
-                        Spacer(Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ) {
-                            Text(
-                                nearbyStatus ?: "",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Light,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
-                            )
-                        }
-                    }
-                    if (searchResults.isNotEmpty()) {
+                                            if (searchResults.isNotEmpty()) {
                                                 val first = searchResults.first()
                                                 searchQuery = first.name
                                                 searchResults = emptyList()
