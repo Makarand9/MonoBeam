@@ -262,7 +262,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                             liveTraffic = liveTraffic,
                             tomTomKey = tomTomKey,
                             activeTab = activeTab,
-                            onSelectTab = { activeTab = it }, onOpenTimeline = { showTimeline = true }
+                            onSelectTab = { showTimeline = false; activeTab = it }, onOpenTimeline = { showTimeline = true }
                         )
                         1 -> OfflineMapsScreen(app, onNextTab = { activeTab = 2 })
                         2 -> SavedPlacesScreen(app, onNextTab = { activeTab = 3 }, onOpenTimeline = { showTimeline = true }) { place ->
@@ -350,15 +350,18 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
 
 
             if (showTimeline) {
-                TimelineScreen(
-                    app = app,
-                    onClose = { showTimeline = false },
-                    onNavigateTo = { res ->
-                        showTimeline = false
-                        activeTab = 0
-                        app.navController.selectDestination(res)
-                    }
-                )
+                BackHandler(enabled = true) { showTimeline = false }
+                Box(Modifier.fillMaxSize().padding(bottom = if (showPortraitBottomBar) 56.dp else 0.dp)) {
+                    TimelineScreen(
+                        app = app,
+                        onClose = { showTimeline = false },
+                        onNavigateTo = { res ->
+                            showTimeline = false
+                            activeTab = 0
+                            app.navController.selectDestination(res)
+                        }
+                    )
+                }
             }
 
             // Portrait: Razor-slim pure Metro bottom App Bar (supports tap OR horizontal swipe!)
@@ -400,7 +403,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                                     .fillMaxHeight()
                                     .padding(vertical = 6.dp, horizontal = 3.dp)
                                     .background(pillBg, RoundedCornerShape(6.dp))
-                                    .clickable { activeTab = idx },
+                                    .clickable { showTimeline = false; activeTab = idx },
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -615,9 +618,31 @@ private fun MapTabScreen(
         onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
     }
 
-    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline) {
+    var tomTomQuotaOk by remember(tomTomKey, isOnline) { mutableStateOf(tomTomKey.isNotBlank() && isOnline) }
+    LaunchedEffect(tomTomKey, isOnline) {
+        if (tomTomKey.isBlank() || !isOnline) {
+            tomTomQuotaOk = false
+        } else {
+            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val url = java.net.URL("https://api.tomtom.com/map/1/tile/basic/main/12/2904/1816.pbf?key=${tomTomKey.trim()}")
+                    val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 4500
+                        readTimeout = 4500
+                        requestMethod = "GET"
+                    }
+                    val code = conn.responseCode
+                    conn.disconnect()
+                    code in 200..299
+                }.getOrDefault(false)
+            }
+            tomTomQuotaOk = ok
+        }
+    }
+
+    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk) {
         MonoBeamStyles.buildNormalStyleUri(
-            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline
+            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk
         )
     }
 
@@ -1731,7 +1756,7 @@ private fun MapTabScreen(
                     .align(Alignment.BottomEnd)
                     .padding(end = 14.dp, bottom = if (isLandscape) 18.dp else 72.dp)
                     .size(46.dp)
-                    .background(Color(0xE614171D), RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(10.dp))
                     .clickable {
                         originQuery = ""
                         destQuery = ""
@@ -1741,7 +1766,7 @@ private fun MapTabScreen(
                         showDirectionsPlanner = true
                     }
             ) {
-                Icon(Icons.Default.Directions, "Directions", tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.Directions, "Directions", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
             }
         }
 
