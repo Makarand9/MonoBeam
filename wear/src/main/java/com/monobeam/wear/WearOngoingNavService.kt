@@ -20,10 +20,14 @@ class WearOngoingNavService : Service() {
         val etaClock = intent?.getStringExtra("eta_clock").orEmpty().ifBlank { "--:--" }
         val instruction = intent?.getStringExtra("instruction").orEmpty().ifBlank { "Navigating" }
 
-        val channelId = "monobeam_ongoing_nav"
+        val channelId = "monobeam_ongoing_nav_v2"
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val ch = NotificationChannel(channelId, "Active navigation", NotificationManager.IMPORTANCE_LOW)
+            val ch = NotificationChannel(channelId, "Active navigation", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
             nm.createNotificationChannel(ch)
         }
 
@@ -37,21 +41,23 @@ class WearOngoingNavService : Service() {
         )
 
         val notifBuilder = NotificationCompat.Builder(this, channelId)
-            .setSmallIcon(android.R.drawable.ic_menu_directions)
-            .setContentTitle("ETA $etaClock")
+            .setSmallIcon(R.drawable.ic_wear_nav_arrow)
+            .setContentTitle("$etaClock ETA")
             .setContentText(instruction)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)
             .setContentIntent(pi)
 
         runCatching {
             val ongoingStatus = Status.Builder()
-                .addTemplate("ETA #time#")
+                .addTemplate("#time# ETA")
                 .addPart("time", Status.TextPart(etaClock))
                 .build()
             val ongoingActivity = OngoingActivity.Builder(applicationContext, NOTIF_ID, notifBuilder)
-                .setAnimatedIcon(android.R.drawable.ic_menu_directions)
-                .setStaticIcon(android.R.drawable.ic_menu_directions)
+                .setAnimatedIcon(R.drawable.ic_wear_nav_arrow)
+                .setStaticIcon(R.drawable.ic_wear_nav_arrow)
                 .setTouchIntent(pi)
                 .setStatus(ongoingStatus)
                 .build()
@@ -59,14 +65,26 @@ class WearOngoingNavService : Service() {
         }
 
         val notification = notifBuilder.build()
-        runCatching {
+        val startedFg = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             } else {
                 startForeground(NOTIF_ID, notification)
             }
+            true
+        }.getOrDefault(false)
+        if (!startedFg) {
+            runCatching { nm.notify(NOTIF_ID, notification) }
         }
         return START_STICKY
+    }
+
+    override fun onDestroy() {
+        runCatching {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.cancel(NOTIF_ID)
+        }
+        super.onDestroy()
     }
 
     companion object {
@@ -89,6 +107,8 @@ class WearOngoingNavService : Service() {
         fun stop(context: Context) {
             runCatching {
                 context.stopService(Intent(context, WearOngoingNavService::class.java))
+                val nm = context.getSystemService(NotificationManager::class.java)
+                nm.cancel(NOTIF_ID)
             }
         }
     }

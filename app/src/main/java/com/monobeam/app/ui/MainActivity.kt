@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -159,6 +160,10 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
         )
     }
     val showNavChrome = !navState.navigating && !(activeTab == 0 && navState.selectedPlace != null)
+
+    BackHandler(enabled = activeTab != 0) {
+        activeTab = 0
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -444,6 +449,20 @@ private fun MapTabScreen(
         }
     }
 
+    var hasAutoCentered by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = searchFocused || searchResults.isNotEmpty() || searchQuery.isNotEmpty()) {
+        searchQuery = ""
+        searchResults = emptyList()
+        searchFocused = false
+        keyboardController?.hide()
+        focusManager.clearFocus()
+    }
+
+    BackHandler(enabled = state.selectedPlace != null && !state.navigating && !searchFocused && searchResults.isEmpty()) {
+        app.navController.clearDestination()
+    }
+
     LaunchedEffect(state.currentLocation, state.route, state.navigating, mapRef) {
         val m = mapRef ?: return@LaunchedEffect
         val loc = state.currentLocation
@@ -452,6 +471,7 @@ private fun MapTabScreen(
                 Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat))
             )
             if (state.navigating) {
+                hasAutoCentered = true
                 m.animateCamera(
                     CameraUpdateFactory.newCameraPosition(
                         CameraPosition.Builder()
@@ -461,6 +481,11 @@ private fun MapTabScreen(
                             .tilt(if (tilted) 45.0 else 0.0)
                             .build()
                     ), 500
+                )
+            } else if (!hasAutoCentered && state.selectedPlace == null) {
+                hasAutoCentered = true
+                m.animateCamera(
+                    CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 15.5), 450
                 )
             }
         }
@@ -482,10 +507,19 @@ private fun MapTabScreen(
                         mapRef = m
                         m.uiSettings.isLogoEnabled = false
                         m.uiSettings.isAttributionEnabled = false
-                        m.cameraPosition = CameraPosition.Builder()
-                            .target(LatLng(19.8762, 75.3433))
-                            .zoom(11.5)
-                            .build()
+                        val initialLoc = state.currentLocation
+                        if (initialLoc != null) {
+                            hasAutoCentered = true
+                            m.cameraPosition = CameraPosition.Builder()
+                                .target(LatLng(initialLoc.lat, initialLoc.lon))
+                                .zoom(15.5)
+                                .build()
+                        } else {
+                            m.cameraPosition = CameraPosition.Builder()
+                                .target(LatLng(20.5937, 78.9629))
+                                .zoom(4.5)
+                                .build()
+                        }
                         m.addOnMapClickListener { latLng ->
                             val screenPt = m.projection.toScreenLocation(latLng)
                             val hit = m.queryRenderedFeatures(screenPt, "poi-labels", "place-labels").firstOrNull()

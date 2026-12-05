@@ -240,9 +240,13 @@ private fun WearMonoBeamRoot(
         }
     }
     // Physical Back button / swipe-right in OLED mode exits OLED back to Normal Dark mode first (never closes app!)
-    BackHandler(enabled = screen == WatchScreen.MAP && mapMode == WatchMapMode.OLED) {
-        mapMode = WatchMapMode.DARK
-        prefs.edit().putString("watch_map_mode", WatchMapMode.DARK.name).apply()
+    BackHandler(enabled = screen != WatchScreen.HUB) {
+        if (screen == WatchScreen.MAP && mapMode == WatchMapMode.OLED) {
+            mapMode = WatchMapMode.DARK
+            prefs.edit().putString("watch_map_mode", WatchMapMode.DARK.name).apply()
+        } else {
+            screen = WatchScreen.HUB
+        }
     }
     LaunchedEffect(incomingVoiceCue) {
         val cue = incomingVoiceCue ?: return@LaunchedEffect
@@ -269,10 +273,21 @@ private fun WearMonoBeamRoot(
     ) { onRequestGps() }
 
     LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+        val hasFine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        val needNotif = android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        if (hasFine) {
             onRequestGps()
-        } else {
-            permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+        if (!hasFine || needNotif) {
+            val perms = buildList {
+                if (!hasFine) {
+                    add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                }
+                if (needNotif) add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            permLauncher.launch(perms.toTypedArray())
         }
     }
 
@@ -290,13 +305,30 @@ private fun WearMonoBeamRoot(
                 val origin = currentLatLng ?: LatLng(19.8762, 75.3433)
                 val pts = routeOnWatch(http, origin, dest.second)
                 recentPlaces = saveWatchRecentPlace(prefs, dest.first, dest.second.latitude, dest.second.longitude)
-                watchRoutePts = pts.ifEmpty { listOf(origin, dest.second) }
+                val routeList = pts.ifEmpty { listOf(origin, dest.second) }
+                watchRoutePts = routeList
+                val newSid = java.util.UUID.randomUUID().toString()
+                val distMeters = origin.distanceTo(dest.second)
+                val estSec = (distMeters / 11.0).coerceAtLeast(60.0)
+                val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+                    .format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
+                val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
+                val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
+                val distLbl = if (distMeters < 1000.0) "${distMeters.toInt()} m" else String.format(java.util.Locale.US, "%.1f km", distMeters / 1000.0)
                 WearNavBus.state.value = WearNavState(
                     navigating = true,
                     instruction = "Head to ${dest.first}",
-                    distance = "All set",
-                    modifier = "straight"
+                    distance = distLbl,
+                    remaining = durLbl,
+                    modifier = "straight",
+                    sessionId = newSid,
+                    destination = dest.first,
+                    etaClock = etaClk,
+                    remainingDist = distLbl,
+                    syncedWithPhone = true
                 )
+                WearOngoingNavService.startOrUpdate(context, etaClk, "Head to ${dest.first}")
+                WearNavBus.sendWatchStartToPhone(context, newSid, dest.first, dest.second.latitude, dest.second.longitude, "DRIVE", routeList)
                 // Chime FIRST, then clean 1.15s pause, then Voice!
                 wearAudio.speakWithChime("All set. Heading to ${dest.first}.", voiceMode, isRouteStart = true)
             } else {
