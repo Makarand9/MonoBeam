@@ -59,11 +59,11 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
           df -h
 
-      - name: Set up Java 21
+      - name: Set up Java 25 (for Planetiler)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       - name: Install osmium-tool, osmium python package, zip
         run: |
@@ -97,6 +97,12 @@ jobs:
             --maxzoom=14 \
             --force
           ls -lh "out/${{ matrix.slug }}-tiles.pmtiles"
+
+      - name: Set up Java 21 (for GraphHopper 9.1)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
 
       - name: Build GraphHopper 9.1 offline routing graph (Android)
         run: |
