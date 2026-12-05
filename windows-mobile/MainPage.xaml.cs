@@ -84,6 +84,7 @@ namespace MonoBeamW10M
             Current = this;
             this.InitializeComponent();
             this.SizeChanged += MainPage_SizeChanged;
+            Windows.UI.Core.SystemNavigationManager.GetForCurrentView().BackRequested += MainPage_BackRequested;
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
             LoadSettings();
             ApplyThemeAndLoadMap();
@@ -1263,12 +1264,16 @@ namespace MonoBeamW10M
         private void TabMap_Click(object sender, RoutedEventArgs e)
         {
             MapTab.Visibility = Visibility.Visible; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
+        
+            ApplyOrientationChrome();
         }
 
         private void TabOffline_Click(object sender, RoutedEventArgs e)
         {
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
             ShowOfflineLevel(0);
+        
+            ApplyOrientationChrome();
         }
 
         private void TabSaved_Click(object sender, RoutedEventArgs e)
@@ -1277,6 +1282,8 @@ namespace MonoBeamW10M
             SavedListView.ItemsSource = null;
             SavedListView.ItemsSource = _savedPlaces;
             SavedStatusText.Text = _savedPlaces.Count == 0 ? "Tap Save on any place to keep it here." : (_savedPlaces.Count + " saved place(s)");
+        
+            ApplyOrientationChrome();
         }
 
         private async void SavedListView_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1305,6 +1312,8 @@ namespace MonoBeamW10M
         private void TabSettings_Click(object sender, RoutedEventArgs e)
         {
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
+        
+            ApplyOrientationChrome();
         }
 
         private void OfflineBrowseWorld_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(1); }
@@ -1588,6 +1597,40 @@ namespace MonoBeamW10M
         private void PivotToMap_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabMap_Click(sender, null); }
         private void PivotToSaved_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabSaved_Click(sender, null); }
         private void PivotToSettings_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabSettings_Click(sender, null); }
+
+
+        private void MainPage_BackRequested(object sender, Windows.UI.Core.BackRequestedEventArgs e)
+        {
+            if (OledOverlay.Visibility == Visibility.Visible)
+            {
+                ExitOled_Click(this, null);
+                e.Handled = true;
+                return;
+            }
+            if (QuickVoiceOverlay.Visibility == Visibility.Visible)
+            {
+                QuickVoiceOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+                return;
+            }
+            if (LandscapeLeftDrawer.Visibility == Visibility.Visible || _rightFanExpanded)
+            {
+                CloseLandscapeDrawers();
+                e.Handled = true;
+                return;
+            }
+            if (MapTab.Visibility != Visibility.Visible)
+            {
+                TabMap_Click(this, null);
+                e.Handled = true;
+                return;
+            }
+            if (RouteCard.Visibility == Visibility.Visible && ActiveNavBottomBar.Visibility != Visibility.Visible)
+            {
+                RouteCard.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+            }
+        }
 
 }
 }
