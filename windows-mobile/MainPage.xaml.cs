@@ -878,9 +878,9 @@ namespace MonoBeamW10M
                     if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("elements")) continue;
                     var elems = root.GetNamedArray("elements");
                     var scored = new List<Tuple<double, PlaceItem>>();
-                    for (uint i = 0; i < elems.Count; i++)
+                    for (int i = 0; i < elems.Count; i++)
                     {
-                        var el = elems.GetObjectAt(i);
+                        var el = elems.GetObjectAt((uint)i);
                         double lat = el.ContainsKey("lat") ? el.GetNamedNumber("lat", double.NaN) : double.NaN;
                         double lon = el.ContainsKey("lon") ? el.GetNamedNumber("lon", double.NaN) : double.NaN;
                         if ((double.IsNaN(lat) || double.IsNaN(lon)) && el.ContainsKey("center"))
