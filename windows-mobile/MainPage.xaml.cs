@@ -200,7 +200,7 @@ namespace MonoBeamW10M
                 NativeGpsDot.Fill = new SolidColorBrush(Color.FromArgb(255, 17, 19, 22));
                 NativeGpsDot.Stroke = new SolidColorBrush(Colors.White);
             }
-            if (_tileEngine != null) _tileEngine.TomTomApiKey = GetTomTomKey();
+            if (_tiles != null) _tiles.TomTomApiKey = GetTomTomKey();
             SyncMapStateToJs();
         }
 
