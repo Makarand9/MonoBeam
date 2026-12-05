@@ -174,7 +174,13 @@
                         <Button Grid.Column="2" Content="GPS" Click="ResetStartToGps_Click" Background="#262A30" Foreground="White" FontSize="12" Margin="4,0,0,0" Padding="8,5" />
                     </Grid>
                     <TextBlock x:Name="RouteTitleText" Text="Destination" Foreground="White" FontSize="18" FontWeight="Light" />
-                    <TextBlock x:Name="RouteMetaText" Text="Working out the best way there" Foreground="#B0B6BE" FontSize="13" Margin="0,2,0,8" />
+                    <TextBlock x:Name="RouteMetaText" Text="Working out the best way there" Foreground="#B0B6BE" FontSize="13" Margin="0,2,0,6" />
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                        <Button x:Name="SetHomeBtn" Content="set home" Click="SetHomeFromSelected_Click"
+                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" Padding="0,2,12,2" />
+                        <Button x:Name="SetWorkBtn" Content="set work" Click="SetWorkFromSelected_Click"
+                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" Padding="0,2,12,2" />
+                    </StackPanel>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
@@ -304,7 +310,17 @@
                     <TextBlock Text="settings" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToSettings_Tapped" />
                 </StackPanel>
             </StackPanel>
-                <TextBlock x:Name="SavedStatusText" Text="No saved places yet. Search a spot and tap Save to keep it here."
+                <Grid Margin="0,10,0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Button x:Name="HomeShortcutBtn" Grid.Column="0" Content="home · hold to set" Click="HomeShortcut_Click" Holding="HomeShortcut_Holding" RightTapped="HomeShortcut_RightTapped"
+                            HorizontalAlignment="Stretch" Margin="0,0,6,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="13" FontWeight="Light" Padding="8,10" />
+                    <Button x:Name="WorkShortcutBtn" Grid.Column="1" Content="work · hold to set" Click="WorkShortcut_Click" Holding="WorkShortcut_Holding" RightTapped="WorkShortcut_RightTapped"
+                            HorizontalAlignment="Stretch" Margin="6,0,0,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="13" FontWeight="Light" Padding="8,10" />
+                </Grid>
+                <TextBlock x:Name="SavedStatusText" Text="No saved places yet. Search a spot or hold Home/Work to save here."
                            Foreground="#9FA6B0" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0" />
             </StackPanel>
             <ListView x:Name="SavedListView" Grid.Row="1" SelectionChanged="SavedListView_SelectionChanged" />

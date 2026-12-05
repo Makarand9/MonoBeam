@@ -1069,6 +1069,115 @@ namespace MonoBeamW10M
             }
         }
 
+
+        private void UpdateHomeWorkButtons()
+        {
+            try
+            {
+                var local = ApplicationData.Current.LocalSettings.Values;
+                string hName = local.ContainsKey("home_name") ? (local["home_name"] as string) : null;
+                string wName = local.ContainsKey("work_name") ? (local["work_name"] as string) : null;
+                if (HomeShortcutBtn != null) HomeShortcutBtn.Content = !string.IsNullOrEmpty(hName) ? ("home · " + hName.ToLowerInvariant()) : "set home · hold";
+                if (WorkShortcutBtn != null) WorkShortcutBtn.Content = !string.IsNullOrEmpty(wName) ? ("work · " + wName.ToLowerInvariant()) : "set work · hold";
+            }
+            catch { }
+        }
+
+        private void SaveHomeCoordinates(string name, double lat, double lon)
+        {
+            var local = ApplicationData.Current.LocalSettings.Values;
+            local["home_name"] = string.IsNullOrEmpty(name) ? "Home" : name;
+            local["home_lat"] = lat;
+            local["home_lon"] = lon;
+            UpdateHomeWorkButtons();
+        }
+
+        private void SaveWorkCoordinates(string name, double lat, double lon)
+        {
+            var local = ApplicationData.Current.LocalSettings.Values;
+            local["work_name"] = string.IsNullOrEmpty(name) ? "Work" : name;
+            local["work_lat"] = lat;
+            local["work_lon"] = lon;
+            UpdateHomeWorkButtons();
+        }
+
+        private void SetHomeFromSelected_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedPlace == null) return;
+            SaveHomeCoordinates(_selectedPlace.Name, _selectedPlace.Lat, _selectedPlace.Lon);
+            RouteMetaText.Text = "Saved as Home";
+        }
+
+        private void SetWorkFromSelected_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedPlace == null) return;
+            SaveWorkCoordinates(_selectedPlace.Name, _selectedPlace.Lat, _selectedPlace.Lon);
+            RouteMetaText.Text = "Saved as Work";
+        }
+
+        private async void RouteToHomeOrWork(string prefix, string fallbackLabel)
+        {
+            var local = ApplicationData.Current.LocalSettings.Values;
+            if (!local.ContainsKey(prefix + "_lat") || !local.ContainsKey(prefix + "_lon"))
+            {
+                SavedStatusText.Text = "Press and hold " + fallbackLabel + " to save your current location.";
+                return;
+            }
+            double lat = Convert.ToDouble(local[prefix + "_lat"]);
+            double lon = Convert.ToDouble(local[prefix + "_lon"]);
+            string name = (local[prefix + "_name"] as string) ?? fallbackLabel;
+            var item = new PlaceItem { Name = name, Lat = lat, Lon = lon };
+            TabMap_Click(this, new RoutedEventArgs());
+            _selectedPlace = item;
+            _viewLat = item.Lat;
+            _viewLon = item.Lon;
+            _zoom = 14;
+            SyncMapStateToJs();
+            RouteCard.Visibility = Visibility.Visible;
+            RouteTitleText.Text = item.Name;
+            RouteMetaText.Text = "Working out the best way there";
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
+            if (_currentRoute != null)
+            {
+                SyncMapStateToJs();
+                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
+            }
+            else RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
+        }
+
+        private void HomeShortcut_Click(object sender, RoutedEventArgs e) { RouteToHomeOrWork("home", "Home"); }
+        private void WorkShortcut_Click(object sender, RoutedEventArgs e) { RouteToHomeOrWork("work", "Work"); }
+
+        private void HomeShortcut_Holding(object sender, Windows.UI.Xaml.Input.HoldingRoutedEventArgs e)
+        {
+            if (e.HoldingState == Windows.UI.Input.HoldingState.Started)
+            {
+                SaveHomeCoordinates("Home", _curLat, _curLon);
+                SavedStatusText.Text = "Home saved to your current location.";
+            }
+        }
+
+        private void HomeShortcut_RightTapped(object sender, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+        {
+            SaveHomeCoordinates("Home", _curLat, _curLon);
+            SavedStatusText.Text = "Home saved to your current location.";
+        }
+
+        private void WorkShortcut_Holding(object sender, Windows.UI.Xaml.Input.HoldingRoutedEventArgs e)
+        {
+            if (e.HoldingState == Windows.UI.Input.HoldingState.Started)
+            {
+                SaveWorkCoordinates("Work", _curLat, _curLon);
+                SavedStatusText.Text = "Work saved to your current location.";
+            }
+        }
+
+        private void WorkShortcut_RightTapped(object sender, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+        {
+            SaveWorkCoordinates("Work", _curLat, _curLon);
+            SavedStatusText.Text = "Work saved to your current location.";
+        }
+
         private void SaveCurrentPlace_Click(object sender, RoutedEventArgs e)
         {
             if (_selectedPlace == null) return;
@@ -1278,6 +1387,7 @@ namespace MonoBeamW10M
 
         private void TabSaved_Click(object sender, RoutedEventArgs e)
         {
+            UpdateHomeWorkButtons();
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Visible; SettingsTab.Visibility = Visibility.Collapsed;
             SavedListView.ItemsSource = null;
             SavedListView.ItemsSource = _savedPlaces;
