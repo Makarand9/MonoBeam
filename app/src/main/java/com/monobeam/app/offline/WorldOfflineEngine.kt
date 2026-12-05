@@ -215,9 +215,9 @@ object WorldOfflineEngine {
         val syntheticPack = WorldCountryPack(
             slug = slug,
             displayName = displayName,
-            region = "Offline",
+            continent = "Offline",
             country = displayName,
-            capital = displayName,
+            state = displayName,
             minLat = bbox[0],
             minLon = bbox[1],
             maxLat = bbox[2],
