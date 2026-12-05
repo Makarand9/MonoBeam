@@ -228,7 +228,7 @@ object SyncRoomManager {
                 while (ifaces != null && ifaces.hasMoreElements()) {
                     val ni = ifaces.nextElement()
                     if (ni.isLoopback || !ni.isUp) continue
-                    for (ia in ni.interfaceAddresses) {
+                    for (ia in ni.interfaceAddresses.orEmpty()) {
                         val bcast = ia.broadcast ?: continue
                         runCatching {
                             sock.send(DatagramPacket(data, data.size, bcast, LAN_PORT))
@@ -247,7 +247,7 @@ object SyncRoomManager {
             if (!adapter.isEnabled) return
             val line = (jsonStr + "
 ").toByteArray(Charsets.UTF_8)
-            for (dev in adapter.bondedDevices) {
+            for (dev in adapter.bondedDevices.orEmpty()) {
                 val name = dev.name.orEmpty().lowercase()
                 if (name.contains("lumia") || name.contains("windows") || name.contains("nokia") || name.contains("phone")) {
                     runCatching {
