@@ -1137,7 +1137,7 @@ namespace MonoBeamW10M
 
         private async void LocateMe_Click(object sender, RoutedEventArgs e)
         {
-            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long nowMs = TimelineService.NowUnixMs();
             if (_compassHeadingMode)
             {
                 DisableCompassHeadingMode();
@@ -1564,7 +1564,7 @@ namespace MonoBeamW10M
         {
             if (_navigating && _selectedPlace != null && _navStartedAtMs > 0)
             {
-                long endMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                long endMs = TimelineService.NowUnixMs();
                 int durMin = Math.Max(1, (int)((endMs - _navStartedAtMs) / 60000L));
                 _timeline.RecordTrip(_selectedPlace.Name, _selectedPlace.Subtitle, _selectedPlace.Lat, _selectedPlace.Lon, _navStartDistKm, durMin, _travelMode, _navStartedAtMs, endMs, durMin / 2);
                 _navStartedAtMs = 0;
@@ -1593,7 +1593,7 @@ namespace MonoBeamW10M
             if (!_navigating && _currentRoute != null)
             {
                 _navigating = true;
-                _navStartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                _navStartedAtMs = TimelineService.NowUnixMs();
                 _navStartDistKm = _currentRoute.TotalDistanceMeters / 1000.0;
                 _stepIndex = 0;
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
@@ -1879,7 +1879,7 @@ namespace MonoBeamW10M
         private async void UpdateLiveGuidance(double lat, double lon)
         {
             if (_currentRoute == null || _selectedPlace == null) return;
-            long nowSnap = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long nowSnap = TimelineService.NowUnixMs();
             if (nowSnap - _lastSnapToRoadMs >= 45000L && (_lastSnapLat == 0.0 || HaversineMeters(_lastSnapLat, _lastSnapLon, lat, lon) >= 250.0))
             {
                 _lastSnapToRoadMs = nowSnap;

@@ -39,6 +39,11 @@ namespace MonoBeamW10M.Services
 
     public class TimelineService
     {
+        private static readonly DateTime UnixEpochUtc = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        public static long NowUnixMs() { return (long)(DateTime.UtcNow - UnixEpochUtc).TotalMilliseconds; }
+        public static DateTime LocalFromUnixMs(long ms) { return UnixEpochUtc.AddMilliseconds(ms).ToLocalTime(); }
+        public static DateTime UtcFromUnixMs(long ms) { return UnixEpochUtc.AddMilliseconds(ms); }
+
         private readonly string _entriesPath;
         private readonly string _fuelPath;
         public List<TimelineEntryItem> Entries { get; private set; }
@@ -129,7 +134,7 @@ namespace MonoBeamW10M.Services
 
         public int ManualDeleteOlderThan(int months)
         {
-            long cutoff = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - ((long)months * 30L * 24L * 3600L * 1000L);
+            long cutoff = NowUnixMs() - ((long)months * 30L * 24L * 3600L * 1000L);
             int before = Entries.Count;
             Entries.RemoveAll(x => x.EndMs < cutoff);
             SaveEntries();
@@ -142,7 +147,7 @@ namespace MonoBeamW10M.Services
             FuelLogs.Add(new FuelFillUpItem
             {
                 Id = Guid.NewGuid().ToString("N"),
-                TimestampMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                TimestampMs = NowUnixMs(),
                 OdometerKm = odometerKm,
                 Liters = liters,
                 TotalCostInr = totalCostInr
@@ -177,17 +182,17 @@ namespace MonoBeamW10M.Services
 
         public static string DateKeyFromMs(long ms)
         {
-            return DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            return LocalFromUnixMs(ms).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         public static string TimeFromMs(long ms)
         {
-            return DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
+            return LocalFromUnixMs(ms).ToString("HH:mm", CultureInfo.InvariantCulture);
         }
 
         public static string DateTimeShortFromMs(long ms)
         {
-            return DateTimeOffset.FromUnixTimeMilliseconds(ms).ToLocalTime().ToString("d MMM \u00B7 HH:mm", CultureInfo.InvariantCulture);
+            return LocalFromUnixMs(ms).ToString("d MMM \u00B7 HH:mm", CultureInfo.InvariantCulture);
         }
 
         private string ExtractCity(string subtitle, string fallback)
@@ -208,7 +213,7 @@ namespace MonoBeamW10M.Services
                 string safeName = (e.PlaceName ?? "").Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
                 string descRaw = (e.Summary ?? "") + (string.IsNullOrWhiteSpace(e.Note) ? "" : (" - " + e.Note));
                 string safeDesc = descRaw.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
-                string iso = DateTimeOffset.FromUnixTimeMilliseconds(e.StartMs).UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
+                string iso = UtcFromUnixMs(e.StartMs).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
                 sb.AppendFormat(CultureInfo.InvariantCulture, "  <wpt lat=\"{0}\" lon=\"{1}\"><time>{2}</time><name>{3}</name><desc>{4}</desc></wpt>\n", e.Lat, e.Lon, iso, safeName, safeDesc);
             }
             sb.AppendLine("</gpx>");
