@@ -754,8 +754,7 @@ namespace MonoBeamW10M
                             await sock.ConnectAsync(rfcomm.ConnectionHostName, rfcomm.ConnectionServiceName, SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
                             using (var writer = new DataWriter(sock.OutputStream))
                             {
-                                writer.WriteString(jsonStr + "
-");
+                                writer.WriteString(jsonStr + "\n");
                                 await writer.StoreAsync();
                             }
                         }
