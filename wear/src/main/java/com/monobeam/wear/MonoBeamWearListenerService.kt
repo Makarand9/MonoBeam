@@ -417,6 +417,7 @@ class MonoBeamWearListenerService : WearableListenerService() {
             .setAutoCancel(true)
             .build()
         runCatching { nm.notify(1001, notif) }
+        runCatching { startActivity(launchIntent) }
     }
 
     private fun decodePolyline(encoded: String): List<LatLng> {

@@ -205,6 +205,13 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     var showTimeline by remember { mutableStateOf(false) }
     val showPortraitBottomBar = !isLandscape && !navState.navigating && !(activeTab == 0 && navState.selectedPlace != null)
 
+    LaunchedEffect(navState.navigating) {
+        if (navState.navigating) {
+            showTimeline = false
+            activeTab = 0
+        }
+    }
+
     BackHandler(enabled = activeTab != 0) {
         activeTab = 0
     }

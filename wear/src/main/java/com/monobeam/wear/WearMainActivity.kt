@@ -294,8 +294,8 @@ private fun WearMonoBeamRoot(
         }
     }
 
-    LaunchedEffect(openMapSignal) {
-        if (openMapSignal > 0) screen = WatchScreen.MAP
+    LaunchedEffect(openMapSignal, nav.navigating) {
+        if (openMapSignal > 0 || nav.navigating) screen = WatchScreen.MAP
     }
     LaunchedEffect(screen) {
         if (screen != WatchScreen.MAP) onMapReady(null)
