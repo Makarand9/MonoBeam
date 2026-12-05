@@ -62,16 +62,16 @@
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="NavTurnArrowText" Text="&#x21B0;" Foreground="White" FontSize="34" FontWeight="Bold"
+                    <TextBlock x:Name="NavTurnArrowText" Text="&#x21B0;" Foreground="White" FontSize="34" FontWeight="Light"
                                VerticalAlignment="Center" Margin="2,0,14,0" />
                     <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Bold" />
+                        <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Light" />
                         <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,8" />
                         <Border HorizontalAlignment="Left" Background="#14171B" BorderThickness="0" CornerRadius="4" Padding="10,4">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
-                                <TextBlock x:Name="LaneStraightIcon" Text="&#x2191;" Foreground="#5A6068" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
-                                <TextBlock x:Name="LaneRightIcon" Text="&#x21B1;" Foreground="#5A6068" FontSize="16" FontWeight="Bold" />
+                                <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,14,0" />
+                                <TextBlock x:Name="LaneStraightIcon" Text="&#x2191;" Foreground="#5A6068" FontSize="16" FontWeight="Light" Margin="0,0,14,0" />
+                                <TextBlock x:Name="LaneRightIcon" Text="&#x21B1;" Foreground="#5A6068" FontSize="16" FontWeight="Light" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -114,7 +114,7 @@
                         <TextBlock Text="where to?" Foreground="#88FFFFFF" FontSize="15" FontWeight="Light" VerticalAlignment="Center" Tapped="FocusLandscapeSearch_Tapped" />
                         <Button Grid.Column="1" Content="&#x2715;" Click="CloseLandscapeDrawers_Click" Background="Transparent" Foreground="White" BorderThickness="0" Padding="6,2" />
                     </Grid>
-                    <Button Content="map" Click="TabMap_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="White" FontSize="18" FontWeight="SemiBold" BorderThickness="0" Padding="0,4" />
+                    <Button Content="map" Click="TabMap_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="White" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
                     <Button Content="offline" Click="TabOffline_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
                     <Button Content="saved" Click="TabSaved_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
                     <Button Content="settings" Click="TabSettings_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
@@ -124,7 +124,7 @@
             <StackPanel x:Name="RightRailPanel" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0">
                 <Button x:Name="OledToggleBtn" Content="OLED" Click="EnterOled_Click" Width="60" Height="46"
                         Background="#000000" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1.5"
-                        FontWeight="Bold" FontSize="12" Margin="0,0,0,8" />
+                        FontWeight="Light" FontSize="12" Margin="0,0,0,8" />
                 <Button x:Name="ThemeToggleBtn" Content="Dark" Click="ToggleTheme_Click" Width="60" Height="42"
                         Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="12" Margin="0,0,0,8" />
@@ -144,7 +144,7 @@
             <Border x:Name="HomeSpeedBadge" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="14,0,0,68"
                     Width="62" Height="62" CornerRadius="31" Background="#E8141619" BorderBrush="#44FFFFFF" BorderThickness="1.5">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <TextBlock x:Name="HomeSpeedValue" Text="0" Foreground="White" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="HomeSpeedValue" Text="0" Foreground="White" FontSize="20" FontWeight="Light" HorizontalAlignment="Center" />
                     <TextBlock x:Name="HomeSpeedUnit" Text="km/h" Foreground="#9FA6B0" FontSize="10" HorizontalAlignment="Center" />
                 </StackPanel>
             </Border>
@@ -170,10 +170,10 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="StartLocationBox" PlaceholderText="Choose start location..." Background="#1B1F24" Foreground="White" BorderThickness="1" BorderBrush="#33FFFFFF" FontSize="13" />
-                        <Button Grid.Column="1" Content="Set" Click="SetCustomStart_Click" Background="#FFB000" Foreground="Black" FontWeight="Bold" FontSize="12" Margin="6,0,0,0" Padding="10,5" />
+                        <Button Grid.Column="1" Content="Set" Click="SetCustomStart_Click" Background="#FFB000" Foreground="Black" FontWeight="Light" FontSize="12" Margin="6,0,0,0" Padding="10,5" />
                         <Button Grid.Column="2" Content="GPS" Click="ResetStartToGps_Click" Background="#262A30" Foreground="White" FontSize="12" Margin="4,0,0,0" Padding="8,5" />
                     </Grid>
-                    <TextBlock x:Name="RouteTitleText" Text="Destination" Foreground="White" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock x:Name="RouteTitleText" Text="Destination" Foreground="White" FontSize="18" FontWeight="Light" />
                     <TextBlock x:Name="RouteMetaText" Text="Working out the best way there" Foreground="#B0B6BE" FontSize="13" Margin="0,2,0,8" />
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
@@ -182,11 +182,11 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="RouteModeCarBtn" Grid.Column="0" Content="Car" Tag="Drive" Click="RouteMode_Click"
-                                HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="White" Foreground="Black" FontSize="12" FontWeight="SemiBold" Padding="4,6" />
+                                HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="White" Foreground="Black" FontSize="12" FontWeight="Light" Padding="4,6" />
                         <Button x:Name="RouteModeMotoBtn" Grid.Column="1" Content="Motorcycle" Tag="Motorcycle" Click="RouteMode_Click"
-                                HorizontalAlignment="Stretch" Margin="2,0,2,0" Background="#262A30" Foreground="White" FontSize="12" FontWeight="SemiBold" Padding="4,6" />
+                                HorizontalAlignment="Stretch" Margin="2,0,2,0" Background="#262A30" Foreground="White" FontSize="12" FontWeight="Light" Padding="4,6" />
                         <Button x:Name="RouteModeWalkBtn" Grid.Column="2" Content="Walking" Tag="Walk" Click="RouteMode_Click"
-                                HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#262A30" Foreground="White" FontSize="12" FontWeight="SemiBold" Padding="4,6" />
+                                HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#262A30" Foreground="White" FontSize="12" FontWeight="Light" Padding="4,6" />
                     </Grid>
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -195,7 +195,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="StartNavBtn" Content="Start navigation" Click="StartStopNav_Click"
-                                Background="White" Foreground="Black" FontWeight="Bold" HorizontalAlignment="Stretch" />
+                                Background="White" Foreground="Black" FontWeight="Light" HorizontalAlignment="Stretch" />
                         <Button Grid.Column="1" Content="Save" Click="SaveCurrentPlace_Click"
                                 Background="#262A30" Foreground="White" Margin="8,0,0,0" />
                         <Button Grid.Column="2" Content="X" Click="ClearRoute_Click"
@@ -214,9 +214,9 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Button Content="&#x2715;" Click="EndActiveNav_Click" Width="44" Height="44"
-                            Background="Transparent" Foreground="White" BorderThickness="0" FontSize="20" FontWeight="SemiBold" />
+                            Background="Transparent" Foreground="White" BorderThickness="0" FontSize="20" FontWeight="Light" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center">
-                        <TextBlock x:Name="ActiveNavEtaText" Text="12 min" Foreground="White" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="ActiveNavEtaText" Text="12 min" Foreground="White" FontSize="22" FontWeight="Light" HorizontalAlignment="Center" />
                         <TextBlock x:Name="ActiveNavSubText" Text="5.4 km · 12:15 · 0 km/h" Foreground="#9FA6B0" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
                     <Button x:Name="ActiveNavVoiceBtn" Grid.Column="2" Content="&#x1F50A;" Click="QuickMute_Click" Width="44" Height="44"
@@ -235,7 +235,7 @@
             </Grid.RowDefinitions>
             <StackPanel>
                 <StackPanel>
-                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="140" />
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="OfflineHeaderText" Text="offline" Foreground="White" FontSize="44" FontWeight="Light" />
                     <TextBlock Text="saved" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToSaved_Tapped" />
@@ -248,7 +248,7 @@
             <!-- Live Streaming Download Progress Panel -->
             <StackPanel x:Name="DownloadProgressPanel" Grid.Row="1" Visibility="Collapsed" Margin="0,0,0,10">
                 <Grid Margin="0,0,0,4">
-                    <TextBlock x:Name="DownloadProgressText" Text="Starting download..." Foreground="#FFB000" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <TextBlock x:Name="DownloadProgressText" Text="Starting download..." Foreground="#FFB000" FontSize="13" FontWeight="Light" VerticalAlignment="Center" />
                     <Button Content="Cancel" Click="CancelDownload_Click" HorizontalAlignment="Right" Background="#2A1616" Foreground="#FF6B5E" FontSize="11" Padding="8,2" />
                 </Grid>
                 <ProgressBar x:Name="DownloadProgressBar" Minimum="0" Maximum="100" Value="0" Height="8" Foreground="#FFB000" Background="#262A30" />
@@ -258,7 +258,7 @@
                 <Button x:Name="OfflineBackBtn" Content="Back" Click="OfflineBack_Click" Visibility="Collapsed"
                         Background="#22262C" Foreground="White" Margin="0,0,8,0" />
                 <Button Content="Download maps" Click="OfflineBrowseWorld_Click"
-                        Background="White" Foreground="Black" FontWeight="SemiBold" Margin="0,0,8,0" />
+                        Background="White" Foreground="Black" FontWeight="Light" Margin="0,0,8,0" />
                 <Button Content="Save map area" Click="SaveCurrentAreaOffline_Click"
                         Background="#1F2329" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1" FontSize="12" />
             </StackPanel>
@@ -277,7 +277,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel>
-                                <TextBlock Text="{Binding DisplayName}" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                                <TextBlock Text="{Binding DisplayName}" Foreground="White" FontSize="16" FontWeight="Light" />
                                 <TextBlock Text="{Binding StatusLine}" Foreground="#9FA6B0" FontSize="12" />
                             </StackPanel>
                             <Button Grid.Column="1" Content="Delete" Tag="{Binding Slug}" Click="DeleteOfflinePack_Click"
@@ -298,7 +298,7 @@
             </Grid.RowDefinitions>
             <StackPanel Margin="0,0,0,10">
                 <StackPanel>
-                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="140" />
                 <StackPanel Orientation="Horizontal">
                     <TextBlock Text="saved" Foreground="White" FontSize="44" FontWeight="Light" />
                     <TextBlock Text="settings" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToSettings_Tapped" />
@@ -314,7 +314,7 @@
         <ScrollViewer x:Name="SettingsTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <StackPanel>
                 <StackPanel Margin="0,0,0,8">
-                    <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                    <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="140" />
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="settings" Foreground="White" FontSize="44" FontWeight="Light" />
                         <TextBlock Text="map" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToMap_Tapped" />
@@ -323,10 +323,10 @@
                 <TextBlock Text="MonoBeam 1.2 for Windows 10 Mobile · Quiet maps that stay out of your way."
                            Foreground="#9FA6B0" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,16" />
 
-                <TextBlock Text="Map appearance" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="Map appearance" Foreground="White" FontSize="16" FontWeight="Light" />
                 <ToggleSwitch x:Name="DarkThemeToggle" Header="Dark monochrome map" IsOn="True" Foreground="White" Toggled="DarkThemeToggle_Toggled" Margin="0,4,0,14" />
 
-                <TextBlock Text="Units and speed alerts" Foreground="White" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="Units and speed alerts" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,0,6" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                     <RadioButton x:Name="UnitKmRadio" Content="Kilometers (km/h)" GroupName="DistUnit" IsChecked="True" Foreground="White" Checked="UnitRadio_Checked" Margin="0,0,12,0" />
                     <RadioButton x:Name="UnitMiRadio" Content="Miles (mph)" GroupName="DistUnit" Foreground="White" Checked="UnitRadio_Checked" />
@@ -334,14 +334,14 @@
                 <ToggleSwitch x:Name="SpeedAlertToggle" Header="Speed limit alert" IsOn="True" Foreground="White" Toggled="SpeedAlertToggle_Toggled" Margin="0,0,0,4" />
                 <Slider x:Name="SpeedLimitSlider" Header="Alert above (km/h)" Minimum="40" Maximum="120" StepFrequency="10" Value="80" Foreground="White" ValueChanged="SpeedLimitSlider_ValueChanged" Margin="0,0,0,14" />
 
-                <TextBlock Text="Travel mode" Foreground="White" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="Travel mode" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,0,6" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,14">
                     <RadioButton x:Name="ModeDriveRadio" Content="Drive" GroupName="TravelMode" IsChecked="True" Foreground="White" Checked="TravelModeRadio_Checked" Margin="0,0,12,0" />
                     <RadioButton x:Name="ModeBikeRadio" Content="Bike" GroupName="TravelMode" Foreground="White" Checked="TravelModeRadio_Checked" Margin="0,0,12,0" />
                     <RadioButton x:Name="ModeWalkRadio" Content="Walk" GroupName="TravelMode" Foreground="White" Checked="TravelModeRadio_Checked" />
                 </StackPanel>
 
-                <TextBlock Text="Voice and chimes" Foreground="White" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,6" />
+                <TextBlock Text="Voice and chimes" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,0,6" />
                 <StackPanel Margin="0,0,0,8">
                     <RadioButton x:Name="VoiceBothRadio" Content="Voice and chimes" GroupName="VoiceMode" IsChecked="True" Foreground="White" Checked="VoiceModeRadio_Checked" />
                     <RadioButton x:Name="VoiceChimesRadio" Content="Chimes only" GroupName="VoiceMode" Foreground="White" Checked="VoiceModeRadio_Checked" />
@@ -349,15 +349,15 @@
                 </StackPanel>
                 <Button Content="Preview chime then voice" Click="PreviewVoice_Click" Background="#22262C" Foreground="White" Margin="0,0,0,16" />
 
-                <TextBlock Text="Offline maps" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="Offline maps" Foreground="White" FontSize="16" FontWeight="Light" />
                 <ToggleSwitch x:Name="WifiAutoUpdateToggle" Header="Update offline maps automatically (Wi-Fi only)" IsOn="True" Foreground="White" Toggled="WifiAutoUpdateToggle_Toggled" Margin="0,4,0,14" />
 
-                <TextBlock Text="Live traffic (optional)" Foreground="White" FontSize="16" FontWeight="SemiBold" />
+                <TextBlock Text="Live traffic (optional)" Foreground="White" FontSize="16" FontWeight="Light" />
                 <TextBlock Text="Paste your personal TomTom API key to enable TomTom Monochrome Maps, live traffic, and TomTom Places on your Lumia. Stored privately on this device."
                            Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
                 <TextBox x:Name="TomTomKeyBox" PlaceholderText="TomTom API key" Background="#1A1D22" Foreground="White" Margin="0,0,0,8" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,24">
-                    <Button Content="Save key" Click="SaveTomTomKey_Click" Background="White" Foreground="Black" FontWeight="SemiBold" Margin="0,0,10,0" />
+                    <Button Content="Save key" Click="SaveTomTomKey_Click" Background="White" Foreground="Black" FontWeight="Light" Margin="0,0,10,0" />
                     <ToggleSwitch x:Name="TrafficToggle" Header="Show live traffic" Foreground="White" Toggled="TrafficToggle_Toggled" />
                 </StackPanel>
             </StackPanel>
@@ -370,12 +370,12 @@
                 <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <Grid>
-                            <TextBlock x:Name="QuickVoiceTitle" Text="Voice search places" Foreground="White" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="QuickVoiceTitle" Text="Voice search places" Foreground="White" FontSize="17" FontWeight="Light" VerticalAlignment="Center" />
                             <Button Content="Close" Click="CloseQuickVoice_Click" HorizontalAlignment="Right" Background="#262A30" Foreground="White" Padding="12,5" FontSize="12" />
                         </Grid>
                         <TextBlock x:Name="QuickVoiceSubtitle" Margin="0,6,0,0" Text="Tap a nearby place or recent search" Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" />
 
-                        <TextBlock Margin="0,12,0,6" Text="NEARBY PLACES" Foreground="#888E96" FontSize="11" FontWeight="Bold" />
+                        <TextBlock Margin="0,12,0,6" Text="NEARBY PLACES" Foreground="#888E96" FontSize="11" FontWeight="Light" />
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -398,7 +398,7 @@
                             <Button Grid.Row="2" Grid.Column="2" Content="Hotel" Tag="Hotel" Click="QuickSearchPlace_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#1F2329" Foreground="White" FontSize="12" Padding="6,9" />
                         </Grid>
 
-                        <TextBlock x:Name="QuickRecentsHeader" Margin="0,12,0,4" Text="RECENT SEARCHES" Foreground="#888E96" FontSize="11" FontWeight="Bold" Visibility="Collapsed" />
+                        <TextBlock x:Name="QuickRecentsHeader" Margin="0,12,0,4" Text="RECENT SEARCHES" Foreground="#888E96" FontSize="11" FontWeight="Light" Visibility="Collapsed" />
                         <ListView x:Name="QuickRecentsList" MaxHeight="150" Visibility="Collapsed" SelectionChanged="QuickRecentsList_SelectionChanged">
                             <ListView.ItemTemplate>
                                 <DataTemplate>
