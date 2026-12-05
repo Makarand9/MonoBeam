@@ -641,7 +641,7 @@
         </Grid>
 
         <!-- 5-TAB ON-DEVICE TIMELINE & ODOMETER FUEL LOGBOOK OVERLAY (Strictly Manual Privacy) -->
-        <Grid x:Name="TimelineOverlay" Visibility="Collapsed" Background="#000000" Padding="16,14,16,12">
+        <Grid x:Name="TimelineOverlay" Visibility="Collapsed" Background="#000000" Margin="0,0,0,50" Padding="16,14,16,12">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />

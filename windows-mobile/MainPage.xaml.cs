@@ -1964,6 +1964,8 @@ namespace MonoBeamW10M
 
         private void TabMap_Click(object sender, RoutedEventArgs e)
         {
+            if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
+            if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Visible; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
         
             ApplyOrientationChrome();
@@ -1971,6 +1973,8 @@ namespace MonoBeamW10M
 
         private void TabOffline_Click(object sender, RoutedEventArgs e)
         {
+            if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
+            if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
             ShowOfflineLevel(0);
         
@@ -1979,6 +1983,8 @@ namespace MonoBeamW10M
 
         private void TabSaved_Click(object sender, RoutedEventArgs e)
         {
+            if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
+            if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             UpdateHomeWorkButtons();
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Visible; SettingsTab.Visibility = Visibility.Collapsed;
             SavedListView.ItemsSource = null;
@@ -2030,6 +2036,8 @@ namespace MonoBeamW10M
 
         private void TabSettings_Click(object sender, RoutedEventArgs e)
         {
+            if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
+            if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
         
             ApplyOrientationChrome();

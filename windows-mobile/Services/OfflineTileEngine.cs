@@ -40,6 +40,7 @@ namespace MonoBeamW10M.Services
     {
         private readonly HttpClient _http;
         public string TomTomApiKey { get; set; }
+        private bool _tomTomQuotaExhausted = false;
         private readonly string _tilesRootPath;
         private readonly string _manifestsRootPath;
 
@@ -326,13 +327,15 @@ namespace MonoBeamW10M.Services
                 catch { }
             }
 
-            if (!string.IsNullOrWhiteSpace(TomTomApiKey))
+            if (!string.IsNullOrWhiteSpace(TomTomApiKey) && !_tomTomQuotaExhausted)
             {
                 try
                 {
                     string ttStyle = darkMode ? "night" : "main";
                     string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
-                    byte[] ttBytes = await _http.GetByteArrayAsync(ttUrl);
+                    var ttResp = await _http.GetAsync(ttUrl);
+                    if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
+                    byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
                     if (ttBytes != null && ttBytes.Length > 100)
                     {
                         byte[] monoTt = await ConvertPngToMonochromeAsync(ttBytes, false);
