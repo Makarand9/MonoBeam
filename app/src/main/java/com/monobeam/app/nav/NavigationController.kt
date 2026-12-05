@@ -251,7 +251,7 @@ class NavigationController(
     }
 
     fun stopFromRemote(sessionId: String) {
-        if (sessionId.isNotBlank() && activeSessionId == sessionId && _state.value.navigating) {
+        if (_state.value.navigating && (sessionId.isBlank() || activeSessionId.isBlank() || activeSessionId == sessionId)) {
             stopNavigation(notifyWatch = false)
         }
     }

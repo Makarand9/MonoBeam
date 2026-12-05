@@ -86,9 +86,7 @@ class PhoneWearListenerService : WearableListenerService() {
                 runCatching {
                     val o = JSONObject(raw)
                     val sessionId = o.optString("sessionId", "")
-                    if (sessionId.isNotBlank()) {
-                        app.navController.stopFromRemote(sessionId)
-                    }
+                    app.navController.stopFromRemote(sessionId)
                     runCatching {
                         val nm = getSystemService(NotificationManager::class.java)
                         nm.cancel(5011)

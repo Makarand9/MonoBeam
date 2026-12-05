@@ -1030,7 +1030,7 @@ private fun WatchMapScreen(
                             isDoubleTapGesturesEnabled = true
                             isRotateGesturesEnabled = true
                         }
-                        val sp = ctx.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
+                        val sp = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
                         val target = currentLatLng ?: LatLng(sp.getFloat("last_gps_lat", 19.8762f).toDouble(), sp.getFloat("last_gps_lon", 75.3433f).toDouble())
                         m.cameraPosition = CameraPosition.Builder().target(target).zoom(14.0).build()
                     }
@@ -1238,7 +1238,7 @@ private fun WatchMapScreen(
                             WearNavBus.state.value = WearNavState()
                             WearNavBus.syncedRoute.value = emptyList()
                             WearOngoingNavService.stop(context)
-                            if (synced && sid.isNotBlank()) WearNavBus.sendEndNavToPhone(context, sid)
+                            WearNavBus.sendEndNavToPhone(context, sid)
                             navViewMode = 0
                             onCloseToHub()
                         },

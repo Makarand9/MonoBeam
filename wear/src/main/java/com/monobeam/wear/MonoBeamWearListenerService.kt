@@ -62,7 +62,6 @@ object WearNavBus {
     }
 
     fun sendEndNavToPhone(context: Context, sessionId: String) {
-        if (sessionId.isBlank()) return
         val payload = JSONObject().apply { put("sessionId", sessionId) }.toString().toByteArray(Charsets.UTF_8)
         sendToPhone(context, "/monobeam/end_nav", payload)
     }
