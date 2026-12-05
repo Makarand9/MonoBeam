@@ -437,7 +437,10 @@ namespace MonoBeamW10M.Services
             StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
             try
             {
-                string raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
+                string raw = null;
+                try { raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs"); } catch { }
+                if (string.IsNullOrWhiteSpace(raw))
+                    raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
                 JsonObject root = JsonObject.Parse(raw);
                 JsonArray assets = root.GetNamedArray("assets");
                 for (uint i = 0; i < assets.Count; i++)
