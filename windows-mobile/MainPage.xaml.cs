@@ -598,9 +598,7 @@ namespace MonoBeamW10M
                 string url = "https://ntfy.sh/monobeam-sync-" + room + "/json?poll=1&since=" + _syncLastSec;
                 string body = await _syncHttp.GetStringAsync(url);
                 if (string.IsNullOrWhiteSpace(body)) return;
-                var lines = body.Split(new[] { '
-', '
-' }, StringSplitOptions.RemoveEmptyEntries);
+                var lines = body.Split(new[] { '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
                 foreach (var line in lines)
                 {
                     JsonObject outer;
