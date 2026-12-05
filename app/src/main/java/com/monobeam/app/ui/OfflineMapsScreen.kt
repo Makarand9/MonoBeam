@@ -76,7 +76,7 @@ private val INDIA_STATE_TO_PACK_SLUG = linkedMapOf(
 )
 
 @Composable
-fun OfflineMapsScreen(app: MonoBeamApp) {
+fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
     val context = LocalContext.current
     val packs by app.packManager.packs.collectAsStateWithLifecycle()
     val loading by app.packManager.loadingCatalogue.collectAsStateWithLifecycle()
@@ -150,14 +150,23 @@ fun OfflineMapsScreen(app: MonoBeamApp) {
                 }
             }
             Column(Modifier.weight(1f)) {
-                val title = when (level) {
-                    BrowseLevel.DOWNLOADED -> "Offline maps"
-                    BrowseLevel.WORLD -> "World (250 countries)"
-                    BrowseLevel.CONTINENT -> selectedContinent
-                    BrowseLevel.COUNTRY -> selectedCountry
-                    BrowseLevel.STATE -> selectedState
+                if (level == BrowseLevel.DOWNLOADED) {
+                    MetroPivotHeader(
+                        activeTitle = "offline",
+                        nextTitle = "saved",
+                        onNextClick = onNextTab
+                    )
+                } else {
+                    val title = when (level) {
+                        BrowseLevel.WORLD -> "world"
+                        BrowseLevel.CONTINENT -> selectedContinent.lowercase()
+                        BrowseLevel.COUNTRY -> selectedCountry.lowercase()
+                        BrowseLevel.STATE -> selectedState.lowercase()
+                        BrowseLevel.DOWNLOADED -> "offline"
+                    }
+                    Text("OFFLINE", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f))
+                    Text(title, fontSize = 38.sp, fontWeight = FontWeight.Light, lineHeight = 42.sp, maxLines = 1)
                 }
-                Text(title, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 val subtitle = when (level) {
                     BrowseLevel.DOWNLOADED -> "${downloadedPacks.size + downloadedWorld.size} saved · ${freeSpaceMb} MB free"
                     BrowseLevel.WORLD -> "All 7 continents · ${freeSpaceMb} MB free"

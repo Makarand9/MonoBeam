@@ -1,6 +1,7 @@
 package com.monobeam.app.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -20,7 +22,7 @@ import com.monobeam.app.data.VoiceMode
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(app: MonoBeamApp) {
+fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val voiceMode by app.store.voiceMode.collectAsStateWithLifecycle()
     val watchVoiceWhenLocked by app.store.watchVoiceWhenLocked.collectAsStateWithLifecycle()
@@ -34,142 +36,163 @@ fun SettingsScreen(app: MonoBeamApp) {
     Column(
         Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 22.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Text("MONOBEAM", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
-        Text("settings", fontSize = 40.sp, fontWeight = FontWeight.Light, lineHeight = 44.sp)
-        Text("MonoBeam 1.2 · Quiet maps that stay out of your way.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+        MetroPivotHeader(
+            activeTitle = "settings",
+            nextTitle = "map",
+            onNextClick = onNextTab
+        )
+        Text(
+            "quiet monochrome maps built for clarity and battery.",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Light,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
+        )
 
-        // Map Appearance
-        SettingsCard("Map appearance") {
+        // MAP APPEARANCE
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroSectionLabel("map appearance")
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (mapTheme == MapTheme.DARK_MONO) "Dark monochrome" else "Light monochrome", fontWeight = FontWeight.Medium)
-                    Text("Switch between matte graphite and crisp paper", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    Text("dark monochrome", fontSize = 18.sp, fontWeight = FontWeight.Normal)
+                    Text("pure emissive black and crisp paper light", fontSize = 12.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f))
                 }
-                Switch(checked = mapTheme == MapTheme.DARK_MONO, onCheckedChange = { app.store.toggleMapTheme() })
+                MetroSwitch(
+                    checked = mapTheme == MapTheme.DARK_MONO,
+                    onCheckedChange = { app.store.toggleMapTheme() }
+                )
             }
         }
 
-        // Units & Speed Limit Warning
-        SettingsCard("Units and speed alerts") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilterChip(
+        // UNITS AND SPEED ALERTS
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            MetroSectionLabel("units and speed alerts")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MetroSegmentedOption(
+                    label = "kilometers (km/h)",
                     selected = !useImperial,
                     onClick = { app.store.setUseImperial(false) },
-                    label = { Text("Kilometers (km/h)") }
+                    modifier = Modifier.weight(1f)
                 )
-                FilterChip(
+                MetroSegmentedOption(
+                    label = "miles (mph)",
                     selected = useImperial,
                     onClick = { app.store.setUseImperial(true) },
-                    label = { Text("Miles (mph)") }
+                    modifier = Modifier.weight(1f)
                 )
             }
-            Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Speed limit alert", fontWeight = FontWeight.Medium)
-                    val displayLimit = if (useImperial) "${(speedLimitKmh * 0.621371).roundToInt()} mph" else "$speedLimitKmh km/h"
-                    Text("Highlight speedometer above $displayLimit", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                    Text("speed limit alert", fontSize = 18.sp, fontWeight = FontWeight.Normal)
+                    val dispLim = if (useImperial) "${(speedLimitKmh * 0.621371).roundToInt()} mph" else "$speedLimitKmh km/h"
+                    Text("highlight speed above $dispLim", fontSize = 12.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f))
                 }
-                Switch(checked = speedWarning, onCheckedChange = { app.store.setSpeedWarningEnabled(it) })
+                MetroSwitch(
+                    checked = speedWarning,
+                    onCheckedChange = { app.store.setSpeedWarningEnabled(it) }
+                )
             }
             if (speedWarning) {
                 Slider(
                     value = speedLimitKmh.toFloat(),
-                    onValueChange = { app.store.setSpeedLimitKmh((it / 10f).roundToInt() * 10) },
-                    valueRange = 40f..120f,
-                    steps = 7
+                    onValueChange = { app.store.setSpeedLimitKmh(it.roundToInt()) },
+                    valueRange = 40f..140f,
+                    steps = 9,
+                    colors = SliderDefaults.colors(
+                        thumbColor = MaterialTheme.colorScheme.primary,
+                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
+                        activeTickColor = Color.Transparent,
+                        inactiveTickColor = Color.Transparent
+                    )
                 )
             }
         }
 
-        // Voice & Chimes
-        SettingsCard("Voice and chimes") {
+        // VOICE AND CHIMES
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroSectionLabel("voice and chimes")
             VoiceMode.entries.forEach { mode ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(selected = voiceMode == mode, onClick = { app.store.setVoiceMode(mode) })
-                    Text(mode.label, fontSize = 14.sp)
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            OutlinedButton(
-                onClick = { app.audio.speak("All set. MonoBeam is ready.", MonoChime.ROUTE_READY) },
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Preview chime then voice")
-            }
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Watch-only voice when locked", fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                val sel = voiceMode == mode
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { app.store.setVoiceMode(mode) }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(10.dp)
+                            .background(
+                                if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.2f),
+                                RoundedCornerShape(0.dp)
+                            )
+                    )
+                    Spacer(Modifier.width(12.dp))
                     Text(
-                        "Mute phone when locked and play chime + voice on your Wear OS watch",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                        mode.label.lowercase(),
+                        fontSize = 17.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Light,
+                        color = if (sel) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
                     )
                 }
-                Spacer(Modifier.width(8.dp))
-                Switch(
+            }
+            MetroFlatButton(
+                label = "preview chime then voice",
+                onClick = { app.audio.speakWithChime("In 200 meters, turn left.", voiceMode, MonoChime.TURN_APPROACH) }
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("watch-only voice when locked", fontSize = 18.sp, fontWeight = FontWeight.Normal)
+                    Text("speak turns on watch when phone screen is off", fontSize = 12.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f))
+                }
+                MetroSwitch(
                     checked = watchVoiceWhenLocked,
                     onCheckedChange = { app.store.setWatchVoiceWhenLocked(it) }
                 )
             }
         }
 
-        // Personal Live Traffic
-        SettingsCard("Live traffic (optional)") {
+        // LIVE TRAFFIC
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroSectionLabel("live amber-gold traffic")
             Text(
-                "Paste your personal TomTom API key to enable subtle amber traffic highlights, incidents, and TomTom Places in Normal Mode. Your key stays privately on this device.",
+                "add your free TomTom API key to display real-time amber-gold slowdowns on phone and watch.",
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
             )
-            Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = keyDraft,
                 onValueChange = { keyDraft = it },
-                placeholder = { Text("TomTom API key") },
+                placeholder = { Text("paste TomTom API key", fontSize = 13.sp) },
                 singleLine = true,
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                Button(
-                    onClick = { app.store.setTomTomApiKey(keyDraft) },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Save key")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Show live traffic", fontSize = 13.sp)
-                    Spacer(Modifier.width(8.dp))
-                    Switch(
-                        checked = liveTraffic,
-                        enabled = savedKey.isNotBlank(),
-                        onCheckedChange = { app.store.setLiveTrafficEnabled(it) }
-                    )
-                }
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MetroFlatButton(
+                    label = "save key",
+                    primary = true,
+                    onClick = { app.store.setTomTomApiKey(keyDraft) }
+                )
+                MetroSwitch(
+                    checked = liveTraffic,
+                    onCheckedChange = { app.store.setLiveTrafficEnabled(it) }
+                )
             }
         }
-    }
-}
 
-@Composable
-private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(Modifier.padding(14.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Spacer(Modifier.height(8.dp))
-            content()
-        }
+        Spacer(Modifier.height(28.dp))
     }
 }

@@ -809,7 +809,7 @@ private fun WearMonoBeamRoot(
                         IconButton(onClick = { screen = WatchScreen.HUB }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
-                        Text("Settings", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text("settings", color = Color.White, fontWeight = FontWeight.Light, fontSize = 22.sp)
                     }
 
                     HubActionRow(
@@ -851,7 +851,7 @@ private fun WearMonoBeamRoot(
 private fun HubActionRow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(4.dp),
         color = Color(0xFF1A1D22),
         modifier = Modifier.fillMaxWidth().height(42.dp)
     ) {
@@ -1193,7 +1193,7 @@ private fun WatchMapScreen(
                     // Map icon pill button
                     Surface(
                         onClick = { navViewMode = 0 },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(4.dp),
                         color = Color(0xFF2B2E36),
                         modifier = Modifier.width(84.dp).height(38.dp)
                     ) {
@@ -1204,7 +1204,7 @@ private fun WatchMapScreen(
                     // "See all steps" outlined pill
                     OutlinedButton(
                         onClick = { navViewMode = 2 },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(4.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("See all steps", color = Color.White, fontSize = 12.sp) }
 
@@ -1217,7 +1217,7 @@ private fun WatchMapScreen(
 
                     Spacer(Modifier.height(6.dp))
                     // Destination pill (Sirwel · ETA 17:14)
-                    Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF20252E), modifier = Modifier.fillMaxWidth()) {
+                    Surface(shape = RoundedCornerShape(4.dp), color = Color(0xFF20252E), modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(nav.destination.ifBlank { "Active trip" }, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (nav.etaClock.isNotBlank()) {
@@ -1237,7 +1237,7 @@ private fun WatchMapScreen(
                             navViewMode = 0
                             onCloseToHub()
                         },
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(4.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE57373), contentColor = Color.Black),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -1530,6 +1530,10 @@ private fun removeWatchRecentPlace(
 
 @Composable
 private fun WearCurvedTopArc(text: String) {
+    val ctx = LocalContext.current
+    val metroTypeface = remember(ctx) {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.selawik_semibold) }.getOrNull()
+    }
     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
         val pad = size.minDimension * 0.085f
         val radius = (size.minDimension - pad * 2f) * 0.5f
@@ -1539,7 +1543,8 @@ private fun WearCurvedTopArc(text: String) {
             color = android.graphics.Color.WHITE
             textSize = size.minDimension * 0.066f
             textAlign = android.graphics.Paint.Align.CENTER
-            isFakeBoldText = true
+            typeface = metroTypeface ?: android.graphics.Typeface.DEFAULT
+            isFakeBoldText = metroTypeface == null
         }
         // Tight dynamic pill sweep fitted exactly to the measured text width (+ tiny breathing padding)
         val textPx = textPaint.measureText(text)

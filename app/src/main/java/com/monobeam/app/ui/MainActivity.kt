@@ -101,12 +101,15 @@ class MainActivity : ComponentActivity() {
 
             val colors = if (isDark) {
                 darkColorScheme(
-                    background = Color(0xFF0E1012),
-                    surface = Color(0xFF16191D),
-                    onBackground = Color(0xFFF2F4F7),
-                    onSurface = Color(0xFFF2F4F7),
+                    background = Color(0xFF000000),
+                    surface = Color(0xFF101216),
+                    onBackground = Color(0xFFFFFFFF),
+                    onSurface = Color(0xFFF4F6F9),
                     primary = Color(0xFFFFFFFF),
-                    onPrimary = Color(0xFF0E1012)
+                    onPrimary = Color(0xFF000000),
+                    secondary = Color(0xFFB8C0CC),
+                    secondaryContainer = Color(0xFF1A1D22),
+                    onSecondaryContainer = Color(0xFFFFFFFF)
                 )
             } else {
                 lightColorScheme(
@@ -235,12 +238,12 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                             activeTab = activeTab,
                             onSelectTab = { activeTab = it }
                         )
-                        1 -> OfflineMapsScreen(app)
-                        2 -> SavedPlacesScreen(app) { place ->
+                        1 -> OfflineMapsScreen(app, onNextTab = { activeTab = 2 })
+                        2 -> SavedPlacesScreen(app, onNextTab = { activeTab = 3 }) { place ->
                             app.navController.selectDestination(SearchResult(place.name, place.subtitle, place.lat, place.lon))
                             activeTab = 0
                         }
-                        3 -> SettingsScreen(app)
+                        3 -> SettingsScreen(app, onNextTab = { activeTab = 0 })
                     }
                 }
             }
@@ -352,6 +355,9 @@ private fun MapTabScreen(
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
     var searchFocused by remember { mutableStateOf(false) }
     val recentSearches by app.store.recentSearches.collectAsStateWithLifecycle()
+    val savedPlaces by app.store.savedPlaces.collectAsStateWithLifecycle()
+    var landscapeLeftDrawerOpen by remember { mutableStateOf(false) }
+    var landscapeRightFanOpen by remember { mutableStateOf(false) }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var tilted by remember { mutableStateOf(false) }
@@ -568,7 +574,18 @@ private fun MapTabScreen(
                                 .zoom(4.5)
                                 .build()
                         }
+                        m.addOnCameraMoveStartedListener { reason ->
+                            if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                                landscapeLeftDrawerOpen = false
+                                landscapeRightFanOpen = false
+                            }
+                        }
                         m.addOnMapClickListener { latLng ->
+                            if (landscapeLeftDrawerOpen || landscapeRightFanOpen) {
+                                landscapeLeftDrawerOpen = false
+                                landscapeRightFanOpen = false
+                                return@addOnMapClickListener true
+                            }
                             val screenPt = m.projection.toScreenLocation(latLng)
                             val hit = m.queryRenderedFeatures(screenPt, "poi-labels", "place-labels").firstOrNull()
                             val hitName = hit?.getStringProperty("name:en")?.ifBlank { null }
@@ -599,8 +616,6 @@ private fun MapTabScreen(
         )
 
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        var landscapeLeftDrawerOpen by remember { mutableStateOf(false) }
-        var landscapeRightFanOpen by remember { mutableStateOf(false) }
         var landscapeTurnCollapsed by remember { mutableStateOf(false) }
 
         val onOpenOffline: () -> Unit = { onSelectTab(1) }
@@ -874,7 +889,7 @@ private fun MapTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Box(Modifier.width(3.dp).height(42.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f), RoundedCornerShape(2.dp)))
+                        MetroVerticalDots(onClick = { landscapeLeftDrawerOpen = true })
                         MetroCircleButton(icon = Icons.Default.Search, label = "Search & Menu", onClick = { landscapeLeftDrawerOpen = true })
                     }
                 }
@@ -990,6 +1005,38 @@ private fun MapTabScreen(
                                             }
                                             .padding(vertical = 4.dp)
                                     )
+                                }
+                                val quickSpots = remember(savedPlaces, recentSearches) {
+                                    val fromSaved = savedPlaces.map { SearchResult(it.name, it.subtitle, it.lat, it.lon) }
+                                    (fromSaved + recentSearches).distinctBy { it.name.lowercase() }.take(2)
+                                }
+                                if (quickSpots.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        "QUICK TRIPS",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.4.sp,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f)
+                                    )
+                                    quickSpots.forEach { spot ->
+                                        Text(
+                                            spot.name.lowercase(),
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Light,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    landscapeLeftDrawerOpen = false
+                                                    app.navController.selectDestination(spot)
+                                                    mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(spot.lat, spot.lon), 14.0), 450)
+                                                }
+                                                .padding(vertical = 2.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1264,9 +1311,13 @@ private fun MapTabScreen(
                 ) { fanOpen ->
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 if (!fanOpen) {
-                    OledRailButton(onClick = openOled)
-                    MetroCircleButton(icon = Icons.Default.MyLocation, label = "My location", onClick = recenterMap)
-                    MetroCircleButton(icon = Icons.Default.MoreHoriz, label = "More map controls", onClick = { landscapeRightFanOpen = true })
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        MetroCircleButton(icon = Icons.Default.MyLocation, label = "My location", onClick = recenterMap)
+                        MetroVerticalDots(onClick = { landscapeRightFanOpen = true })
+                    }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         OledRailButton(onClick = openOled)
@@ -1341,6 +1392,25 @@ private fun MetroCircleButton(icon: androidx.compose.ui.graphics.vector.ImageVec
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun MetroVerticalDots(onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        repeat(3) {
+            Box(
+                Modifier
+                    .size(3.5.dp)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f), CircleShape)
+            )
         }
     }
 }

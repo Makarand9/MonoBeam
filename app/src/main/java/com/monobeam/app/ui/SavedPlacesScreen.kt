@@ -1,20 +1,19 @@
 package com.monobeam.app.ui
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,44 +21,72 @@ import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.data.SavedPlace
 
 @Composable
-fun SavedPlacesScreen(app: MonoBeamApp, onSelect: (SavedPlace) -> Unit) {
+fun SavedPlacesScreen(
+    app: MonoBeamApp,
+    onNextTab: () -> Unit = {},
+    onSelect: (SavedPlace) -> Unit
+) {
     val places by app.store.savedPlaces.collectAsStateWithLifecycle()
 
     Column(
         Modifier
             .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 22.dp, vertical = 14.dp)
     ) {
-        Text("Saved places", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(10.dp))
+        MetroPivotHeader(
+            activeTitle = "saved",
+            nextTitle = "settings",
+            onNextClick = onNextTab
+        )
+        Spacer(Modifier.height(14.dp))
 
         if (places.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                 Text(
-                    "No saved places yet. Press and hold anywhere on the map to keep a spot.",
-                    fontSize = 14.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
+                    "no saved places yet.\npress and hold anywhere on the map to keep a spot.",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Light,
+                    lineHeight = 24.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                 )
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(places, key = { it.id }) { place ->
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                        modifier = Modifier.fillMaxWidth().clickable { onSelect(place) }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(place) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Place, null)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(place.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                Text(place.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                place.name,
+                                fontWeight = FontWeight.Normal,
+                                fontSize = 20.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (place.subtitle.isNotBlank()) {
+                                Text(
+                                    place.subtitle,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Light,
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            IconButton(onClick = { app.store.removePlace(place.id) }) {
-                                Icon(Icons.Default.Delete, "Remove")
-                            }
+                        }
+                        IconButton(onClick = { app.store.removePlace(place.id) }) {
+                            Icon(
+                                Icons.Default.Close,
+                                "Remove",
+                                tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.5f),
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
