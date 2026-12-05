@@ -203,6 +203,61 @@ namespace MonoBeamW10M.Services
             }
             catch { }
 
+            if (results.Count == 0 && !string.IsNullOrWhiteSpace(query) && query.Trim().Length >= 2)
+            {
+                string qLow = query.Trim().ToLowerInvariant();
+                try
+                {
+                    string assetsDir = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets");
+                    string indPath = Path.Combine(assetsDir, "india_districts.csv");
+                    if (File.Exists(indPath))
+                    {
+                        foreach (string line in File.ReadLines(indPath))
+                        {
+                            if (results.Count >= 8) break;
+                            if (line.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            string[] p = line.Split('|');
+                            if (p.Length >= 7)
+                            {
+                                double a, b, c, d;
+                                if (double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out a) &&
+                                    double.TryParse(p[4], NumberStyles.Any, CultureInfo.InvariantCulture, out b) &&
+                                    double.TryParse(p[5], NumberStyles.Any, CultureInfo.InvariantCulture, out c) &&
+                                    double.TryParse(p[6], NumberStyles.Any, CultureInfo.InvariantCulture, out d))
+                                {
+                                    string nm = p[1].Trim();
+                                    if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                        results.Add(new PlaceItem { Name = nm, Subtitle = "Offline \u00B7 " + p[2].Trim() + ", India", Lat = (a + c) * 0.5, Lon = (b + d) * 0.5 });
+                                }
+                            }
+                        }
+                    }
+                    string worldPath = Path.Combine(assetsDir, "world_countries.csv");
+                    if (results.Count < 8 && File.Exists(worldPath))
+                    {
+                        foreach (string line in File.ReadLines(worldPath))
+                        {
+                            if (results.Count >= 8) break;
+                            if (line.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            string[] p = line.Split('|');
+                            if (p.Length >= 9)
+                            {
+                                double a, b, c, d;
+                                if (double.TryParse(p[5], NumberStyles.Any, CultureInfo.InvariantCulture, out a) &&
+                                    double.TryParse(p[6], NumberStyles.Any, CultureInfo.InvariantCulture, out b) &&
+                                    double.TryParse(p[7], NumberStyles.Any, CultureInfo.InvariantCulture, out c) &&
+                                    double.TryParse(p[8], NumberStyles.Any, CultureInfo.InvariantCulture, out d))
+                                {
+                                    string nm = string.IsNullOrWhiteSpace(p[4]) ? p[3].Trim() : p[4].Trim();
+                                    if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                        results.Add(new PlaceItem { Name = nm, Subtitle = "Offline \u00B7 " + p[3].Trim() + " (" + p[2].Trim() + ")", Lat = (a + c) * 0.5, Lon = (b + d) * 0.5 });
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
             return results;
         }
 
