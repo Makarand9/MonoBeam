@@ -58,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import com.monobeam.app.nav.WearSyncManager
+import com.monobeam.app.nav.SyncRoomManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -141,6 +142,13 @@ class MainActivity : ComponentActivity() {
 private fun MonoBeamRoot(app: MonoBeamApp) {
     val context = LocalContext.current
     val navState by app.navController.state.collectAsStateWithLifecycle()
+    val syncRoom by app.store.syncRoomCode.collectAsStateWithLifecycle()
+    val handoffEvent by SyncRoomManager.incomingHandoff.collectAsStateWithLifecycle()
+    LaunchedEffect(syncRoom) {
+        SyncRoomManager.startPolling(syncRoom) { sid ->
+            app.navController.stopFromRemote(sid)
+        }
+    }
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     val tomTomKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
@@ -246,6 +254,80 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                             activeTab = 0
                         }
                         3 -> SettingsScreen(app, onNextTab = { activeTab = 0 })
+                    }
+                }
+            }
+
+
+            // 3-Device Sync Room Handoff Banner (Keep active / Standby / End all)
+            val ev = handoffEvent
+            if (ev != null) {
+                Surface(
+                    shape = RoundedCornerShape(0.dp),
+                    color = Color(0xF5000000),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                        .fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "TRIP ON ${ev.source.uppercase()}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 1.4.sp,
+                            color = Color.White.copy(alpha = 0.58f)
+                        )
+                        Text(
+                            ev.destName,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Light,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(Color.White)
+                                    .clickable {
+                                        SyncRoomManager.dismissHandoff()
+                                        activeTab = 0
+                                        app.navController.startFromSyncHandoff(ev)
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text("keep active", color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(Color(0xFF1F2329))
+                                    .clickable { SyncRoomManager.dismissHandoff() }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text("standby", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Light)
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .background(Color(0xFF2B1B1B))
+                                    .clickable {
+                                        SyncRoomManager.dismissHandoff()
+                                        app.navController.stopNavigation(notifyWatch = true)
+                                        if (syncRoom.isNotBlank()) SyncRoomManager.publishEnd(syncRoom, ev.sessionId)
+                                    }
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text("end all", color = Color(0xFFFF8A80), fontSize = 13.sp, fontWeight = FontWeight.Light)
+                            }
+                        }
                     }
                 }
             }

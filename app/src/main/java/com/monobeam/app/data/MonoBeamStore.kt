@@ -25,6 +25,9 @@ class MonoBeamStore(context: Context) {
     private val _tomTomApiKey = MutableStateFlow(prefs.getString("tomtom_api_key", "") ?: "")
     val tomTomApiKey: StateFlow<String> = _tomTomApiKey.asStateFlow()
 
+    private val _syncRoomCode = MutableStateFlow(prefs.getString("sync_room_code", "") ?: "")
+    val syncRoomCode: StateFlow<String> = _syncRoomCode.asStateFlow()
+
     private val _liveTrafficEnabled = MutableStateFlow(prefs.getBoolean("live_traffic_enabled", false))
     val liveTrafficEnabled: StateFlow<Boolean> = _liveTrafficEnabled.asStateFlow()
 
@@ -207,6 +210,12 @@ class MonoBeamStore(context: Context) {
 
     private val _workPlace = MutableStateFlow(loadSinglePlace("work_place"))
     val workPlace: StateFlow<SavedPlace?> = _workPlace.asStateFlow()
+
+    fun setSyncRoomCode(code: String) {
+        val cleaned = code.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "")
+        prefs.edit().putString("sync_room_code", cleaned).apply()
+        _syncRoomCode.value = cleaned
+    }
 
     fun setHomePlace(place: SavedPlace?) {
         _homePlace.value = place

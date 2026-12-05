@@ -9,6 +9,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -16,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
+import com.monobeam.app.nav.WearSyncManager
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.data.MapTheme
 import com.monobeam.app.data.VoiceMode
@@ -30,6 +32,9 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
     val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
     val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
     val savedKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
+    val savedRoom by app.store.syncRoomCode.collectAsStateWithLifecycle()
+    var roomDraft by remember(savedRoom) { mutableStateOf(savedRoom) }
+    val ctx = LocalContext.current
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
 
@@ -189,6 +194,46 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                 MetroSwitch(
                     checked = liveTraffic,
                     onCheckedChange = { app.store.setLiveTrafficEnabled(it) }
+                )
+            }
+        }
+
+
+        // 3-DEVICE SYNC ROOM (Android + Wear OS + Windows 10 Mobile)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroSectionLabel("3-device sync room")
+            Text(
+                "enter the same short private room code on Android and Windows 10 Mobile (Wear OS syncs automatically) to hand off active trips between devices.",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f)
+            )
+            OutlinedTextField(
+                value = roomDraft,
+                onValueChange = { roomDraft = it },
+                placeholder = { Text("e.g. makarand99", fontSize = 13.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(0.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MetroFlatButton(
+                    label = "save room",
+                    primary = true,
+                    onClick = {
+                        app.store.setSyncRoomCode(roomDraft)
+                        WearSyncManager.sendSyncRoom(ctx, app.store.syncRoomCode.value)
+                    }
+                )
+                Text(
+                    if (savedRoom.isNotBlank()) "active: $savedRoom" else "not set",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                 )
             }
         }

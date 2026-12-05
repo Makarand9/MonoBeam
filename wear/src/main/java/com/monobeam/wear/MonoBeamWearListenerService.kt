@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -29,6 +30,132 @@ data class WearNavState(
     val steps: List<String> = emptyList(),
     val syncedWithPhone: Boolean = false
 )
+
+data class WearHandoffEvent(
+    val sessionId: String,
+    val source: String,
+    val destName: String,
+    val destLat: Double,
+    val destLon: Double
+)
+
+object WearSyncRoom {
+    private val http = okhttp3.OkHttpClient.Builder()
+        .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var pollJob: Job? = null
+    private var activeRoom: String = ""
+    private var lastPollSec: Long = (System.currentTimeMillis() / 1000L) - 5L
+    private val seenIds = LinkedHashSet<String>()
+
+    val incomingHandoff = MutableStateFlow<WearHandoffEvent?>(null)
+
+    fun dismiss() { incomingHandoff.value = null }
+
+    fun sanitize(raw: String): String = raw.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "")
+
+    fun startPolling(roomRaw: String, onRemoteEnd: () -> Unit) {
+        val room = sanitize(roomRaw)
+        if (room == activeRoom && pollJob?.isActive == true) return
+        pollJob?.cancel()
+        activeRoom = room
+        if (room.isBlank()) return
+        lastPollSec = (System.currentTimeMillis() / 1000L) - 5L
+        pollJob = scope.launch {
+            while (isActive) {
+                runCatching {
+                    val req = okhttp3.Request.Builder()
+                        .url("https://ntfy.sh/monobeam-sync-$room/json?poll=1&since=$lastPollSec")
+                        .get().build()
+                    http.newCall(req).execute().use { resp ->
+                        val body = resp.body?.string().orEmpty()
+                        body.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                            runCatching {
+                                val outer = JSONObject(line)
+                                val id = outer.optString("id", "")
+                                val t = outer.optLong("time", 0L)
+                                if (t > lastPollSec) lastPollSec = t
+                                if (id.isNotBlank() && seenIds.contains(id)) return@runCatching
+                                if (id.isNotBlank()) {
+                                    seenIds.add(id)
+                                    if (seenIds.size > 60) seenIds.remove(seenIds.first())
+                                }
+                                if (outer.optString("event") != "message") return@runCatching
+                                val p = JSONObject(outer.optString("message", "{}"))
+                                val src = p.optString("source", "")
+                                if (src.equals("Wear OS", ignoreCase = true)) return@runCatching
+                                val action = p.optString("action", "")
+                                if (action == "start") {
+                                    val lat = p.optDouble("destLat", 0.0)
+                                    val lon = p.optDouble("destLon", 0.0)
+                                    if (lat != 0.0 || lon != 0.0) {
+                                        incomingHandoff.value = WearHandoffEvent(
+                                            sessionId = p.optString("sessionId", ""),
+                                            source = src.ifBlank { "Other Device" },
+                                            destName = p.optString("destName", "Destination"),
+                                            destLat = lat,
+                                            destLon = lon
+                                        )
+                                    }
+                                } else if (action == "end") {
+                                    incomingHandoff.value = null
+                                    onRemoteEnd()
+                                }
+                            }
+                        }
+                    }
+                }
+                delay(3500L)
+            }
+        }
+    }
+
+    fun publishStart(roomRaw: String, sessionId: String, destName: String, destLat: Double, destLon: Double) {
+        val room = sanitize(roomRaw)
+        if (room.isBlank()) return
+        scope.launch {
+            runCatching {
+                val j = JSONObject().apply {
+                    put("action", "start")
+                    put("source", "Wear OS")
+                    put("sessionId", sessionId)
+                    put("destName", destName)
+                    put("destLat", destLat)
+                    put("destLon", destLon)
+                    put("mode", "DRIVE")
+                    put("ts", System.currentTimeMillis())
+                }.toString()
+                val req = okhttp3.Request.Builder()
+                    .url("https://ntfy.sh/monobeam-sync-$room")
+                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("text/plain; charset=utf-8"), j))
+                    .build()
+                http.newCall(req).execute().close()
+            }
+        }
+    }
+
+    fun publishEnd(roomRaw: String, sessionId: String) {
+        val room = sanitize(roomRaw)
+        if (room.isBlank()) return
+        scope.launch {
+            runCatching {
+                val j = JSONObject().apply {
+                    put("action", "end")
+                    put("source", "Wear OS")
+                    put("sessionId", sessionId)
+                    put("ts", System.currentTimeMillis())
+                }.toString()
+                val req = okhttp3.Request.Builder()
+                    .url("https://ntfy.sh/monobeam-sync-$room")
+                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("text/plain; charset=utf-8"), j))
+                    .build()
+                http.newCall(req).execute().close()
+            }
+        }
+    }
+}
 
 object WearNavBus {
     val state = MutableStateFlow(WearNavState())
@@ -107,6 +234,18 @@ class MonoBeamWearListenerService : WearableListenerService() {
     override fun onMessageReceived(messageEvent: MessageEvent) {
         val prefs = getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
         when (messageEvent.path) {
+            "/monobeam/sync_room" -> {
+                val raw = String(messageEvent.data, Charsets.UTF_8)
+                runCatching {
+                    val room = JSONObject(raw).optString("room", "")
+                    getSharedPreferences("monobeam_wear", MODE_PRIVATE).edit().putString("sync_room_code", room).apply()
+                    WearSyncRoom.startPolling(room) {
+                        WearNavBus.state.value = WearNavState()
+                        WearNavBus.syncedRoute.value = emptyList()
+                        WearOngoingNavService.stop(this)
+                    }
+                }
+            }
             "/monobeam/home_work" -> {
                 val raw = String(messageEvent.data, Charsets.UTF_8)
                 runCatching {

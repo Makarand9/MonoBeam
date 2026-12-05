@@ -174,6 +174,17 @@ object WearSyncManager {
         return out
     }
 
+    fun sendSyncRoom(context: Context, roomCode: String) {
+        scope.launch {
+            runCatching {
+                val payload = JSONObject().apply { put("room", roomCode) }.toString().toByteArray(Charsets.UTF_8)
+                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                val mc = Wearable.getMessageClient(context)
+                nodes.forEach { n -> mc.sendMessage(n.id, "/monobeam/sync_room", payload) }
+            }
+        }
+    }
+
     fun sendHomeWork(context: Context, home: com.monobeam.app.data.SavedPlace?, work: com.monobeam.app.data.SavedPlace?) {
         val o = JSONObject()
         if (home != null) {

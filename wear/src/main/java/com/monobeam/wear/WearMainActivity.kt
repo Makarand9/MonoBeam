@@ -206,6 +206,17 @@ private fun WearMonoBeamRoot(
     val http = remember { OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
 
     val nav by WearNavBus.state.collectAsState()
+    val handoff by WearSyncRoom.incomingHandoff.collectAsState()
+    LaunchedEffect(Unit) {
+        val savedRoom = prefs.getString("sync_room_code", "") ?: ""
+        if (savedRoom.isNotBlank()) {
+            WearSyncRoom.startPolling(savedRoom) {
+                WearNavBus.state.value = WearNavState()
+                WearNavBus.syncedRoute.value = emptyList()
+                WearOngoingNavService.stop(context)
+            }
+        }
+    }
     val syncStatus by WearNavBus.syncStatus.collectAsState()
     val openMapSignal by WearNavBus.openMapSignal.collectAsState()
     val syncedModeStr by WearNavBus.syncedMode.collectAsState()
@@ -447,6 +458,8 @@ private fun WearMonoBeamRoot(
                             )
                             WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward $label")
                             WearNavBus.sendWatchStartToPhone(context, newSid, label, dest.latitude, dest.longitude, "DRIVE", pts)
+                            val rCode = prefs.getString("sync_room_code", "") ?: ""
+                            if (rCode.isNotBlank()) WearSyncRoom.publishStart(rCode, newSid, label, dest.latitude, dest.longitude)
                             watchBannerText = label
                             screen = WatchScreen.MAP
                             wearAudio.speakWithChime("All set. Heading to $label.", voiceMode, isRouteStart = true)
@@ -941,6 +954,94 @@ private fun WearMonoBeamRoot(
             }
         }
         }
+    
+        val hev = handoff
+        if (hev != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color(0xF5000000))
+                    .padding(horizontal = 16.dp, vertical = 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        "TRIP ON ${hev.source.uppercase()}",
+                        color = Color(0xFF9FA6B0),
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    Text(
+                        hev.destName,
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Light,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = {
+                            WearSyncRoom.dismiss()
+                            scope.launch {
+                                val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                                val dest = LatLng(hev.destLat, hev.destLon)
+                                val pts = routeOnWatch(http, origin, dest)
+                                if (pts.size >= 3) watchRoutePts = pts
+                                val estSec = (origin.distanceTo(dest) / 11.0).coerceAtLeast(60.0)
+                                val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
+                                val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
+                                val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
+                                val distLbl = if (origin.distanceTo(dest) < 1000.0) "${origin.distanceTo(dest).toInt()} m" else String.format(java.util.Locale.US, "%.0f km", origin.distanceTo(dest) / 1000.0)
+                                WearNavBus.state.value = WearNavState(
+                                    navigating = true,
+                                    instruction = "Head toward ${hev.destName}",
+                                    distance = distLbl,
+                                    remaining = durLbl,
+                                    modifier = "straight",
+                                    sessionId = hev.sessionId,
+                                    destination = hev.destName,
+                                    etaClock = etaClk,
+                                    remainingDist = distLbl,
+                                    syncedWithPhone = true
+                                )
+                                WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward ${hev.destName}")
+                                screen = WatchScreen.MAP
+                            }
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth().height(34.dp)
+                    ) { Text("Keep active", fontSize = 11.sp, fontWeight = FontWeight.Medium) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Button(
+                            onClick = { WearSyncRoom.dismiss() },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF20242A), contentColor = Color.White),
+                            modifier = Modifier.weight(1f).height(32.dp)
+                        ) { Text("Standby", fontSize = 10.sp, fontWeight = FontWeight.Light) }
+                        Button(
+                            onClick = {
+                                WearSyncRoom.dismiss()
+                                WearNavBus.state.value = WearNavState()
+                                WearNavBus.syncedRoute.value = emptyList()
+                                WearOngoingNavService.stop(context)
+                                WearNavBus.sendEndNavToPhone(context, hev.sessionId)
+                                val rCode = prefs.getString("sync_room_code", "") ?: ""
+                                if (rCode.isNotBlank()) WearSyncRoom.publishEnd(rCode, hev.sessionId)
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2B1B1B), contentColor = Color(0xFFFF8A80)),
+                            modifier = Modifier.weight(1f).height(32.dp)
+                        ) { Text("End all", fontSize = 10.sp, fontWeight = FontWeight.Light) }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1332,6 +1433,8 @@ private fun WatchMapScreen(
                             WearNavBus.syncedRoute.value = emptyList()
                             WearOngoingNavService.stop(context)
                             WearNavBus.sendEndNavToPhone(context, sid)
+                            val rCode = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("sync_room_code", "") ?: ""
+                            if (rCode.isNotBlank()) WearSyncRoom.publishEnd(rCode, sid)
                             navViewMode = 0
                             onCloseToHub()
                         },
