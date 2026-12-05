@@ -1,3 +1,8 @@
+using Windows.Devices.Enumeration;
+using Windows.Devices.Bluetooth.Rfcomm;
+using Windows.Storage.Streams;
+using Windows.Networking.Sockets;
+using Windows.Networking;
 using Windows.Data.Json;
 using System.Net.Http;
 using System;
@@ -52,6 +57,10 @@ namespace MonoBeamW10M
         private static readonly HttpClient _syncHttp = new HttpClient();
         private long _syncLastSec = 0;
         private readonly HashSet<string> _syncSeenIds = new HashSet<string>();
+        private readonly HashSet<string> _syncSeenSessionActions = new HashSet<string>();
+        private DatagramSocket _lanSyncSocket;
+        private RfcommServiceProvider _btSyncProvider;
+        private StreamSocketListener _btSyncListener;
         private string _activeSyncSessionId = "";
         private string _pendingHandoffSessionId = "";
         private string _pendingHandoffDestName = "";
@@ -109,6 +118,7 @@ namespace MonoBeamW10M
             if (local.ContainsKey("TomTomKey")) TomTomKeyBox.Text = local["TomTomKey"] as string ?? "";
             if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null) SyncRoomBox.Text = local["SyncRoomCode"] as string ?? "";
             StartSyncRoomPolling();
+            var _offTask = StartOfflineSyncTransportsAsync();
             if (local.ContainsKey("LiveTraffic")) TrafficToggle.IsOn = (bool)local["LiveTraffic"];
             if (local.ContainsKey("DarkTheme")) _isDark = (bool)local["DarkTheme"];
             if (local.ContainsKey("WifiAutoUpdate")) WifiAutoUpdateToggle.IsOn = (bool)local["WifiAutoUpdate"];
@@ -589,37 +599,156 @@ namespace MonoBeamW10M
                     if (!string.IsNullOrEmpty(id) && _syncSeenIds.Contains(id)) continue;
                     if (!string.IsNullOrEmpty(id)) _syncSeenIds.Add(id);
                     if (outer.GetNamedString("event", "") != "message") continue;
-                    JsonObject payload;
-                    if (!JsonObject.TryParse(outer.GetNamedString("message", "{}"), out payload)) continue;
-                    string source = payload.GetNamedString("source", "");
-                    if (string.Equals(source, "Windows 10 Mobile", StringComparison.OrdinalIgnoreCase)) continue;
-                    string action = payload.GetNamedString("action", "");
-                    string sid = payload.GetNamedString("sessionId", "");
-                    if (action == "start")
+                    HandleIncomingSyncPayload(outer.GetNamedString("message", "{}"), "INTERNET");
+                }
+            }
+            catch { }
+        }
+
+
+        private async Task StartOfflineSyncTransportsAsync()
+        {
+            // 1. Offline Local Hotspot / Wi-Fi LAN UDP listener (port 47891)
+            try
+            {
+                if (_lanSyncSocket == null)
+                {
+                    _lanSyncSocket = new DatagramSocket();
+                    _lanSyncSocket.MessageReceived += async (s, args) =>
                     {
-                        double lat = payload.GetNamedNumber("destLat", 0);
-                        double lon = payload.GetNamedNumber("destLon", 0);
-                        string dname = payload.GetNamedString("destName", "Destination");
-                        if (lat != 0 || lon != 0)
+                        try
                         {
-                            _pendingHandoffSessionId = sid;
-                            _pendingHandoffDestName = dname;
-                            _pendingHandoffLat = lat;
-                            _pendingHandoffLon = lon;
-                            SyncHandoffSourceText.Text = "TRIP ON " + (string.IsNullOrEmpty(source) ? "OTHER DEVICE" : source.ToUpperInvariant());
-                            SyncHandoffDestText.Text = dname;
-                            SyncHandoffBanner.Visibility = Visibility.Visible;
+                            using (var reader = args.GetDataReader())
+                            {
+                                uint len = reader.UnconsumedBufferLength;
+                                if (len > 0)
+                                {
+                                    string msg = reader.ReadString(len);
+                                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => HandleIncomingSyncPayload(msg, "HOTSPOT"));
+                                }
+                            }
+                        }
+                        catch { }
+                    };
+                    await _lanSyncSocket.BindServiceNameAsync("47891");
+                }
+            }
+            catch { }
+
+            // 2. Offline Classic Bluetooth RFCOMM SPP listener
+            try
+            {
+                if (_btSyncProvider == null)
+                {
+                    _btSyncProvider = await RfcommServiceProvider.CreateAsync(RfcommServiceId.SerialPort);
+                    _btSyncListener = new StreamSocketListener();
+                    _btSyncListener.ConnectionReceived += async (s, args) =>
+                    {
+                        try
+                        {
+                            using (var sock = args.Socket)
+                            using (var reader = new DataReader(sock.InputStream))
+                            {
+                                reader.InputStreamOptions = InputStreamOptions.Partial;
+                                uint loaded = await reader.LoadAsync(2048);
+                                if (loaded > 0)
+                                {
+                                    string msg = reader.ReadString(loaded).Trim();
+                                    await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => HandleIncomingSyncPayload(msg, "BLUETOOTH"));
+                                }
+                            }
+                        }
+                        catch { }
+                    };
+                    await _btSyncListener.BindServiceNameAsync(_btSyncProvider.ServiceId.AsString(), SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
+                    _btSyncProvider.StartAdvertising(_btSyncListener);
+                }
+            }
+            catch { }
+        }
+
+        private void HandleIncomingSyncPayload(string jsonStr, string transportLabel)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(jsonStr) || !jsonStr.TrimStart().StartsWith("{")) return;
+                JsonObject payload;
+                if (!JsonObject.TryParse(jsonStr.Trim(), out payload)) return;
+                string source = payload.GetNamedString("source", "");
+                if (string.Equals(source, "Windows 10 Mobile", StringComparison.OrdinalIgnoreCase)) return;
+                string action = payload.GetNamedString("action", "");
+                string sid = payload.GetNamedString("sessionId", "");
+                string dedupe = sid + ":" + action;
+                if (!string.IsNullOrEmpty(sid) && _syncSeenSessionActions.Contains(dedupe)) return;
+                if (!string.IsNullOrEmpty(sid)) _syncSeenSessionActions.Add(dedupe);
+
+                if (action == "start")
+                {
+                    double lat = payload.GetNamedNumber("destLat", 0);
+                    double lon = payload.GetNamedNumber("destLon", 0);
+                    string dname = payload.GetNamedString("destName", "Destination");
+                    if (lat != 0 || lon != 0)
+                    {
+                        _pendingHandoffSessionId = sid;
+                        _pendingHandoffDestName = dname;
+                        _pendingHandoffLat = lat;
+                        _pendingHandoffLon = lon;
+                        SyncHandoffSourceText.Text = "TRIP ON " + (string.IsNullOrEmpty(source) ? "OTHER DEVICE" : source.ToUpperInvariant()) + " · " + transportLabel;
+                        SyncHandoffDestText.Text = dname;
+                        SyncHandoffBanner.Visibility = Visibility.Visible;
+                    }
+                }
+                else if (action == "end")
+                {
+                    SyncHandoffBanner.Visibility = Visibility.Collapsed;
+                    if (_navigating)
+                    {
+                        _activeSyncSessionId = "";
+                        StartStopNav_Click(this, new RoutedEventArgs());
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private async Task BroadcastOfflineSyncAsync(string jsonStr)
+        {
+            // Local Hotspot / Wi-Fi LAN UDP broadcast
+            try
+            {
+                using (var sock = new DatagramSocket())
+                using (var stream = await sock.GetOutputStreamAsync(new HostName("255.255.255.255"), "47891"))
+                using (var writer = new DataWriter(stream))
+                {
+                    writer.WriteString(jsonStr);
+                    await writer.StoreAsync();
+                }
+            }
+            catch { }
+
+            // Classic Bluetooth RFCOMM SPP send to paired Android device
+            try
+            {
+                string selector = RfcommDeviceService.GetDeviceSelector(RfcommServiceId.SerialPort);
+                var services = await DeviceInformation.FindAllAsync(selector);
+                foreach (var svcInfo in services)
+                {
+                    try
+                    {
+                        var rfcomm = await RfcommDeviceService.FromIdAsync(svcInfo.Id);
+                        if (rfcomm == null) continue;
+                        using (var sock = new StreamSocket())
+                        {
+                            await sock.ConnectAsync(rfcomm.ConnectionHostName, rfcomm.ConnectionServiceName, SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
+                            using (var writer = new DataWriter(sock.OutputStream))
+                            {
+                                writer.WriteString(jsonStr + "
+");
+                                await writer.StoreAsync();
+                            }
                         }
                     }
-                    else if (action == "end")
-                    {
-                        SyncHandoffBanner.Visibility = Visibility.Collapsed;
-                        if (_navigating)
-                        {
-                            _activeSyncSessionId = "";
-                            StartStopNav_Click(this, new RoutedEventArgs());
-                        }
-                    }
+                    catch { }
                 }
             }
             catch { }
@@ -628,7 +757,6 @@ namespace MonoBeamW10M
         private async Task PublishSyncRoomAsync(string action, string sessionId, string destName, double lat, double lon)
         {
             string room = GetSyncRoomCode();
-            if (string.IsNullOrEmpty(room)) return;
             try
             {
                 var o = new JsonObject();
@@ -639,8 +767,13 @@ namespace MonoBeamW10M
                 o.SetNamedValue("destLat", JsonValue.CreateNumberValue(lat));
                 o.SetNamedValue("destLon", JsonValue.CreateNumberValue(lon));
                 o.SetNamedValue("mode", JsonValue.CreateStringValue("DRIVE"));
-                var content = new StringContent(o.Stringify(), System.Text.Encoding.UTF8, "text/plain");
-                await _syncHttp.PostAsync("https://ntfy.sh/monobeam-sync-" + room, content);
+                string jsonStr = o.Stringify();
+                var _off = BroadcastOfflineSyncAsync(jsonStr);
+                if (!string.IsNullOrEmpty(room))
+                {
+                    var content = new StringContent(jsonStr, System.Text.Encoding.UTF8, "text/plain");
+                    await _syncHttp.PostAsync("https://ntfy.sh/monobeam-sync-" + room, content);
+                }
             }
             catch { }
         }
@@ -1783,7 +1916,7 @@ namespace MonoBeamW10M
 
             if (lvl == 0)
             {
-                OfflineHeaderText.Text = "Offline maps";
+                OfflineHeaderText.Text = "offline";
                 var saved = _tiles.GetDownloadedDistricts();
                 if (saved.Count == 0)
                 {
@@ -1809,7 +1942,7 @@ namespace MonoBeamW10M
             }
             else if (lvl == 1)
             {
-                OfflineHeaderText.Text = "World";
+                OfflineHeaderText.Text = "world";
                 OfflineStatusText.Text = "Choose a continent";
                 foreach (var cont in _districtCatalog.Select(r => r.Continent).Distinct())
                 {
@@ -1819,7 +1952,7 @@ namespace MonoBeamW10M
             }
             else if (lvl == 2)
             {
-                OfflineHeaderText.Text = _selectedContinent;
+                OfflineHeaderText.Text = (_selectedContinent ?? "").ToLowerInvariant();
                 OfflineStatusText.Text = "Choose a country";
                 foreach (var ctry in _districtCatalog.Where(r => r.Continent == _selectedContinent).Select(r => r.Country).Distinct())
                 {
@@ -1829,7 +1962,7 @@ namespace MonoBeamW10M
             }
             else if (lvl == 3)
             {
-                OfflineHeaderText.Text = _selectedCountry;
+                OfflineHeaderText.Text = (_selectedCountry ?? "").ToLowerInvariant();
                 OfflineStatusText.Text = "Choose a state or province";
                 foreach (var st in _districtCatalog.Where(r => r.Country == _selectedCountry).Select(r => r.State).Distinct())
                 {
@@ -1839,7 +1972,7 @@ namespace MonoBeamW10M
             }
             else if (lvl == 4)
             {
-                OfflineHeaderText.Text = _selectedState;
+                OfflineHeaderText.Text = (_selectedState ?? "").ToLowerInvariant();
                 OfflineStatusText.Text = "Download the entire state at once, or pick individual districts below";
                 var stateDistricts = _districtCatalog.Where(r => r.Country == _selectedCountry && r.State == _selectedState).ToList();
                 if (stateDistricts.Count > 1)

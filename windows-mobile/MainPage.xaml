@@ -435,7 +435,7 @@
                 </StackPanel>
                 <Button Content="Preview chime then voice" Click="PreviewVoice_Click" Background="#22262C" Foreground="White" Margin="0,0,0,16" />
 
-                <TextBlock Text="Offline maps" Foreground="White" FontSize="16" FontWeight="Light" />
+                <TextBlock Text="offline" Foreground="White" FontSize="16" FontWeight="Light" />
                 <ToggleSwitch x:Name="WifiAutoUpdateToggle" Header="Update offline maps automatically (Wi-Fi only)" IsOn="True" Foreground="White" Toggled="WifiAutoUpdateToggle_Toggled" Margin="0,4,0,14" />
 
                 <TextBlock Text="Live traffic (optional)" Foreground="White" FontSize="16" FontWeight="Light" />
