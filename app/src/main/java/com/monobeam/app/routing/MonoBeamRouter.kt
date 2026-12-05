@@ -44,7 +44,7 @@ class MonoBeamRouter(
             runCatching {
                 val encoded = URLEncoder.encode(q, "UTF-8")
                 val biasPart = if (bias != null) "&lat=${bias.lat}&lon=${bias.lon}" else ""
-                val url = "https://api.tomtom.com/search/2/search/$encoded.json?limit=8$biasPart&key=$tomTomKey"
+                val url = "https://api.tomtom.com/search/2/search/$encoded.json?limit=8&typeahead=true$biasPart&key=$tomTomKey"
                 val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.1").build()
                 val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
                 val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
@@ -289,4 +289,65 @@ class MonoBeamRouter(
             }
         }
     }
+
+    /**
+     * Strict local-radius OpenStreetMap Overpass POI category search (1.5 km -> 5 km -> 15 km max).
+     * Never returns results beyond 15 km; sorted strictly closest-first with exact distance subtitle.
+     */
+    suspend fun searchNearbyCategory(category: String, origin: LatLon?): List<SearchResult> = withContext(Dispatchers.IO) {
+        val loc = origin ?: return@withContext emptyList()
+        val filter = when (category.lowercase()) {
+            "restaurants", "restaurant" -> """["amenity"~"restaurant|fast_food|dhaba"]"""
+            "groceries", "grocery" -> """["shop"~"supermarket|convenience|greengrocer|general"]"""
+            "coffee", "cafe" -> """["amenity"~"cafe|coffee_shop"]"""
+            "restrooms", "toilets" -> """["amenity"="toilets"]"""
+            "parking" -> """["amenity"="parking"]"""
+            "parks", "park" -> """["leisure"="park"]"""
+            "atm" -> """["amenity"~"atm|bank"]"""
+            "transit" -> """["public_transport"~"station|stop_position"]"""
+            else -> """["amenity"~"restaurant|cafe|atm|fuel"]"""
+        }
+        val radii = listOf(1500, 5000, 15000)
+        for (radius in radii) {
+            val q = "[out:json][timeout:10];(node$filter(around:$radius,${loc.lat},${loc.lon});way$filter(around:$radius,${loc.lat},${loc.lon}););out center 20;"
+            val enc = URLEncoder.encode(q, "UTF-8")
+            val found = runCatching {
+                val req = Request.Builder()
+                    .url("https://overpass-api.de/api/interpreter?data=$enc")
+                    .header("User-Agent", "MonoBeam-Android/4.6")
+                    .build()
+                val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
+                val elems = JSONObject(body).optJSONArray("elements") ?: return@runCatching emptyList()
+                val out = mutableListOf<Pair<Double, SearchResult>>()
+                for (i in 0 until elems.length()) {
+                    val el = elems.getJSONObject(i)
+                    val lat = el.optDouble("lat", el.optJSONObject("center")?.optDouble("lat", Double.NaN) ?: Double.NaN)
+                    val lon = el.optDouble("lon", el.optJSONObject("center")?.optDouble("lon", Double.NaN) ?: Double.NaN)
+                    if (lat.isNaN() || lon.isNaN()) continue
+                    val dist = haversineMeters(loc.lat, loc.lon, lat, lon)
+                    if (dist > 15_000.0) continue
+                    val tags = el.optJSONObject("tags")
+                    val name = tags?.optString("name:en")?.ifBlank { null }
+                        ?: tags?.optString("name")?.ifBlank { null }
+                        ?: category
+                    val distText = if (dist < 1000.0) "${dist.toInt()} m away" else String.format(java.util.Locale.US, "%.1f km away", dist / 1000.0)
+                    out += dist to SearchResult(name, "$category · $distText", lat, lon)
+                }
+                out.sortedBy { it.first }.distinctBy { it.second.name.lowercase() }.take(8).map { it.second }
+            }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) return@withContext found
+        }
+        emptyList()
+    }
+
+    private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371000.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = kotlin.math.sin(dLat / 2) * kotlin.math.sin(dLat / 2) +
+            kotlin.math.cos(Math.toRadians(lat1)) * kotlin.math.cos(Math.toRadians(lat2)) *
+            kotlin.math.sin(dLon / 2) * kotlin.math.sin(dLon / 2)
+        return 2 * r * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+    }
+
 }

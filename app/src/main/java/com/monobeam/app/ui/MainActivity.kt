@@ -71,6 +71,8 @@ import com.monobeam.app.data.*
 import com.monobeam.app.map.MonoBeamStyles
 import com.monobeam.app.map.MonoPoiSprites
 import com.monobeam.app.nav.NavigationController
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -358,6 +360,49 @@ private fun MapTabScreen(
     val savedPlaces by app.store.savedPlaces.collectAsStateWithLifecycle()
     var landscapeLeftDrawerOpen by remember { mutableStateOf(false) }
     var landscapeRightFanOpen by remember { mutableStateOf(false) }
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+    var mapViewRef by remember { mutableStateOf<MapView?>(null) }
+    var showNearbyPopup by remember { mutableStateOf(false) }
+    var nearbyStatus by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching {
+                mapViewRef?.onPause()
+                mapViewRef?.onStop()
+                mapViewRef?.onDestroy()
+            }
+        }
+    }
+
+    fun triggerDebouncedSearch(q: String) {
+        searchQuery = q
+        nearbyStatus = null
+        searchJob?.cancel()
+        if (q.isBlank()) {
+            searchResults = emptyList()
+            return
+        }
+        searchJob = scope.launch {
+            delay(260L)
+            val res = app.router.searchPlaces(q, state.currentLocation)
+            if (searchQuery == q) searchResults = res
+        }
+    }
+
+    fun triggerNearbyCategory(cat: String) {
+        showNearbyPopup = false
+        landscapeLeftDrawerOpen = false
+        searchQuery = cat
+        searchFocused = true
+        nearbyStatus = "finding nearest ${cat.lowercase()}..."
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            val res = app.router.searchNearbyCategory(cat, state.currentLocation)
+            searchResults = res
+            nearbyStatus = if (res.isEmpty()) "no ${cat.lowercase()} found within 15 km" else null
+        }
+    }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var tilted by remember { mutableStateOf(false) }
@@ -553,6 +598,7 @@ private fun MapTabScreen(
         AndroidView(
             factory = { ctx ->
                 MapView(ctx).apply {
+                    mapViewRef = this
                     onCreate(null)
                     onStart()
                     onResume()
@@ -711,6 +757,17 @@ private fun MapTabScreen(
                                 .padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .combinedClickable(
+                                        onClick = { },
+                                        onLongClick = { showNearbyPopup = true }
+                                    )
+                                    .padding(end = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Search, "Hold for nearby", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
+                            }
                             Text("map", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                             Spacer(Modifier.width(8.dp))
                             Text(
@@ -729,12 +786,7 @@ private fun MapTabScreen(
                                 }
                                 BasicTextField(
                                     value = searchQuery,
-                                    onValueChange = { q ->
-                                        searchQuery = q
-                                        scope.launch {
-                                            searchResults = if (q.isBlank()) emptyList() else app.router.searchPlaces(q, state.currentLocation)
-                                        }
-                                    },
+                                    onValueChange = { q -> triggerDebouncedSearch(q) },
                                     singleLine = true,
                                     textStyle = TextStyle(fontFamily = MetroFontFamily, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -743,7 +795,23 @@ private fun MapTabScreen(
                                         onSearch = {
                                             keyboardController?.hide()
                                             focusManager.clearFocus()
-                                            if (searchResults.isNotEmpty()) {
+                                            if (nearbyStatus != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ) {
+                            Text(
+                                nearbyStatus ?: "",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Light,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                    if (searchResults.isNotEmpty()) {
                                                 val first = searchResults.first()
                                                 searchQuery = first.name
                                                 searchResults = emptyList()
@@ -890,7 +958,7 @@ private fun MapTabScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         MetroVerticalDots(onClick = { landscapeLeftDrawerOpen = true })
-                        MetroCircleButton(icon = Icons.Default.Search, label = "Search & Menu", onClick = { landscapeLeftDrawerOpen = true })
+                        MetroCircleButton(icon = Icons.Default.Search, label = "Search (hold for nearby)", onClick = { landscapeLeftDrawerOpen = true }, onLongClick = { showNearbyPopup = true })
                     }
                 }
 
@@ -929,12 +997,7 @@ private fun MapTabScreen(
                                     }
                                     BasicTextField(
                                         value = searchQuery,
-                                        onValueChange = { q ->
-                                            searchQuery = q
-                                            scope.launch {
-                                                searchResults = if (q.isBlank()) emptyList() else app.router.searchPlaces(q, state.currentLocation)
-                                            }
-                                        },
+                                        onValueChange = { q -> triggerDebouncedSearch(q) },
                                         singleLine = true,
                                         textStyle = TextStyle(fontFamily = MetroFontFamily, color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -1358,6 +1421,71 @@ private fun MapTabScreen(
                 MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
             }
         }
+
+        // Press-and-Hold Search -> Borderless #000000 Metro Nearby Pop-Up (8 Wear OS categories)
+        if (showNearbyPopup) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.74f))
+                    .clickable { showNearbyPopup = false },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color(0xFF0A0B0E),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .widthIn(max = 340.dp)
+                        .clickable(enabled = false) {}
+                ) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("NEARBY", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.48f))
+                                Text("quick search", fontSize = 24.sp, fontWeight = FontWeight.Light, color = Color.White)
+                            }
+                            IconButton(onClick = { showNearbyPopup = false }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Close, "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        val nearbyItems = listOf(
+                            "Restaurants" to Icons.Default.Restaurant,
+                            "Groceries" to Icons.Default.ShoppingCart,
+                            "Coffee" to Icons.Default.LocalCafe,
+                            "Restrooms" to Icons.Default.Wc,
+                            "Parking" to Icons.Default.LocalParking,
+                            "Parks" to Icons.Default.Park,
+                            "ATM" to Icons.Default.LocalAtm,
+                            "Transit" to Icons.Default.DirectionsTransit
+                        )
+                        nearbyItems.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { (cat, ic) ->
+                                    Surface(
+                                        onClick = { triggerNearbyCategory(cat) },
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = Color(0xFF15181E),
+                                        contentColor = Color.White,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(ic, cat, tint = Color.White, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(9.dp))
+                                            Text(cat.lowercase(), fontSize = 13.sp, fontWeight = FontWeight.Light, color = Color.White, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1380,15 +1508,21 @@ private fun OledRailButton(onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MetroCircleButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+private fun MetroCircleButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
+) {
     Surface(
-        onClick = onClick,
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
         contentColor = MaterialTheme.colorScheme.onSurface,
-        
-        modifier = Modifier.size(40.dp)
+        modifier = Modifier
+            .size(40.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))

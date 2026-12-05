@@ -118,6 +118,13 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getBooleanExtra("open_map", false) || WearNavBus.state.value.navigating) {
+            WearNavBus.openMapSignal.value += 1
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         WearNavBus.isActivityVisible = true
@@ -225,6 +232,10 @@ private fun WearMonoBeamRoot(
     }
     var watchRoutePts by remember { mutableStateOf<List<LatLng>>(emptyList()) }
     var watchBannerText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentLatLng) {
+        val loc = currentLatLng ?: return@LaunchedEffect
+        prefs.edit().putFloat("last_gps_lat", loc.latitude.toFloat()).putFloat("last_gps_lon", loc.longitude.toFloat()).apply()
+    }
 
     LaunchedEffect(syncedModeStr) {
         val target = when (syncedModeStr) {
@@ -314,7 +325,7 @@ private fun WearMonoBeamRoot(
                 recents = updatedRecents
                 prefs.edit().putString("watch_recents", updatedRecents.joinToString("|")).apply()
 
-                val origin = currentLatLng ?: LatLng(19.8762, 75.3433)
+                val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                 val pts = routeOnWatch(http, origin, dest.second)
                 recentPlaces = saveWatchRecentPlace(prefs, dest.first, dest.second.latitude, dest.second.longitude)
                 val routeList = pts.ifEmpty { listOf(origin, dest.second) }
@@ -344,7 +355,7 @@ private fun WearMonoBeamRoot(
                 // Chime FIRST, then clean 1.15s pause, then Voice!
                 wearAudio.speakWithChime("All set. Heading to ${dest.first}.", voiceMode, isRouteStart = true)
             } else {
-                watchBannerText = "Couldn't find $query"
+                watchBannerText = "Nothing found nearby for $query"
             }
         }
     }
@@ -452,7 +463,7 @@ private fun WearMonoBeamRoot(
                                 onClick = {
                                     scope.launch {
                                         watchBannerText = "Routing to ${rp.first}..."
-                                        val origin = currentLatLng ?: LatLng(19.8762, 75.3433)
+                                        val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                                         val pts = routeOnWatch(http, origin, rp.second)
                                         if (pts.size >= 3) watchRoutePts = pts
                                         val newSid = java.util.UUID.randomUUID().toString()
@@ -1026,7 +1037,7 @@ private fun WatchMapScreen(
                             isDoubleTapGesturesEnabled = true
                             isRotateGesturesEnabled = true
                         }
-                        val target = currentLatLng ?: LatLng(19.8762, 75.3433)
+                        val target = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                         m.cameraPosition = CameraPosition.Builder().target(target).zoom(14.0).build()
                     }
                 }
@@ -1452,16 +1463,69 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
 }
 
 private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias: LatLng?): Pair<String, LatLng>? = withContext(Dispatchers.IO) {
+    val qLower = query.trim().lowercase()
+    val overpassFilter = when (qLower) {
+        "restaurants", "restaurant" -> """["amenity"~"restaurant|fast_food|dhaba"]"""
+        "groceries", "grocery" -> """["shop"~"supermarket|convenience|greengrocer|general"]"""
+        "coffee", "cafe" -> """["amenity"~"cafe|coffee_shop"]"""
+        "restrooms", "toilets" -> """["amenity"="toilets"]"""
+        "parking" -> """["amenity"="parking"]"""
+        "parks", "park" -> """["leisure"="park"]"""
+        "atm" -> """["amenity"~"atm|bank"]"""
+        "transit", "transit stations", "transit station" -> """["public_transport"~"station|stop_position"]"""
+        else -> null
+    }
+    // Strict local-radius category search (1.5 km -> 5 km -> 15 km max). NEVER routes thousands of km away!
+    if (overpassFilter != null) {
+        val loc = bias ?: return@withContext null
+        for (radius in listOf(1500, 5000, 15000)) {
+            val oq = "[out:json][timeout:10];(node$overpassFilter(around:$radius,${loc.latitude},${loc.longitude});way$overpassFilter(around:$radius,${loc.latitude},${loc.longitude}););out center 15;"
+            val enc = URLEncoder.encode(oq, "UTF-8")
+            val best = runCatching {
+                val url = "https://overpass-api.de/api/interpreter?data=$enc"
+                val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.6").build()).execute().use { it.body?.string().orEmpty() }
+                val elems = JSONObject(body).optJSONArray("elements") ?: return@runCatching null
+                var closest: Pair<Double, Pair<String, LatLng>>? = null
+                for (i in 0 until elems.length()) {
+                    val el = elems.getJSONObject(i)
+                    val lat = el.optDouble("lat", el.optJSONObject("center")?.optDouble("lat", Double.NaN) ?: Double.NaN)
+                    val lon = el.optDouble("lon", el.optJSONObject("center")?.optDouble("lon", Double.NaN) ?: Double.NaN)
+                    if (lat.isNaN() || lon.isNaN()) continue
+                    val pt = LatLng(lat, lon)
+                    val d = loc.distanceTo(pt)
+                    if (d > 15_000.0) continue
+                    val tags = el.optJSONObject("tags")
+                    val name = tags?.optString("name:en")?.ifBlank { null }
+                        ?: tags?.optString("name")?.ifBlank { null }
+                        ?: query
+                    if (closest == null || d < closest.first) {
+                        closest = d to (name to pt)
+                    }
+                }
+                closest?.second
+            }.getOrNull()
+            if (best != null) return@withContext best
+        }
+        return@withContext null
+    }
+
+    // Standard named-place search: fetch top 5 and prefer closest match
     runCatching {
         val enc = URLEncoder.encode(query, "UTF-8")
         val biasPart = if (bias != null) "&lat=${bias.latitude}&lon=${bias.longitude}" else ""
-        val url = "https://photon.komoot.io/api/?q=$enc&limit=1$biasPart"
-        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/1.2").build()).execute().use { it.body?.string().orEmpty() }
-        val f = JSONObject(body).getJSONArray("features").getJSONObject(0)
-        val props = f.getJSONObject("properties")
-        val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
-        val name = props.optString("name").ifBlank { query }
-        name to LatLng(coords.getDouble(1), coords.getDouble(0))
+        val url = "https://photon.komoot.io/api/?q=$enc&limit=5$biasPart"
+        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.6").build()).execute().use { it.body?.string().orEmpty() }
+        val arr = JSONObject(body).optJSONArray("features") ?: return@runCatching null
+        if (arr.length() == 0) return@runCatching null
+        val candidates = (0 until arr.length()).mapNotNull { i ->
+            val f = arr.getJSONObject(i)
+            val props = f.getJSONObject("properties")
+            val coords = f.getJSONObject("geometry").getJSONArray("coordinates")
+            val pt = LatLng(coords.getDouble(1), coords.getDouble(0))
+            val name = props.optString("name").ifBlank { query }
+            name to pt
+        }
+        if (bias != null) candidates.minByOrNull { bias.distanceTo(it.second) } else candidates.firstOrNull()
     }.getOrNull()
 }
 
