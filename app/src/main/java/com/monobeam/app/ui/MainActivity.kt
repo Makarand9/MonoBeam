@@ -9,6 +9,12 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import android.hardware.SensorManager
+import android.hardware.SensorEventListener
+import android.hardware.SensorEvent
+import android.hardware.Sensor
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -43,6 +49,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.foundation.text.BasicTextField
@@ -254,10 +261,10 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                             liveTraffic = liveTraffic,
                             tomTomKey = tomTomKey,
                             activeTab = activeTab,
-                            onSelectTab = { activeTab = it }
+                            onSelectTab = { activeTab = it }, onOpenTimeline = { showTimeline = true }
                         )
                         1 -> OfflineMapsScreen(app, onNextTab = { activeTab = 2 })
-                        2 -> SavedPlacesScreen(app, onNextTab = { activeTab = 3 }) { place ->
+                        2 -> SavedPlacesScreen(app, onNextTab = { activeTab = 3 }, onOpenTimeline = { showTimeline = true }) { place ->
                             app.navController.selectDestination(SearchResult(place.name, place.subtitle, place.lat, place.lon))
                             activeTab = 0
                         }
@@ -338,6 +345,19 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                         }
                     }
                 }
+            }
+
+
+            if (showTimeline) {
+                TimelineScreen(
+                    app = app,
+                    onClose = { showTimeline = false },
+                    onNavigateTo = { res ->
+                        showTimeline = false
+                        activeTab = 0
+                        app.navController.selectDestination(res)
+                    }
+                )
             }
 
             // Portrait: Razor-slim pure Metro bottom App Bar (supports tap OR horizontal swipe!)
@@ -455,6 +475,13 @@ private fun MapTabScreen(
     var searchJob by remember { mutableStateOf<Job?>(null) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var showNearbyPopup by remember { mutableStateOf(false) }
+    var showDirectionsPlanner by remember { mutableStateOf(false) }
+    var originQuery by remember { mutableStateOf("") }
+    var destQuery by remember { mutableStateOf("") }
+    var selectedOrigin by remember { mutableStateOf<SearchResult?>(null) }
+    var selectedPlannerDest by remember { mutableStateOf<SearchResult?>(null) }
+    var plannerResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
+    var editingOriginField by remember { mutableStateOf(false) }
     var nearbyStatus by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
@@ -641,6 +668,41 @@ private fun MapTabScreen(
 
     var hasAutoCentered by remember { mutableStateOf(false) }
     var lastUserMapGestureMs by remember { mutableStateOf(0L) }
+    var compassHeadingMode by remember { mutableStateOf(false) }
+    var lastRecenterTapMs by remember { mutableStateOf(0L) }
+
+    DisposableEffect(compassHeadingMode, mapRef) {
+        if (!compassHeadingMode) {
+            onDispose {}
+        } else {
+            val sm = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? SensorManager
+            val sensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            val rotMat = FloatArray(9)
+            val orient = FloatArray(3)
+            var lastApplied = 0L
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(ev: SensorEvent) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastApplied < 90L) return
+                    SensorManager.getRotationMatrixFromVector(rotMat, ev.values)
+                    SensorManager.getOrientation(rotMat, orient)
+                    val azimuthDeg = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0)
+                    lastApplied = now
+                    val m = mapRef ?: return
+                    val cur = m.cameraPosition
+                    val loc = state.currentLocation
+                    val builder = CameraPosition.Builder(cur).bearing(azimuthDeg)
+                    if (loc != null) builder.target(LatLng(loc.lat, loc.lon))
+                    m.moveCamera(CameraUpdateFactory.newCameraPosition(builder.build()))
+                }
+                override fun onAccuracyChanged(s: Sensor?, acc: Int) {}
+            }
+            if (sm != null && sensor != null) {
+                sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            }
+            onDispose { sm?.unregisterListener(listener) }
+        }
+    }
 
     BackHandler(enabled = searchFocused || searchResults.isNotEmpty() || searchQuery.isNotEmpty()) {
         searchQuery = ""
@@ -721,6 +783,7 @@ private fun MapTabScreen(
                         m.addOnCameraMoveStartedListener { reason ->
                             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
                                 lastUserMapGestureMs = System.currentTimeMillis()
+                                compassHeadingMode = false
                                 landscapeLeftDrawerOpen = false
                                 landscapeRightFanOpen = false
                             }
@@ -790,6 +853,7 @@ private fun MapTabScreen(
             }
         }
         val resetNorth: () -> Unit = {
+            compassHeadingMode = false
             val m = mapRef
             if (m != null) {
                 m.animateCamera(
@@ -801,8 +865,18 @@ private fun MapTabScreen(
         }
         val recenterMap: () -> Unit = {
             val loc = state.currentLocation
-            if (loc != null) {
-                lastUserMapGestureMs = 0L; mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 15.5), 400)
+            val now = System.currentTimeMillis()
+            if (compassHeadingMode) {
+                compassHeadingMode = false
+                mapRef?.let { m -> m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()), 300) }
+            } else if (now - lastRecenterTapMs < 4000L && loc != null) {
+                compassHeadingMode = true
+                lastUserMapGestureMs = 0L
+                mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 16.0), 300)
+            } else if (loc != null) {
+                lastRecenterTapMs = now
+                lastUserMapGestureMs = 0L
+                mapRef?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(LatLng(loc.lat, loc.lon)).zoom(15.5).bearing(0.0).build()), 380)
             }
         }
         val cycleVoice: () -> Unit = {
@@ -839,7 +913,7 @@ private fun MapTabScreen(
                         shape = RoundedCornerShape(8.dp),
                         color = smokedGlassBg,
                         contentColor = MaterialTheme.colorScheme.onSurface,
-                        border = hairlineBorder,
+                        border = null,
                         modifier = Modifier.pointerInput(Unit) {
                             var drag = 0f
                             detectHorizontalDragGestures(
@@ -856,6 +930,13 @@ private fun MapTabScreen(
                                 .padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            IconButton(
+                                onClick = onOpenTimeline,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(Icons.Default.History, "Timeline", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f), modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(2.dp))
                             Box(
                                 modifier = Modifier
                                     .combinedClickable(
@@ -867,15 +948,6 @@ private fun MapTabScreen(
                             ) {
                                 Icon(Icons.Default.Search, "Hold for nearby", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
                             }
-                            Text("map", fontSize = 19.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "offline",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Light,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
-                                modifier = Modifier.clickable { onSelectTab(1) }
-                            )
                             Spacer(Modifier.width(10.dp))
                             Box(Modifier.width(0.8.dp).height(18.dp).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)))
                             Spacer(Modifier.width(10.dp))
@@ -936,13 +1008,84 @@ private fun MapTabScreen(
                         }
                     }
 
+                    // Horizontal Quick-Search Strip (restaurants, petrol, hotels + ⋯ more; scrolling past 'more' auto-opens all toggles!)
+                    if (!searchFocused && searchResults.isEmpty() && state.selectedPlace == null) {
+                        val quickStripScroll = rememberScrollState()
+                        LaunchedEffect(quickStripScroll.value, quickStripScroll.maxValue) {
+                            if (quickStripScroll.maxValue > 12 && quickStripScroll.value >= quickStripScroll.maxValue - 4 && !showNearbyPopup) {
+                                showNearbyPopup = true
+                                quickStripScroll.scrollTo(0)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(quickStripScroll),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                "restaurants" to Icons.Default.Restaurant,
+                                "petrol" to Icons.Default.LocalGasStation,
+                                "hotels" to Icons.Default.Hotel
+                            ).forEach { (cat, ic) ->
+                                Surface(
+                                    onClick = { triggerNearbyCategory(cat) },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                                    contentColor = MaterialTheme.colorScheme.onSurface
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(ic, cat, tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(cat, fontSize = 13.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface)
+                                    }
+                                }
+                            }
+                            Surface(
+                                onClick = { showNearbyPopup = true },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.MoreHoriz, "More", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("more", fontSize = 13.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                            Spacer(Modifier.width(36.dp))
+                        }
+                    }
+                    if (nearbyStatus != null) {
+                        Spacer(Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ) {
+                            Text(
+                                nearbyStatus ?: "",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Light,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                     if (searchResults.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = hairlineBorder
+                            border = null
                         ) {
                             LazyColumn(Modifier.heightIn(max = 240.dp)) {
                                 items(searchResults) { item ->
@@ -974,7 +1117,7 @@ private fun MapTabScreen(
                             shape = RoundedCornerShape(8.dp),
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
                             contentColor = MaterialTheme.colorScheme.onSurface,
-                            border = hairlineBorder
+                            border = null
                         ) {
                             Column {
                                 Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1060,7 +1203,7 @@ private fun MapTabScreen(
                         shape = RoundedCornerShape(8.dp),
                         color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
                         contentColor = MaterialTheme.colorScheme.onBackground,
-                        border = hairlineBorder,
+                        border = null,
                         modifier = Modifier
                             .width(236.dp)
                             .pointerInput(Unit) {
@@ -1241,7 +1384,7 @@ private fun MapTabScreen(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
                     contentColor = MaterialTheme.colorScheme.onBackground,
-                    border = hairlineBorder,
+                    border = null,
                     modifier = Modifier
                         .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter)
                         .then(if (isLandscape) Modifier.displayCutoutPadding() else Modifier)
@@ -1327,7 +1470,7 @@ private fun MapTabScreen(
                         if (state.outOfOfflineAreaWarning != null) {
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
-                                border = hairlineBorder,
+                                border = null,
                                 shape = RoundedCornerShape(4.dp),
                                 modifier = Modifier.fillMaxWidth().clickable { onOpenOffline() }
                             ) {
@@ -1371,7 +1514,7 @@ private fun MapTabScreen(
                     shape = RoundedCornerShape(8.dp),
                     color = smokedGlassBg,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = hairlineBorder,
+                    border = null,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .displayCutoutPadding()
@@ -1444,7 +1587,7 @@ private fun MapTabScreen(
                     shape = RoundedCornerShape(8.dp),
                     color = smokedGlassBg,
                     contentColor = MaterialTheme.colorScheme.onSurface,
-                    border = hairlineBorder,
+                    border = null,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding()
@@ -1468,7 +1611,7 @@ private fun MapTabScreen(
                     shape = RoundedCornerShape(0.dp),
                     color = MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
                     contentColor = MaterialTheme.colorScheme.onBackground,
-                    border = hairlineBorder,
+                    border = null,
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()
                 ) {
                     Row(
@@ -1532,7 +1675,7 @@ private fun MapTabScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MetroCircleButton(icon = Icons.Default.MyLocation, label = "My location", onClick = recenterMap)
+                        MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / Compass heading", onClick = recenterMap)
                         MetroVerticalDots(onClick = { landscapeRightFanOpen = true })
                     }
                 } else {
@@ -1549,7 +1692,7 @@ private fun MapTabScreen(
                         MonoCompassBadge(headingDegrees = activeHeading, onClick = resetNorth)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        MetroCircleButton(icon = Icons.Default.MyLocation, label = "My location", onClick = recenterMap)
+                        MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / Compass heading", onClick = recenterMap)
                         MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
                     }
                     MetroCircleButton(icon = Icons.Default.Close, label = "Collapse controls", onClick = { landscapeRightFanOpen = false })
@@ -1571,8 +1714,158 @@ private fun MapTabScreen(
                 )
                 MetroCircleButton(icon = Icons.Default.ViewInAr, label = "Toggle tilt", onClick = toggleTilt)
                 MonoCompassBadge(headingDegrees = activeHeading, onClick = resetNorth)
-                MetroCircleButton(icon = Icons.Default.MyLocation, label = "My location", onClick = recenterMap)
+                MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / Compass heading", onClick = recenterMap)
                 MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+            }
+        }
+
+
+        // Floating Borderless Monochrome Directions (↱) Toggle (Origin -> Destination online + offline)
+        if (!state.navigating && state.selectedPlace == null && !showNearbyPopup && !showDirectionsPlanner) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 14.dp, bottom = if (isLandscape) 18.dp else 72.dp)
+                    .size(46.dp)
+                    .background(Color(0xE614171D), RoundedCornerShape(10.dp))
+                    .clickable {
+                        originQuery = ""
+                        destQuery = ""
+                        selectedOrigin = null
+                        selectedPlannerDest = null
+                        plannerResults = emptyList()
+                        showDirectionsPlanner = true
+                    }
+            ) {
+                Icon(Icons.Default.Directions, "Directions", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+        }
+
+        if (showDirectionsPlanner) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xF5000000), Color(0xEE000000), Color(0xCC000000))
+                        )
+                    )
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+            ) {
+                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("directions", fontSize = 28.sp, fontWeight = FontWeight.Light, color = Color.White, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { showDirectionsPlanner = false }, modifier = Modifier.size(34.dp)) {
+                            Icon(Icons.Default.Close, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                    // Origin Input (searchable online + offline)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF14171D), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("from ", fontSize = 13.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.45f))
+                        Box(Modifier.weight(1f)) {
+                            if (originQuery.isEmpty()) {
+                                Text("your location (tap to search)", fontSize = 14.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.65f))
+                            }
+                            BasicTextField(
+                                value = originQuery,
+                                onValueChange = { q ->
+                                    originQuery = q
+                                    editingOriginField = true
+                                    scope.launch {
+                                        val online = if (q.isBlank()) emptyList() else app.router.searchPlaces(q, state.currentLocation)
+                                        val offlineSaved = savedPlaces.filter { it.name.contains(q, ignoreCase = true) }
+                                            .map { SearchResult(it.name, "Saved offline", it.lat, it.lon) }
+                                        plannerResults = (online + offlineSaved).distinctBy { it.name.lowercase() }.take(8)
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(fontFamily = MetroFontFamily, fontWeight = FontWeight.Light, color = Color.White, fontSize = 15.sp),
+                                cursorBrush = SolidColor(Color.White),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    // Destination Input (searchable online + offline)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF14171D), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("to ", fontSize = 13.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.45f))
+                        Box(Modifier.weight(1f)) {
+                            if (destQuery.isEmpty()) {
+                                Text("choose destination", fontSize = 14.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.55f))
+                            }
+                            BasicTextField(
+                                value = destQuery,
+                                onValueChange = { q ->
+                                    destQuery = q
+                                    editingOriginField = false
+                                    scope.launch {
+                                        val online = if (q.isBlank()) emptyList() else app.router.searchPlaces(q, state.currentLocation)
+                                        val offlineSaved = savedPlaces.filter { it.name.contains(q, ignoreCase = true) }
+                                            .map { SearchResult(it.name, "Saved offline", it.lat, it.lon) }
+                                        plannerResults = (online + offlineSaved).distinctBy { it.name.lowercase() }.take(8)
+                                    }
+                                },
+                                singleLine = true,
+                                textStyle = TextStyle(fontFamily = MetroFontFamily, fontWeight = FontWeight.Light, color = Color.White, fontSize = 15.sp),
+                                cursorBrush = SolidColor(Color.White),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (selectedPlannerDest != null) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.White, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val d = selectedPlannerDest ?: return@clickable
+                                    showDirectionsPlanner = false
+                                    app.navController.selectOriginAndDestination(selectedOrigin, d)
+                                    mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(d.lat, d.lon), 13.5), 450)
+                                }
+                                .padding(vertical = 11.dp)
+                        ) {
+                            Text("get directions", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                        items(plannerResults) { item ->
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF0E1014))
+                                    .clickable {
+                                        if (editingOriginField) {
+                                            selectedOrigin = item
+                                            originQuery = item.name
+                                        } else {
+                                            selectedPlannerDest = item
+                                            destQuery = item.name
+                                        }
+                                        plannerResults = emptyList()
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(item.name, fontSize = 15.sp, fontWeight = FontWeight.Light, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(item.subtitle, fontSize = 12.sp, fontWeight = FontWeight.Light, color = Color.White.copy(alpha = 0.55f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1606,6 +1899,8 @@ private fun MapTabScreen(
                         }
                         val nearbyItems = listOf(
                             "Restaurants" to Icons.Default.Restaurant,
+                            "Petrol" to Icons.Default.LocalGasStation,
+                            "Hotels" to Icons.Default.Hotel,
                             "Groceries" to Icons.Default.ShoppingCart,
                             "Coffee" to Icons.Default.LocalCafe,
                             "Restrooms" to Icons.Default.Wc,

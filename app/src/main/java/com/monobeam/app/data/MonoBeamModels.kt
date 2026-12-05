@@ -12,7 +12,7 @@ enum class VoiceMode(val label: String) {
 
 enum class TravelMode(val label: String, val osrmProfile: String, val tomTomMode: String) {
     DRIVE("Drive", "driving", "car"),
-    BIKE("Bike", "cycling", "bicycle"),
+    BIKE("Bike", "driving", "motorcycle"),
     WALK("Walk", "foot", "pedestrian")
 }
 

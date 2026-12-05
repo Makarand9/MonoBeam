@@ -45,6 +45,8 @@ class NavigationController(
     val state: StateFlow<NavUiState> = _state.asStateFlow()
 
     private var lastAnnouncedStep = -1
+    private var navStartedAtMs = 0L
+    private var navStartDistKm = 0.0
     private var announced500m = false
     private var announced100m = false
     private var lastRerouteMs = 0L
@@ -69,6 +71,32 @@ class NavigationController(
             val last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                 ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
             if (last != null) onLocationChanged(last)
+        }
+    }
+
+    fun selectOriginAndDestination(originPlace: SearchResult?, dest: SearchResult) {
+        _state.update { it.copy(selectedPlace = dest, route = null, calculatingRoute = true, statusMessage = "Working out the best way there") }
+        scope.launch {
+            val origin = if (originPlace != null) LatLon(originPlace.lat, originPlace.lon) else (_state.value.currentLocation ?: LatLon(19.8762, 75.3433))
+            val destLatLon = LatLon(dest.lat, dest.lon)
+            val (primaryRoute, primaryWarning) = router.calculateRoute(origin, destLatLon, _state.value.travelMode)
+            val route = if (primaryRoute != null) {
+                WorldOfflineEngine.saveRouteToCache(context, origin, destLatLon, _state.value.travelMode, primaryRoute)
+                primaryRoute
+            } else {
+                WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
+            }
+            _state.update {
+                it.copy(
+                    route = route,
+                    calculatingRoute = false,
+                    statusMessage = when {
+                        route != null && !primaryWarning.isNullOrBlank() -> primaryWarning
+                        route != null -> "Route ready"
+                        else -> "Couldn't find a route right now"
+                    }
+                )
+            }
         }
     }
 
@@ -167,8 +195,11 @@ class NavigationController(
             .getString("tomtom_api_key", "").orEmpty().trim()
 
     private fun formatEtaClock(remainingSec: Double): String {
-        val ms = System.currentTimeMillis() + (remainingSec.coerceAtLeast(60.0) * 1000.0).toLong()
-        return java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(ms))
+        val safeSec = remainingSec.coerceAtLeast(60.0)
+        val ms = System.currentTimeMillis() + (safeSec * 1000.0).toLong()
+        val clk = java.text.SimpleDateFormat("HH:mm", Locale.US).format(java.util.Date(ms))
+        val days = (safeSec / 86400.0).toInt()
+        return if (days >= 1) "$clk (+${days}d)" else clk
     }
 
     fun startSyncedFromWatch(
@@ -207,6 +238,8 @@ class NavigationController(
         val route = _state.value.route ?: return
         activeSessionId = existingSessionId?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
         lastAnnouncedStep = -1
+        navStartedAtMs = System.currentTimeMillis()
+        navStartDistKm = route.totalDistanceMeters / 1000.0
         offRouteStreak = 0
         reroutingInFlight = false
         announced500m = false
@@ -278,6 +311,26 @@ class NavigationController(
 
     fun stopNavigation(notifyWatch: Boolean = true) {
         val endedSession = activeSessionId
+        val st = _state.value
+        val dest = st.selectedPlace
+        if (st.navigating && dest != null && navStartedAtMs > 0L) {
+            val endMs = System.currentTimeMillis()
+            val durMin = ((endMs - navStartedAtMs) / 60000L).toInt().coerceAtLeast(1)
+            val app = context.applicationContext as? com.monobeam.app.MonoBeamApp
+            app?.timeline?.recordTrip(
+                placeName = dest.name,
+                subtitle = dest.subtitle,
+                lat = dest.lat,
+                lon = dest.lon,
+                distanceKm = navStartDistKm.coerceAtLeast(0.1),
+                durationMin = durMin,
+                mode = st.travelMode,
+                startMs = navStartedAtMs,
+                endMs = endMs,
+                oledMinutes = durMin / 2
+            )
+            navStartedAtMs = 0L
+        }
         activeSessionId = ""
         offRouteStreak = 0
         reroutingInFlight = false

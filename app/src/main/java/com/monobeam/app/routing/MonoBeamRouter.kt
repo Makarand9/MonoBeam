@@ -296,8 +296,55 @@ class MonoBeamRouter(
      */
     suspend fun searchNearbyCategory(category: String, origin: LatLon?): List<SearchResult> = withContext(Dispatchers.IO) {
         val loc = origin ?: return@withContext emptyList()
-        val filter = when (category.lowercase()) {
+        val catLower = category.trim().lowercase()
+
+        // 1. TomTom Nearby / POI Search FIRST (instant & rich across India when API key is configured)
+        val ttKey = store.tomTomApiKey.value.trim()
+        if (ttKey.isNotEmpty()) {
+            val ttQuery = when (catLower) {
+                "restaurants", "restaurant" -> "restaurant"
+                "petrol", "fuel", "gas" -> "petrol pump"
+                "hotels", "hotel" -> "hotel"
+                "groceries", "grocery" -> "supermarket"
+                "coffee", "cafe" -> "cafe"
+                "restrooms", "toilets" -> "public toilet"
+                "parking" -> "parking"
+                "parks", "park" -> "park"
+                "atm" -> "atm"
+                "transit" -> "bus station"
+                else -> catLower
+            }
+            val ttRes = runCatching {
+                val enc = URLEncoder.encode(ttQuery, "UTF-8")
+                val url = "https://api.tomtom.com/search/2/search/$enc.json?lat=${loc.lat}&lon=${loc.lon}&radius=15000&limit=10&key=$ttKey"
+                val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.0").build()
+                val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
+                val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
+                val out = mutableListOf<Pair<Double, SearchResult>>()
+                for (i in 0 until arr.length()) {
+                    val r = arr.getJSONObject(i)
+                    val pos = r.optJSONObject("position") ?: continue
+                    val lat = pos.optDouble("lat", Double.NaN)
+                    val lon = pos.optDouble("lon", Double.NaN)
+                    if (lat.isNaN() || lon.isNaN()) continue
+                    val dist = haversineMeters(loc.lat, loc.lon, lat, lon)
+                    if (dist > 15_000.0) continue
+                    val poiName = r.optJSONObject("poi")?.optString("name")?.ifBlank { null }
+                    val addr = r.optJSONObject("address")?.optString("freeformAddress")?.ifBlank { null }
+                    val name = poiName ?: addr ?: category
+                    val distText = if (dist < 1000.0) "${dist.toInt()} m away" else String.format(java.util.Locale.US, "%.1f km away", dist / 1000.0)
+                    out += dist to SearchResult(name, "$category · $distText", lat, lon)
+                }
+                out.sortedBy { it.first }.distinctBy { it.second.name.lowercase() }.take(8).map { it.second }
+            }.getOrDefault(emptyList())
+            if (ttRes.isNotEmpty()) return@withContext ttRes
+        }
+
+        // 2. Fallback: OpenStreetMap Overpass API (1.5 km -> 5 km -> 15 km max)
+        val filter = when (catLower) {
             "restaurants", "restaurant" -> """["amenity"~"restaurant|fast_food|dhaba"]"""
+            "petrol", "fuel", "gas" -> """["amenity"="fuel"]"""
+            "hotels", "hotel" -> """["tourism"~"hotel|guest_house|motel|hostel"]"""
             "groceries", "grocery" -> """["shop"~"supermarket|convenience|greengrocer|general"]"""
             "coffee", "cafe" -> """["amenity"~"cafe|coffee_shop"]"""
             "restrooms", "toilets" -> """["amenity"="toilets"]"""
@@ -314,7 +361,7 @@ class MonoBeamRouter(
             val found = runCatching {
                 val req = Request.Builder()
                     .url("https://overpass-api.de/api/interpreter?data=$enc")
-                    .header("User-Agent", "MonoBeam-Android/4.6")
+                    .header("User-Agent", "MonoBeam-Android/6.0")
                     .build()
                 val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
                 val elems = JSONObject(body).optJSONArray("elements") ?: return@runCatching emptyList()

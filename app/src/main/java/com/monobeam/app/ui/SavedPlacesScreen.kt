@@ -32,6 +32,7 @@ import com.monobeam.app.nav.WearSyncManager
 fun SavedPlacesScreen(
     app: MonoBeamApp,
     onNextTab: () -> Unit = {},
+    onOpenTimeline: () -> Unit = {},
     onSelect: (SavedPlace) -> Unit
 ) {
     val context = LocalContext.current
@@ -122,7 +123,26 @@ fun SavedPlacesScreen(
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
+
+        // 1-tap On-Device MonoBeam Timeline button
+        Surface(
+            onClick = onOpenTimeline,
+            shape = RoundedCornerShape(4.dp),
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("timeline", fontSize = 16.sp, fontWeight = FontWeight.Light)
+                    Text("your private on-device trips, insights, places & cities", fontSize = 11.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.52f))
+                }
+                Text("›", fontSize = 20.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         if (places.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {

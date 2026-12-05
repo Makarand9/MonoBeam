@@ -10,6 +10,10 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
+import android.hardware.SensorManager
+import android.hardware.SensorEventListener
+import android.hardware.SensorEvent
+import android.hardware.Sensor
 import android.speech.RecognizerIntent
 import android.text.format.DateFormat
 import android.view.InputDevice
@@ -332,13 +336,14 @@ private fun WearMonoBeamRoot(
                 prefs.edit().putString("watch_recents", updatedRecents.joinToString("|")).apply()
 
                 val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
-                val pts = routeOnWatch(http, origin, dest.second)
+                val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
+                val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest.second, ttKey)
                 recentPlaces = saveWatchRecentPlace(prefs, dest.first, dest.second.latitude, dest.second.longitude)
                 val routeList = pts.ifEmpty { listOf(origin, dest.second) }
                 watchRoutePts = routeList
                 val newSid = java.util.UUID.randomUUID().toString()
                 val distMeters = origin.distanceTo(dest.second)
-                val estSec = (distMeters / 11.0).coerceAtLeast(60.0)
+                val estSec = realDurSec.coerceAtLeast(60.0)
                 val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
                     .format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
                 val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
@@ -439,10 +444,11 @@ private fun WearMonoBeamRoot(
                         scope.launch {
                             watchBannerText = "Routing to $label..."
                             val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
-                            val pts = routeOnWatch(http, origin, dest)
+                            val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
+                            val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest, ttKey)
                             if (pts.size >= 3) watchRoutePts = pts
                             val newSid = java.util.UUID.randomUUID().toString()
-                            val estSec = (origin.distanceTo(dest) / 11.0).coerceAtLeast(60.0)
+                            val estSec = realDurSec.coerceAtLeast(60.0)
                             val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
                             val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
                             val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
@@ -566,10 +572,11 @@ private fun WearMonoBeamRoot(
                                     scope.launch {
                                         watchBannerText = "Routing to ${rp.first}..."
                                         val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
-                                        val pts = routeOnWatch(http, origin, rp.second)
+                                        val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
+                                        val (pts, realDurSec) = routeOnWatchWithEta(http, origin, rp.second, ttKey)
                                         if (pts.size >= 3) watchRoutePts = pts
                                         val newSid = java.util.UUID.randomUUID().toString()
-                                        val estSec = (origin.distanceTo(rp.second) / 11.0).coerceAtLeast(60.0)
+                                        val estSec = realDurSec.coerceAtLeast(60.0)
                                         val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
                                         val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
                                         val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
@@ -1280,7 +1287,38 @@ private fun WatchMapScreen(
         }
 
         // Toggle between Live Map View, Clean Turn-by-Turn Card View, All Steps, and Trip Controls (Google Maps Wear OS flow)
-        var navViewMode by remember { mutableStateOf(0) } // 0=Map, 1=TurnCard+Controls, 2=AllSteps
+        var navViewMode by remember { mutableStateOf(0) }
+    var watchCompassMode by remember { mutableStateOf(false) }
+    var lastWatchRecenterMs by remember { mutableStateOf(0L) }
+    DisposableEffect(watchCompassMode, mapRef) {
+        if (!watchCompassMode) {
+            onDispose {}
+        } else {
+            val sm = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+            val sensor = sm?.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+            val rotMat = FloatArray(9)
+            val orient = FloatArray(3)
+            var lastApplied = 0L
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(ev: SensorEvent) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastApplied < 110L) return
+                    SensorManager.getRotationMatrixFromVector(rotMat, ev.values)
+                    SensorManager.getOrientation(rotMat, orient)
+                    val az = ((Math.toDegrees(orient[0].toDouble()) + 360.0) % 360.0)
+                    lastApplied = now
+                    val m = mapRef ?: return
+                    val cur = m.cameraPosition
+                    val b = CameraPosition.Builder(cur).bearing(az)
+                    currentLatLng?.let { b.target(it) }
+                    m.moveCamera(CameraUpdateFactory.newCameraPosition(b.build()))
+                }
+                override fun onAccuracyChanged(s: Sensor?, acc: Int) {}
+            }
+            if (sm != null && sensor != null) sm.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+            onDispose { sm?.unregisterListener(listener) }
+        }
+    } // 0=Map, 1=TurnCard+Controls, 2=AllSteps
         if (nav.navigating && navViewMode == 0) {
             // In pure OLED Power Saving mode: hide side buttons completely and show only a tiny, very dim bottom-left X to exit OLED!
             if (mode == WatchMapMode.OLED) {
@@ -1567,7 +1605,17 @@ private fun WatchMapScreen(
                     onClick = {
                         onLocate()
                         val loc = currentLatLng
-                        if (loc != null) mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 15.5), 350)
+                        val nowR = System.currentTimeMillis()
+                        if (watchCompassMode) {
+                            watchCompassMode = false
+                            mapRef?.let { m -> m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()), 280) }
+                        } else if (nowR - lastWatchRecenterMs < 4000L && loc != null) {
+                            watchCompassMode = true
+                            mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 280)
+                        } else if (loc != null) {
+                            lastWatchRecenterMs = nowR
+                            mapRef?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(loc).zoom(15.5).bearing(0.0).build()), 350)
+                        }
                     },
                     onLongClick = onCycleMode
                 )
@@ -1753,6 +1801,39 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
         }
         if (bias != null) candidates.minByOrNull { bias.distanceTo(it.second) } else candidates.firstOrNull()
     }.getOrNull()
+}
+
+
+private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
+    if (tomTomKey.isNotBlank()) {
+        val tt = runCatching {
+            val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=car&traffic=true&key=$tomTomKey"
+            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.15").build()).execute().use { it.body?.string().orEmpty() }
+            val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+            val durSec = r0.getJSONObject("summary").optDouble("travelTimeInSeconds", 0.0)
+            val ptsArr = r0.getJSONArray("legs").getJSONObject(0).getJSONArray("points")
+            val pts = ArrayList<LatLng>(ptsArr.length())
+            for (i in 0 until ptsArr.length()) {
+                val p = ptsArr.getJSONObject(i)
+                pts.add(LatLng(p.getDouble("latitude"), p.getDouble("longitude")))
+            }
+            if (pts.size >= 3 && durSec > 0.0) pts to durSec else null
+        }.getOrNull()
+        if (tt != null) return@withContext tt
+    }
+    runCatching {
+        val url = "https://router.project-osrm.org/route/v1/driving/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson"
+        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.15").build()).execute().use { it.body?.string().orEmpty() }
+        val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+        val durSec = r0.optDouble("duration", (from.distanceTo(to) / 11.0).coerceAtLeast(60.0))
+        val coords = r0.getJSONObject("geometry").getJSONArray("coordinates")
+        val pts = ArrayList<LatLng>(coords.length())
+        for (i in 0 until coords.length()) {
+            val c = coords.getJSONArray(i)
+            pts.add(LatLng(c.getDouble(1), c.getDouble(0)))
+        }
+        pts to durSec.coerceAtLeast(60.0)
+    }.getOrElse { emptyList<LatLng>() to (from.distanceTo(to) / 11.0).coerceAtLeast(60.0) }
 }
 
 private suspend fun routeOnWatch(client: OkHttpClient, from: LatLng, to: LatLng): List<LatLng> = withContext(Dispatchers.IO) {
