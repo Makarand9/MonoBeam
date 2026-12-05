@@ -13,6 +13,8 @@ import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.maplibre.android.geometry.LatLng
 import kotlin.math.roundToInt
@@ -129,7 +131,7 @@ object WearSyncRoom {
                 }.toString()
                 val req = okhttp3.Request.Builder()
                     .url("https://ntfy.sh/monobeam-sync-$room")
-                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("text/plain; charset=utf-8"), j))
+                    .post(j.toRequestBody("text/plain; charset=utf-8".toMediaType()))
                     .build()
                 http.newCall(req).execute().close()
             }
@@ -149,7 +151,7 @@ object WearSyncRoom {
                 }.toString()
                 val req = okhttp3.Request.Builder()
                     .url("https://ntfy.sh/monobeam-sync-$room")
-                    .post(okhttp3.RequestBody.create(okhttp3.MediaType.parse("text/plain; charset=utf-8"), j))
+                    .post(j.toRequestBody("text/plain; charset=utf-8".toMediaType()))
                     .build()
                 http.newCall(req).execute().close()
             }
