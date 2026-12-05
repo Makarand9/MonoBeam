@@ -10,12 +10,13 @@ on:
         type: choice
         options:
           - maharashtra
-          - all-5-india-zones
+          - all-6-india-zones
           - india-west
           - india-south
           - india-north
           - india-central
           - india-east
+          - india-northeast
 
 permissions:
   contents: write
@@ -30,8 +31,8 @@ jobs:
         id: set-matrix
         run: |
           TARGET="${{ github.event.inputs.target }}"
-          if [ "$TARGET" = "all-5-india-zones" ]; then
-            echo 'matrix={"include":[{"slug":"india-west","pbf":"https://download.geofabrik.de/asia/india/western-zone-latest.osm.pbf","bbox":"14.8,68.1,24.7,80.9","clip":"no"},{"slug":"india-south","pbf":"https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf","bbox":"8.0,73.9,19.9,84.8","clip":"no"},{"slug":"india-north","pbf":"https://download.geofabrik.de/asia/india/northern-zone-latest.osm.pbf","bbox":"23.0,69.5,35.6,84.7","clip":"no"},{"slug":"india-central","pbf":"https://download.geofabrik.de/asia/india/central-zone-latest.osm.pbf","bbox":"17.7,74.0,26.9,84.4","clip":"no"},{"slug":"india-east","pbf":"https://download.geofabrik.de/asia/india/eastern-zone-latest.osm.pbf","bbox":"17.7,81.3,27.5,89.9","clip":"no"}]}' >> "$GITHUB_OUTPUT"
+          if [ "$TARGET" = "all-6-india-zones" ]; then
+            echo 'matrix={"include":[{"slug":"india-west","pbf":"https://download.geofabrik.de/asia/india/western-zone-latest.osm.pbf","bbox":"14.8,68.1,24.7,80.9","clip":"no"},{"slug":"india-south","pbf":"https://download.geofabrik.de/asia/india/southern-zone-latest.osm.pbf","bbox":"8.0,73.9,19.9,84.8","clip":"no"},{"slug":"india-north","pbf":"https://download.geofabrik.de/asia/india/northern-zone-latest.osm.pbf","bbox":"23.0,69.5,35.6,84.7","clip":"no"},{"slug":"india-central","pbf":"https://download.geofabrik.de/asia/india/central-zone-latest.osm.pbf","bbox":"17.7,74.0,26.9,84.4","clip":"no"},{"slug":"india-east","pbf":"https://download.geofabrik.de/asia/india/eastern-zone-latest.osm.pbf","bbox":"17.7,81.3,27.5,89.9","clip":"no"},{"slug":"india-northeast","pbf":"https://download.geofabrik.de/asia/india/north-eastern-zone-latest.osm.pbf","bbox":"21.9,88.0,29.5,97.4","clip":"no"}]}' >> "$GITHUB_OUTPUT"
           elif [ "$TARGET" = "maharashtra" ]; then
             echo 'matrix={"include":[{"slug":"maharashtra","pbf":"https://download.geofabrik.de/asia/india/western-zone-latest.osm.pbf","bbox":"15.6,72.6,22.1,80.9","clip":"yes"}]}' >> "$GITHUB_OUTPUT"
           elif [ "$TARGET" = "india-west" ]; then
@@ -44,6 +45,8 @@ jobs:
             echo 'matrix={"include":[{"slug":"india-central","pbf":"https://download.geofabrik.de/asia/india/central-zone-latest.osm.pbf","bbox":"17.7,74.0,26.9,84.4","clip":"no"}]}' >> "$GITHUB_OUTPUT"
           elif [ "$TARGET" = "india-east" ]; then
             echo 'matrix={"include":[{"slug":"india-east","pbf":"https://download.geofabrik.de/asia/india/eastern-zone-latest.osm.pbf","bbox":"17.7,81.3,27.5,89.9","clip":"no"}]}' >> "$GITHUB_OUTPUT"
+          elif [ "$TARGET" = "india-northeast" ]; then
+            echo 'matrix={"include":[{"slug":"india-northeast","pbf":"https://download.geofabrik.de/asia/india/north-eastern-zone-latest.osm.pbf","bbox":"21.9,88.0,29.5,97.4","clip":"no"}]}' >> "$GITHUB_OUTPUT"
           fi
 
   build-pack:
