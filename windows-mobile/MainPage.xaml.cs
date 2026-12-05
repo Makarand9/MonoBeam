@@ -16,6 +16,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using Windows.Devices.Geolocation;
+using Windows.Devices.Sensors;
 using Windows.Media.SpeechRecognition;
 using Windows.Storage;
 using Windows.System.Display;
@@ -54,6 +55,21 @@ namespace MonoBeamW10M
         private int _zoom = 13;
 
         private PlaceItem _selectedPlace;
+        private readonly TimelineService _timeline = new TimelineService();
+        private long _navStartedAtMs = 0;
+        private double _navStartDistKm = 0.0;
+        private long _lastSnapToRoadMs = 0;
+        private double _lastSnapLat = 0.0;
+        private double _lastSnapLon = 0.0;
+        private Compass _compass;
+        private bool _compassHeadingMode = false;
+        private long _lastLocateTapMs = 0;
+        private int _timelineSubTab = 0;
+        private int _timelineDayOffset = 0;
+        private PlaceItem _plannerOrigin = null;
+        private PlaceItem _plannerDest = null;
+        private bool _plannerEditingOrigin = false;
+        private List<PlaceItem> _plannerResults = new List<PlaceItem>();
         private DispatcherTimer _syncRoomTimer;
         private static readonly HttpClient _syncHttp = new HttpClient();
         private long _syncLastSec = 0;
@@ -184,6 +200,7 @@ namespace MonoBeamW10M
                 NativeGpsDot.Fill = new SolidColorBrush(Color.FromArgb(255, 17, 19, 22));
                 NativeGpsDot.Stroke = new SolidColorBrush(Colors.White);
             }
+            if (_tileEngine != null) _tileEngine.TomTomApiKey = GetTomTomKey();
             SyncMapStateToJs();
         }
 
@@ -491,6 +508,7 @@ namespace MonoBeamW10M
 
         private void NativeMap_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
+            if (_compassHeadingMode) DisableCompassHeadingMode();
             double dx = e.Delta.Translation.X;
             double dy = e.Delta.Translation.Y;
             if (Math.Abs(dx) > 0.1 || Math.Abs(dy) > 0.1)
@@ -852,10 +870,24 @@ namespace MonoBeamW10M
             ShowMapStatus("Finding nearby " + category.ToLowerInvariant() + "...");
             try
             {
+                string ttKey = GetTomTomKey();
+                if (!string.IsNullOrWhiteSpace(ttKey))
+                {
+                    var ttRes = await _net.SearchNearbyTomTomAsync(category, _curLat, _curLon, ttKey);
+                    if (ttRes != null && ttRes.Count > 0)
+                    {
+                        SearchResultsList.ItemsSource = ttRes;
+                        SearchResultsList.Visibility = Visibility.Visible;
+                        ShowMapStatus("Nearby " + category.ToLowerInvariant() + " (" + ttRes.Count + ")");
+                        return;
+                    }
+                }
                 string filter;
                 switch (category.ToLowerInvariant())
                 {
                     case "restaurants": filter = "[\"amenity\"~\"restaurant|fast_food|dhaba\"]"; break;
+                    case "petrol": filter = "[\"amenity\"=\"fuel\"]"; break;
+                    case "hotels": filter = "[\"tourism\"~\"hotel|guest_house|motel|hostel\"]"; break;
                     case "groceries": filter = "[\"shop\"~\"supermarket|convenience|greengrocer|general\"]"; break;
                     case "coffee": filter = "[\"amenity\"~\"cafe|coffee_shop\"]"; break;
                     case "restrooms": filter = "[\"amenity\"=\"toilets\"]"; break;
@@ -1057,8 +1089,68 @@ namespace MonoBeamW10M
             SyncMapStateToJs();
         }
 
+        private void DisableCompassHeadingMode()
+        {
+            _compassHeadingMode = false;
+            try
+            {
+                if (_compass != null) _compass.ReadingChanged -= Compass_ReadingChanged;
+            }
+            catch { }
+            if (MapCompassTransform != null) MapCompassTransform.Angle = 0;
+            if (GpsLocateBtn != null) GpsLocateBtn.Content = "GPS";
+        }
+
+        private void EnableCompassHeadingMode()
+        {
+            try
+            {
+                if (_compass == null) _compass = Compass.GetDefault();
+                if (_compass == null)
+                {
+                    ShowMapStatus("Compass sensor unavailable");
+                    return;
+                }
+                _compass.ReportInterval = Math.Max(_compass.MinimumReportInterval, (uint)120);
+                _compass.ReadingChanged -= Compass_ReadingChanged;
+                _compass.ReadingChanged += Compass_ReadingChanged;
+                _compassHeadingMode = true;
+                if (GpsLocateBtn != null) GpsLocateBtn.Content = "CMP";
+                ShowMapStatus("Compass heading active (tap GPS to reset North)");
+            }
+            catch
+            {
+                ShowMapStatus("Compass heading unavailable");
+            }
+        }
+
+        private async void Compass_ReadingChanged(Compass sender, CompassReadingChangedEventArgs args)
+        {
+            if (!_compassHeadingMode) return;
+            double heading = args.Reading.HeadingTrueNorth ?? args.Reading.HeadingMagneticNorth;
+            await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.Normal, () =>
+            {
+                if (_compassHeadingMode && MapCompassTransform != null)
+                    MapCompassTransform.Angle = -heading;
+            });
+        }
+
         private async void LocateMe_Click(object sender, RoutedEventArgs e)
         {
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (_compassHeadingMode)
+            {
+                DisableCompassHeadingMode();
+                ShowMapStatus("North-up view");
+                return;
+            }
+            if (nowMs - _lastLocateTapMs < 4000L)
+            {
+                _lastLocateTapMs = 0;
+                EnableCompassHeadingMode();
+                return;
+            }
+            _lastLocateTapMs = nowMs;
             ShowMapStatus("Locking onto your signal...");
             try
             {
@@ -1070,10 +1162,10 @@ namespace MonoBeamW10M
             }
             catch { }
             _zoom = 15;
-                        {
-                _viewLat = _curLat; _viewLon = _curLon; SyncMapStateToJs();
-            }
-            ShowMapStatus(string.Format("You: {0:0.0000}, {1:0.0000}", _curLat, _curLon));
+            _viewLat = _curLat;
+            _viewLon = _curLon;
+            SyncMapStateToJs();
+            ShowMapStatus(string.Format("You: {0:0.0000}, {1:0.0000} (tap again for compass)", _curLat, _curLon));
         }
 
         private void ToggleTheme_Click(object sender, RoutedEventArgs e)
@@ -1470,7 +1562,15 @@ namespace MonoBeamW10M
 
         private void EndActiveNav_Click(object sender, RoutedEventArgs e)
         {
+            if (_navigating && _selectedPlace != null && _navStartedAtMs > 0)
+            {
+                long endMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                int durMin = Math.Max(1, (int)((endMs - _navStartedAtMs) / 60000L));
+                _timeline.RecordTrip(_selectedPlace.Name, _selectedPlace.Subtitle, _selectedPlace.Lat, _selectedPlace.Lon, _navStartDistKm, durMin, _travelMode, _navStartedAtMs, endMs, durMin / 2);
+                _navStartedAtMs = 0;
+            }
             _navigating = false;
+            if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Visible;
             StartNavBtn.Content = "Start navigation";
             ActiveNavBottomBar.Visibility = Visibility.Collapsed;
             HomeSpeedBadge.Visibility = Visibility.Collapsed;
@@ -1493,7 +1593,10 @@ namespace MonoBeamW10M
             if (!_navigating && _currentRoute != null)
             {
                 _navigating = true;
+                _navStartedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                _navStartDistKm = _currentRoute.TotalDistanceMeters / 1000.0;
                 _stepIndex = 0;
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
                 _announced500 = false;
                 _announced100 = false;
                 StartNavBtn.Content = "End navigation";
@@ -1516,7 +1619,7 @@ namespace MonoBeamW10M
                     : _currentRoute.TotalDistanceMeters;
                 string etaStr = FormatDurationClean(_currentRoute.TotalDurationSeconds);
                 string totDistStr = FormatDistanceClean(_currentRoute.TotalDistanceMeters);
-                string arrTime = DateTime.Now.AddSeconds(_currentRoute.TotalDurationSeconds).ToString("t");
+                string arrTime = FormatArrivalClock(_currentRoute.TotalDurationSeconds);
                 string spdStr = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
 
                 NavDistanceText.Text = FormatDistanceClean(firstDist);
@@ -1776,6 +1879,20 @@ namespace MonoBeamW10M
         private async void UpdateLiveGuidance(double lat, double lon)
         {
             if (_currentRoute == null || _selectedPlace == null) return;
+            long nowSnap = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (nowSnap - _lastSnapToRoadMs >= 45000L && (_lastSnapLat == 0.0 || HaversineMeters(_lastSnapLat, _lastSnapLon, lat, lon) >= 250.0))
+            {
+                _lastSnapToRoadMs = nowSnap;
+                _lastSnapLat = lat;
+                _lastSnapLon = lon;
+                string ttSnapKey = GetTomTomKey();
+                if (!string.IsNullOrWhiteSpace(ttSnapKey))
+                {
+                    int posted = await _net.FetchPostedSpeedLimitKmhAsync(lat, lon, ttSnapKey);
+                    if (posted >= 20 && SpeedLimitSlider != null)
+                        SpeedLimitSlider.Value = Math.Max(40, Math.Min(120, posted));
+                }
+            }
             double distDest = HaversineMeters(lat, lon, _selectedPlace.Lat, _selectedPlace.Lon);
             if (distDest < 40.0)
             {
@@ -1805,7 +1922,7 @@ namespace MonoBeamW10M
             string remDistLabel = FormatDistanceClean(distDest);
 
             string etaFormatted = FormatDurationClean(remMins * 60.0);
-            string arrClock = DateTime.Now.AddMinutes(remMins).ToString("t");
+            string arrClock = FormatArrivalClock(remMins * 60.0);
             string curSpd = HomeSpeedValue.Text + " " + HomeSpeedUnit.Text;
             OledDistText.Text = distLabel;
             OledStreetText.Text = instr;
@@ -2307,6 +2424,18 @@ namespace MonoBeamW10M
                 e.Handled = true;
                 return;
             }
+            if (TimelineOverlay.Visibility == Visibility.Visible)
+            {
+                TimelineOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+                return;
+            }
+            if (DirectionsPlannerOverlay.Visibility == Visibility.Visible)
+            {
+                DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
+                e.Handled = true;
+                return;
+            }
             if (MapTab.Visibility != Visibility.Visible)
             {
                 TabMap_Click(this, null);
@@ -2318,6 +2447,370 @@ namespace MonoBeamW10M
                 RouteCard.Visibility = Visibility.Collapsed;
                 e.Handled = true;
             }
+        }
+
+
+        private string FormatArrivalClock(double seconds)
+        {
+            double safeSec = Math.Max(60.0, seconds);
+            string clk = DateTime.Now.AddSeconds(safeSec).ToString("HH:mm", CultureInfo.InvariantCulture);
+            int days = (int)(safeSec / 86400.0);
+            return days >= 1 ? (clk + " (+" + days + "d)") : clk;
+        }
+
+        private void OpenNearbyPopup_Click(object sender, RoutedEventArgs e)
+        {
+            NearbyQuickSearchOverlay.Visibility = Visibility.Visible;
+        }
+
+        // ---- BORDERLESS DIRECTIONS PLANNER (Online + Offline) ----
+        private void OpenDirectionsPlanner_Click(object sender, RoutedEventArgs e)
+        {
+            _plannerOrigin = null;
+            _plannerDest = null;
+            _plannerResults.Clear();
+            PlannerOriginBox.Text = "";
+            PlannerDestBox.Text = "";
+            PlannerResultsList.ItemsSource = null;
+            PlannerGoBtn.Visibility = Visibility.Collapsed;
+            DirectionsPlannerOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void CloseDirectionsPlanner_Click(object sender, RoutedEventArgs e)
+        {
+            DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void PlannerOriginBox_KeyDown(object sender, Windows.UI.Xaml.Input.KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter) PlannerSearchOrigin_Click(sender, new RoutedEventArgs());
+        }
+
+        private void PlannerDestBox_KeyDown(object sender, Windows.UI.Xaml.Input.KeyRoutedEventArgs e)
+        {
+            if (e.Key == Windows.System.VirtualKey.Enter) PlannerSearchDest_Click(sender, new RoutedEventArgs());
+        }
+
+        private async void PlannerSearchOrigin_Click(object sender, RoutedEventArgs e)
+        {
+            _plannerEditingOrigin = true;
+            await RunPlannerSearchAsync(PlannerOriginBox.Text);
+        }
+
+        private async void PlannerSearchDest_Click(object sender, RoutedEventArgs e)
+        {
+            _plannerEditingOrigin = false;
+            await RunPlannerSearchAsync(PlannerDestBox.Text);
+        }
+
+        private async Task RunPlannerSearchAsync(string query)
+        {
+            string q = (query ?? "").Trim();
+            var list = new List<PlaceItem>();
+            if (!string.IsNullOrEmpty(q))
+            {
+                try
+                {
+                    var online = await _net.SearchAsync(q, _curLat, _curLon, GetTomTomKey());
+                    if (online != null) list.AddRange(online);
+                }
+                catch { }
+                foreach (var sp in _savedPlaces)
+                {
+                    if ((sp.Name ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        !list.Any(x => string.Equals(x.Name, sp.Name, StringComparison.OrdinalIgnoreCase)))
+                        list.Add(new PlaceItem { Name = sp.Name, Subtitle = "Saved offline", Lat = sp.Lat, Lon = sp.Lon });
+                }
+            }
+            _plannerResults = list.Take(8).ToList();
+            PlannerResultsList.ItemsSource = _plannerResults;
+        }
+
+        private void PlannerResultsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var picked = PlannerResultsList.SelectedItem as PlaceItem;
+            if (picked == null) return;
+            if (_plannerEditingOrigin)
+            {
+                _plannerOrigin = picked;
+                PlannerOriginBox.Text = picked.Name;
+            }
+            else
+            {
+                _plannerDest = picked;
+                PlannerDestBox.Text = picked.Name;
+            }
+            PlannerResultsList.SelectedItem = null;
+            PlannerResultsList.ItemsSource = null;
+            PlannerGoBtn.Visibility = _plannerDest != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private async void PlannerGo_Click(object sender, RoutedEventArgs e)
+        {
+            if (_plannerDest == null) return;
+            DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
+            _customStartPlace = _plannerOrigin;
+            if (StartLocationLabel != null)
+                StartLocationLabel.Text = _customStartPlace != null ? ("From: " + _customStartPlace.Name) : "From: Your location";
+            _selectedPlace = _plannerDest;
+            ShowMapStatus("Working out the best way there...");
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
+            if (_currentRoute != null)
+            {
+                RouteDestText.Text = _selectedPlace.Name;
+                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " \u00B7 " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " \u00B7 " + FormatArrivalClock(_currentRoute.TotalDurationSeconds);
+                RouteCard.Visibility = Visibility.Visible;
+                _viewLat = _selectedPlace.Lat;
+                _viewLon = _selectedPlace.Lon;
+                SyncMapStateToJs();
+                ShowMapStatus("Route ready");
+            }
+            else
+            {
+                ShowMapStatus("Couldn't find a route right now");
+            }
+        }
+
+        // ---- 5-TAB ON-DEVICE TIMELINE & ODOMETER FUEL LOGBOOK ----
+        private void OpenTimeline_Click(object sender, RoutedEventArgs e)
+        {
+            TimelineOverlay.Visibility = Visibility.Visible;
+            TimelineStatusText.Visibility = Visibility.Collapsed;
+            RenderTimelineTab();
+        }
+
+        private void CloseTimeline_Click(object sender, RoutedEventArgs e)
+        {
+            TimelineOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private void TimelineToggleActive_Click(object sender, RoutedEventArgs e)
+        {
+            _timeline.Enabled = !_timeline.Enabled;
+            RenderTimelineTab();
+        }
+
+        private void TimelineTab_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            int idx;
+            if (btn != null && int.TryParse(btn.Tag as string, out idx))
+            {
+                _timelineSubTab = idx;
+                RenderTimelineTab();
+            }
+        }
+
+        private void SetTimelineStatus(string msg)
+        {
+            TimelineStatusText.Text = msg;
+            TimelineStatusText.Visibility = string.IsNullOrEmpty(msg) ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void RenderTimelineTab()
+        {
+            TimelineActiveToggleBtn.Content = _timeline.Enabled ? "active" : "paused";
+            var white = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Colors.White);
+            var muted = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(110, 255, 255, 255));
+            Button[] tabs = new Button[] { TlTabDayBtn, TlTabTripsBtn, TlTabInsightsBtn, TlTabPlacesBtn, TlTabCitiesBtn };
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                tabs[i].Foreground = (i == _timelineSubTab) ? white : muted;
+                tabs[i].FontWeight = (i == _timelineSubTab) ? Windows.UI.Text.FontWeights.Normal : Windows.UI.Text.FontWeights.Light;
+            }
+
+            TimelineContentPanel.Children.Clear();
+            var cardBg = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 16, 18, 22));
+            var pillBg = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(255, 26, 29, 34));
+            var subBrush = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Color.FromArgb(165, 255, 255, 255));
+
+            if (_timelineSubTab == 0) // DAY
+            {
+                DateTime targetDay = DateTime.Now.AddDays(_timelineDayOffset);
+                string dayKey = targetDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+                string dayLbl = _timelineDayOffset == 0 ? "today" : (_timelineDayOffset == -1 ? "yesterday" : targetDay.ToString("ddd, d MMM", CultureInfo.InvariantCulture).ToLowerInvariant());
+
+                var navRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
+                var prevBtn = new Button { Content = "<", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
+                prevBtn.Click += (s, a) => { _timelineDayOffset -= 1; RenderTimelineTab(); };
+                navRow.Children.Add(prevBtn);
+                navRow.Children.Add(new TextBlock { Text = dayLbl, Foreground = white, FontSize = 16, FontWeight = Windows.UI.Text.FontWeights.Light, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) });
+                var nextBtn = new Button { Content = ">", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 12, 0) };
+                nextBtn.Click += (s, a) => { if (_timelineDayOffset < 0) { _timelineDayOffset += 1; RenderTimelineTab(); } };
+                navRow.Children.Add(nextBtn);
+                var clearDayBtn = new Button { Content = "clear day", Background = pillBg, Foreground = subBrush, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 4, 10, 4) };
+                clearDayBtn.Click += (s, a) => { int n = _timeline.DeleteDay(dayKey); SetTimelineStatus(n > 0 ? ("Cleared " + n + " trip(s)") : "Nothing to clear"); RenderTimelineTab(); };
+                navRow.Children.Add(clearDayBtn);
+                TimelineContentPanel.Children.Add(navRow);
+
+                var dayItems = _timeline.Entries.Where(x => TimelineService.DateKeyFromMs(x.StartMs) == dayKey).ToList();
+                if (dayItems.Count == 0)
+                    TimelineContentPanel.Children.Add(new TextBlock { Text = "No trips recorded for " + dayLbl + ".", Foreground = subBrush, FontSize = 13, Margin = new Thickness(0, 8, 0, 0) });
+                else
+                    foreach (var item in dayItems) TimelineContentPanel.Children.Add(BuildTimelineCard(item, TimelineService.TimeFromMs(item.StartMs) + " - " + TimelineService.TimeFromMs(item.EndMs), cardBg, pillBg, white, subBrush));
+            }
+            else if (_timelineSubTab == 1) // TRIPS
+            {
+                if (_timeline.Entries.Count == 0)
+                    TimelineContentPanel.Children.Add(new TextBlock { Text = "Complete a navigation trip to see your private on-device log.", Foreground = subBrush, FontSize = 13 });
+                else
+                    foreach (var item in _timeline.Entries) TimelineContentPanel.Children.Add(BuildTimelineCard(item, TimelineService.DateTimeShortFromMs(item.StartMs), cardBg, pillBg, white, subBrush));
+            }
+            else if (_timelineSubTab == 2) // INSIGHTS + FUEL LOGBOOK + MANUAL PRIVACY
+            {
+                double driveKm = _timeline.Entries.Where(x => x.Mode == "Drive").Sum(x => x.DistanceKm);
+                double bikeKm = _timeline.Entries.Where(x => x.Mode == "Bike" || x.Mode == "Motorcycle").Sum(x => x.DistanceKm);
+                double walkKm = _timeline.Entries.Where(x => x.Mode == "Walk").Sum(x => x.DistanceKm);
+                int totalMin = _timeline.Entries.Sum(x => x.DurationMin);
+                int oledMin = _timeline.Entries.Sum(x => x.OledMinutes);
+
+                var statsCard = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 10) };
+                var st = new StackPanel();
+                st.Children.Add(new TextBlock { Text = "ALL-TIME ON-DEVICE SUMMARY", Foreground = subBrush, FontSize = 10, CharacterSpacing = 120 });
+                st.Children.Add(new TextBlock { Text = string.Format(CultureInfo.InvariantCulture, "{0:0.0} km \u00B7 {1} hr {2} min", driveKm + bikeKm + walkKm, totalMin / 60, totalMin % 60), Foreground = white, FontSize = 22, FontWeight = Windows.UI.Text.FontWeights.Light, Margin = new Thickness(0, 4, 0, 2) });
+                st.Children.Add(new TextBlock { Text = string.Format(CultureInfo.InvariantCulture, "drive {0:0.0} km \u00B7 bike {1:0.0} km \u00B7 walk {2:0.0} km \u00B7 ~{3} min OLED", driveKm, bikeKm, walkKm, oledMin), Foreground = subBrush, FontSize = 12 });
+                statsCard.Child = st;
+                TimelineContentPanel.Children.Add(statsCard);
+
+                var sortedFuel = _timeline.FuelLogs.OrderBy(f => f.OdometerKm).ToList();
+                double totalLiters = sortedFuel.Sum(f => f.Liters);
+                double totalSpend = sortedFuel.Sum(f => f.TotalCostInr);
+                double odoSpan = sortedFuel.Count >= 2 ? Math.Max(0.0, sortedFuel[sortedFuel.Count - 1].OdometerKm - sortedFuel[0].OdometerKm) : 0.0;
+                double fuelAfterFirst = sortedFuel.Count >= 2 ? sortedFuel.Skip(1).Sum(f => f.Liters) : 0.0;
+                double avgKmL = (odoSpan > 1.0 && fuelAfterFirst > 0.1) ? (odoSpan / fuelAfterFirst) : 0.0;
+                double costPerKm = (odoSpan > 1.0 && totalSpend > 0.0) ? (sortedFuel.Skip(1).Sum(f => f.TotalCostInr) / odoSpan) : 0.0;
+
+                var fuelCard = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 10) };
+                var fs = new StackPanel();
+                fs.Children.Add(new TextBlock { Text = "ODOMETER FUEL LOGBOOK", Foreground = subBrush, FontSize = 10, CharacterSpacing = 120 });
+                string fuelHeadline = avgKmL > 0.0
+                    ? string.Format(CultureInfo.InvariantCulture, "{0:0.0} km/L avg \u00B7 \u20B9{1:0.00}/km \u00B7 \u20B9{2:0} total", avgKmL, costPerKm, totalSpend)
+                    : (sortedFuel.Count == 0 ? "Log odometer + liters + \u20B9 below" : string.Format(CultureInfo.InvariantCulture, "{0:0.0} L \u00B7 \u20B9{1:0} (add 1 more for km/L)", totalLiters, totalSpend));
+                fs.Children.Add(new TextBlock { Text = fuelHeadline, Foreground = white, FontSize = 15, FontWeight = Windows.UI.Text.FontWeights.Light, Margin = new Thickness(0, 4, 0, 8) });
+
+                var odoBox = new TextBox { PlaceholderText = "odometer (km), e.g. 14520", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), Margin = new Thickness(0, 0, 0, 6) };
+                var litBox = new TextBox { PlaceholderText = "liters, e.g. 8.5", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), Margin = new Thickness(0, 0, 0, 6) };
+                var costBox = new TextBox { PlaceholderText = "cost (\u20B9), e.g. 892", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), Margin = new Thickness(0, 0, 0, 6) };
+                var addFuelBtn = new Button { Content = "+ save fill-up", Background = white, Foreground = new Windows.UI.Xaml.Media.SolidColorBrush(Windows.UI.Colors.Black), BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(12, 6, 12, 6), Margin = new Thickness(0, 0, 0, 8) };
+                addFuelBtn.Click += (s, a) =>
+                {
+                    double o, l, c;
+                    if (double.TryParse(odoBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out o) &&
+                        double.TryParse(litBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out l) &&
+                        double.TryParse(costBox.Text, NumberStyles.Any, CultureInfo.InvariantCulture, out c))
+                    {
+                        _timeline.AddFuelFillUp(o, l, c);
+                        SetTimelineStatus("Fill-up saved");
+                        RenderTimelineTab();
+                    }
+                    else SetTimelineStatus("Enter valid odometer, liters & cost");
+                };
+                fs.Children.Add(odoBox);
+                fs.Children.Add(litBox);
+                fs.Children.Add(costBox);
+                fs.Children.Add(addFuelBtn);
+
+                foreach (var f in _timeline.FuelLogs.Take(6))
+                {
+                    var fRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 2) };
+                    fRow.Children.Add(new TextBlock { Text = string.Format(CultureInfo.InvariantCulture, "{0:0} km \u00B7 {1:0.00} L \u00B7 \u20B9{2:0}", f.OdometerKm, f.Liters, f.TotalCostInr), Foreground = subBrush, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+                    string fid = f.Id;
+                    var fDel = new Button { Content = "del", Background = pillBg, Foreground = subBrush, BorderThickness = new Thickness(0), FontSize = 11, Padding = new Thickness(6, 2, 6, 2) };
+                    fDel.Click += (s, a) => { _timeline.DeleteFuelFillUp(fid); RenderTimelineTab(); };
+                    fRow.Children.Add(fDel);
+                    fs.Children.Add(fRow);
+                }
+                fuelCard.Child = fs;
+                TimelineContentPanel.Children.Add(fuelCard);
+
+                var privCard = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 10) };
+                var ps = new StackPanel();
+                ps.Children.Add(new TextBlock { Text = "MANUAL PRIVACY & EXPORT (100% LOCAL)", Foreground = subBrush, FontSize = 10, CharacterSpacing = 120, Margin = new Thickness(0, 0, 0, 8) });
+                var row1 = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+                var d3 = new Button { Content = "delete > 3 mo", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 6, 0) };
+                d3.Click += (s, a) => { int n = _timeline.ManualDeleteOlderThan(3); SetTimelineStatus("Deleted " + n + " older trip(s)"); RenderTimelineTab(); };
+                var d12 = new Button { Content = "delete > 12 mo", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 6, 10, 6) };
+                d12.Click += (s, a) => { int n = _timeline.ManualDeleteOlderThan(12); SetTimelineStatus("Deleted " + n + " older trip(s)"); RenderTimelineTab(); };
+                row1.Children.Add(d3);
+                row1.Children.Add(d12);
+                ps.Children.Add(row1);
+                var row2 = new StackPanel { Orientation = Orientation.Horizontal };
+                var expGpx = new Button { Content = "export gpx", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 6, 10, 6), Margin = new Thickness(0, 0, 6, 0) };
+                expGpx.Click += async (s, a) => { SetTimelineStatus(await _timeline.ExportLocalAsync("gpx")); };
+                var expJson = new Button { Content = "export json", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 12, Padding = new Thickness(10, 6, 10, 6) };
+                expJson.Click += async (s, a) => { SetTimelineStatus(await _timeline.ExportLocalAsync("json")); };
+                row2.Children.Add(expGpx);
+                row2.Children.Add(expJson);
+                ps.Children.Add(row2);
+                privCard.Child = ps;
+                TimelineContentPanel.Children.Add(privCard);
+            }
+            else if (_timelineSubTab == 3) // PLACES
+            {
+                var groups = _timeline.Entries.GroupBy(x => (x.PlaceName ?? "").ToLowerInvariant()).OrderByDescending(g => g.Count()).ToList();
+                if (groups.Count == 0)
+                    TimelineContentPanel.Children.Add(new TextBlock { Text = "Visited places appear automatically after trips.", Foreground = subBrush, FontSize = 13 });
+                else
+                {
+                    foreach (var g in groups)
+                    {
+                        var first = g.First();
+                        var b = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8) };
+                        var sp = new StackPanel();
+                        sp.Children.Add(new TextBlock { Text = first.PlaceName, Foreground = white, FontSize = 16, FontWeight = Windows.UI.Text.FontWeights.Light });
+                        sp.Children.Add(new TextBlock { Text = g.Count() + " visit(s) \u00B7 " + first.CityName, Foreground = subBrush, FontSize = 12 });
+                        b.Child = sp;
+                        TimelineContentPanel.Children.Add(b);
+                    }
+                }
+            }
+            else // CITIES
+            {
+                var groups = _timeline.Entries.Where(x => !string.IsNullOrWhiteSpace(x.CityName)).GroupBy(x => x.CityName.ToLowerInvariant()).OrderByDescending(g => g.Count()).ToList();
+                if (groups.Count == 0)
+                    TimelineContentPanel.Children.Add(new TextBlock { Text = "Cities you visit appear here automatically.", Foreground = subBrush, FontSize = 13 });
+                else
+                {
+                    foreach (var g in groups)
+                    {
+                        var first = g.First();
+                        double km = g.Sum(x => x.DistanceKm);
+                        var b = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8) };
+                        var sp = new StackPanel();
+                        sp.Children.Add(new TextBlock { Text = first.CityName, Foreground = white, FontSize = 16, FontWeight = Windows.UI.Text.FontWeights.Light });
+                        sp.Children.Add(new TextBlock { Text = string.Format(CultureInfo.InvariantCulture, "{0} trip(s) \u00B7 {1:0.0} km", g.Count(), km), Foreground = subBrush, FontSize = 12 });
+                        b.Child = sp;
+                        TimelineContentPanel.Children.Add(b);
+                    }
+                }
+            }
+        }
+
+        private Border BuildTimelineCard(TimelineEntryItem e, string timeLabel, Windows.UI.Xaml.Media.Brush cardBg, Windows.UI.Xaml.Media.Brush pillBg, Windows.UI.Xaml.Media.Brush white, Windows.UI.Xaml.Media.Brush subBrush)
+        {
+            var b = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8) };
+            var sp = new StackPanel();
+            sp.Children.Add(new TextBlock { Text = e.PlaceName, Foreground = white, FontSize = 16, FontWeight = Windows.UI.Text.FontWeights.Light });
+            sp.Children.Add(new TextBlock { Text = timeLabel + " \u00B7 " + e.Mode, Foreground = subBrush, FontSize = 11 });
+            sp.Children.Add(new TextBlock { Text = e.Summary, Foreground = white, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) });
+            if (!string.IsNullOrWhiteSpace(e.Note))
+                sp.Children.Add(new TextBlock { Text = "note: " + e.Note, Foreground = subBrush, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4) });
+
+            var noteBox = new TextBox { PlaceholderText = "add/edit note...", Text = e.Note ?? "", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 12, Margin = new Thickness(0, 2, 0, 6) };
+            sp.Children.Add(noteBox);
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            string eid = e.Id;
+            var saveNote = new Button { Content = "save note", Background = pillBg, Foreground = white, BorderThickness = new Thickness(0), FontSize = 11, Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 6, 0) };
+            saveNote.Click += (s, a) => { _timeline.UpdateNote(eid, noteBox.Text); SetTimelineStatus("Note saved"); RenderTimelineTab(); };
+            var delBtn = new Button { Content = "delete", Background = pillBg, Foreground = subBrush, BorderThickness = new Thickness(0), FontSize = 11, Padding = new Thickness(8, 4, 8, 4) };
+            delBtn.Click += (s, a) => { _timeline.DeleteEntry(eid); RenderTimelineTab(); };
+            actions.Children.Add(saveNote);
+            actions.Children.Add(delBtn);
+            sp.Children.Add(actions);
+
+            b.Child = sp;
+            return b;
         }
 
 }

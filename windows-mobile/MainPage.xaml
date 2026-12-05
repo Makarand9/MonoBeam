@@ -11,12 +11,16 @@
         <!-- TAB 0: FULL MONOCHROME MAP -->
         <Grid x:Name="MapTab" Visibility="Visible">
             <Grid x:Name="NativeMapHost" Background="#111316"
+                  RenderTransformOrigin="0.5,0.5"
                   ManipulationMode="TranslateX,TranslateY,Scale"
                   ManipulationDelta="NativeMap_ManipulationDelta"
                   DoubleTapped="NativeMap_DoubleTapped"
                   Holding="NativeMap_Holding"
                   RightTapped="NativeMap_RightTapped"
                   SizeChanged="NativeMap_SizeChanged">
+                <Grid.RenderTransform>
+                    <RotateTransform x:Name="MapCompassTransform" Angle="0" />
+                </Grid.RenderTransform>
                 <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
             <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
                 <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
@@ -29,26 +33,40 @@
                 </Canvas>
             </Grid>
 
-            <!-- Top Search Bar (Idle) -->
-            <Border x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0"
-                    Background="#EC0A0C0F" BorderThickness="0" Padding="8">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Button Grid.Column="0" Click="SearchIcon_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped"
-                            Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="8,4,8,4" VerticalAlignment="Center">
-                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="17" Foreground="#CCFFFFFF" />
-                    </Button>
-                    <TextBox Grid.Column="1" x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
-                             BorderThickness="0" Foreground="White" FontSize="15" KeyDown="SearchBox_KeyDown" />
-                    <Button Grid.Column="2" Content="Go" Click="SearchGo_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
-                    <Button Grid.Column="3" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
-                </Grid>
-            </Border>
+            <!-- Top Search Bar (Idle) + Borderless Quick-Search Strip -->
+            <StackPanel x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0">
+                <Border Background="#EC0A0C0F" BorderThickness="0" Padding="6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Click="OpenTimeline_Click"
+                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="6,4,6,4" VerticalAlignment="Center">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE81C;" FontSize="17" Foreground="#CCFFFFFF" />
+                        </Button>
+                        <Button Grid.Column="1" Click="SearchIcon_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped"
+                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="6,4,6,4" VerticalAlignment="Center">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="16" Foreground="#CCFFFFFF" />
+                        </Button>
+                        <TextBox Grid.Column="2" x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
+                                 BorderThickness="0" Foreground="White" FontSize="15" KeyDown="SearchBox_KeyDown" />
+                        <Button Grid.Column="3" Content="Go" Click="SearchGo_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped" Background="#262A30" Foreground="White" Margin="4,0,0,0" />
+                        <Button Grid.Column="4" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="4,0,0,0" />
+                    </Grid>
+                </Border>
+                <ScrollViewer x:Name="QuickSearchStrip" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Margin="0,6,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="restaurants" Tag="Restaurants" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
+                        <Button Content="petrol" Tag="Petrol" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
+                        <Button Content="hotels" Tag="Hotels" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
+                        <Button Content="&#x22EF; more" Click="OpenNearbyPopup_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" Padding="10,5" />
+                    </StackPanel>
+                </ScrollViewer>
+            </StackPanel>
 
             <!-- Subtle GPS Status Pill -->
             <Border x:Name="MapStatusPill" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="12,62,12,0"
@@ -198,7 +216,7 @@
                 <Button x:Name="ThemeToggleBtn" Content="Dark" Click="ToggleTheme_Click" Width="60" Height="42"
                         Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="12" Margin="0,0,0,8" />
-                <Button Content="GPS" Click="LocateMe_Click" Width="60" Height="42"
+                <Button x:Name="GpsLocateBtn" Content="GPS" Click="LocateMe_Click" Width="60" Height="42"
                         Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="12" Margin="0,0,0,8" />
                 <Button x:Name="QuickMuteBtn" Content="Voice" Click="QuickMute_Click" Width="60" Height="42"
@@ -209,6 +227,12 @@
                     <Button Content="+" Click="ZoomIn_Click" Width="28" Height="36" Background="#EC101216" Foreground="White" BorderThickness="0" Padding="0" />
                 </StackPanel>
             </StackPanel>
+
+            <!-- Floating Borderless Monochrome Directions (↱) Button -->
+            <Button x:Name="DirectionsFabBtn" Content="&#x21B1;" Click="OpenDirectionsPlanner_Click"
+                    VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,14,68"
+                    Width="48" Height="48" Background="#E614171D" Foreground="White" BorderThickness="0"
+                    FontSize="22" FontWeight="Light" Padding="0" />
 
             <!-- Homescreen Monochrome Speedometer with Speed Limit Warning Ring -->
             <Border x:Name="HomeSpeedBadge" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="14,0,0,68"
@@ -569,5 +593,90 @@
             <Button Grid.Column="2" Content="saved" x:Name="TabSavedBtn" Click="TabSaved_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
             <Button Grid.Column="3" Content="settings" x:Name="TabSettingsBtn" Click="TabSettings_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
         </Grid>
+
+        <!-- BORDERLESS DIRECTIONS PLANNER OVERLAY (Online + Offline From -> To) -->
+        <Grid x:Name="DirectionsPlannerOverlay" Visibility="Collapsed" Background="#F2000000" Padding="16,18,16,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="directions" Foreground="White" FontSize="28" FontWeight="Light" VerticalAlignment="Center" />
+                <Button Grid.Column="1" Content="X" Click="CloseDirectionsPlanner_Click" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="16" FontWeight="Light" Padding="8,4" />
+            </Grid>
+            <Border Grid.Row="1" Background="#14171D" BorderThickness="0" Padding="10,6" Margin="0,0,0,8">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="from " Foreground="#80FFFFFF" FontSize="13" FontWeight="Light" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="PlannerOriginBox" PlaceholderText="your location (type to search)" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="14" KeyDown="PlannerOriginBox_KeyDown" />
+                    <Button Grid.Column="2" Content="Find" Click="PlannerSearchOrigin_Click" Background="#262A30" Foreground="White" BorderThickness="0" FontSize="12" Padding="8,4" />
+                </Grid>
+            </Border>
+            <Border Grid.Row="2" Background="#14171D" BorderThickness="0" Padding="10,6" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="to " Foreground="#80FFFFFF" FontSize="13" FontWeight="Light" VerticalAlignment="Center" />
+                    <TextBox Grid.Column="1" x:Name="PlannerDestBox" PlaceholderText="choose destination" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="14" KeyDown="PlannerDestBox_KeyDown" />
+                    <Button Grid.Column="2" Content="Find" Click="PlannerSearchDest_Click" Background="#262A30" Foreground="White" BorderThickness="0" FontSize="12" Padding="8,4" />
+                </Grid>
+            </Border>
+            <Button Grid.Row="3" x:Name="PlannerGoBtn" Content="get directions" Click="PlannerGo_Click" Visibility="Collapsed"
+                    HorizontalAlignment="Stretch" Background="White" Foreground="Black" BorderThickness="0" FontSize="14" FontWeight="SemiBold" Padding="0,10" Margin="0,0,0,10" />
+            <ListView Grid.Row="4" x:Name="PlannerResultsList" Background="Transparent" BorderThickness="0" SelectionChanged="PlannerResultsList_SelectionChanged" />
+        </Grid>
+
+        <!-- 5-TAB ON-DEVICE TIMELINE & ODOMETER FUEL LOGBOOK OVERLAY (Strictly Manual Privacy) -->
+        <Grid x:Name="TimelineOverlay" Visibility="Collapsed" Background="#000000" Padding="16,14,16,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" Margin="0,0,0,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <TextBlock Text="MONOBEAM &#x00B7; ON-DEVICE" Foreground="#73FFFFFF" FontSize="10" FontWeight="SemiBold" CharacterSpacing="140" />
+                    <TextBlock Text="timeline" Foreground="White" FontSize="36" FontWeight="Light" />
+                </StackPanel>
+                <Button Grid.Column="1" x:Name="TimelineActiveToggleBtn" Content="active" Click="TimelineToggleActive_Click"
+                        Background="#1A1D22" Foreground="White" BorderThickness="0" FontSize="12" FontWeight="Light" Padding="10,6" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <Button Grid.Column="2" Content="X" Click="CloseTimeline_Click"
+                        Background="Transparent" Foreground="White" BorderThickness="0" FontSize="16" FontWeight="Light" Padding="8,4" VerticalAlignment="Center" />
+            </Grid>
+            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Margin="0,4,0,8">
+                <StackPanel Orientation="Horizontal">
+                    <Button x:Name="TlTabDayBtn" Content="day" Tag="0" Click="TimelineTab_Click" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="17" FontWeight="Normal" Padding="0,4,14,4" />
+                    <Button x:Name="TlTabTripsBtn" Content="trips" Tag="1" Click="TimelineTab_Click" Background="Transparent" BorderThickness="0" Foreground="#66FFFFFF" FontSize="17" FontWeight="Light" Padding="0,4,14,4" />
+                    <Button x:Name="TlTabInsightsBtn" Content="insights" Tag="2" Click="TimelineTab_Click" Background="Transparent" BorderThickness="0" Foreground="#66FFFFFF" FontSize="17" FontWeight="Light" Padding="0,4,14,4" />
+                    <Button x:Name="TlTabPlacesBtn" Content="places" Tag="3" Click="TimelineTab_Click" Background="Transparent" BorderThickness="0" Foreground="#66FFFFFF" FontSize="17" FontWeight="Light" Padding="0,4,14,4" />
+                    <Button x:Name="TlTabCitiesBtn" Content="cities" Tag="4" Click="TimelineTab_Click" Background="Transparent" BorderThickness="0" Foreground="#66FFFFFF" FontSize="17" FontWeight="Light" Padding="0,4,14,4" />
+                </StackPanel>
+            </ScrollViewer>
+            <TextBlock Grid.Row="2" x:Name="TimelineStatusText" Text="" Foreground="#B8FFFFFF" FontSize="12" FontWeight="Light" Visibility="Collapsed" Margin="0,0,0,6" />
+            <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="TimelineContentPanel" />
+            </ScrollViewer>
+        </Grid>
+
     </Grid>
 </Page>

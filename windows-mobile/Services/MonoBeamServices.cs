@@ -217,7 +217,7 @@ namespace MonoBeamW10M.Services
             {
                 try
                 {
-                    string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Motorcycle" ? "motorcycle" : (mode == "Bike" ? "bicycle" : "car"));
+                    string ttMode = mode == "Walk" ? "pedestrian" : ((mode == "Motorcycle" || mode == "Bike") ? "motorcycle" : "car");
                     string trafficParam = (ttMode == "car" || ttMode == "motorcycle") ? "&traffic=true" : "";
                     string url = string.Format(
                         CultureInfo.InvariantCulture,
@@ -461,6 +461,89 @@ namespace MonoBeamW10M.Services
                 return true;
             }
             catch { return false; }
+        }
+
+        public async Task<List<PlaceItem>> SearchNearbyTomTomAsync(string category, double lat, double lon, string tomTomKey)
+        {
+            var results = new List<PlaceItem>();
+            if (string.IsNullOrWhiteSpace(tomTomKey)) return results;
+            try
+            {
+                string cat = (category ?? "restaurants").Trim().ToLowerInvariant();
+                string q = cat;
+                if (cat == "restaurants" || cat == "restaurant") q = "restaurant";
+                else if (cat == "petrol" || cat == "fuel" || cat == "gas") q = "petrol pump";
+                else if (cat == "hotels" || cat == "hotel") q = "hotel";
+                else if (cat == "groceries" || cat == "grocery") q = "supermarket";
+                else if (cat == "coffee" || cat == "cafe") q = "cafe";
+                else if (cat == "restrooms" || cat == "toilets") q = "public toilet";
+                else if (cat == "transit") q = "bus station";
+
+                string url = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "https://api.tomtom.com/search/2/search/{0}.json?lat={1}&lon={2}&radius=15000&limit=10&key={3}",
+                    Uri.EscapeDataString(q),
+                    lat.ToString(CultureInfo.InvariantCulture),
+                    lon.ToString(CultureInfo.InvariantCulture),
+                    Uri.EscapeDataString(tomTomKey.Trim()));
+                string body = await _http.GetStringAsync(url);
+                JsonObject root;
+                if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("results")) return results;
+                JsonArray arr = root.GetNamedArray("results");
+                for (uint i = 0; i < arr.Count; i++)
+                {
+                    JsonObject r = arr.GetObjectAt(i);
+                    if (!r.ContainsKey("position")) continue;
+                    JsonObject pos = r.GetNamedObject("position");
+                    double plat = pos.GetNamedNumber("lat");
+                    double plon = pos.GetNamedNumber("lon");
+                    string name = category;
+                    if (r.ContainsKey("poi") && r.GetNamedObject("poi").ContainsKey("name"))
+                        name = r.GetNamedObject("poi").GetNamedString("name");
+                    else if (r.ContainsKey("address") && r.GetNamedObject("address").ContainsKey("freeformAddress"))
+                        name = r.GetNamedObject("address").GetNamedString("freeformAddress");
+                    double distM = 0;
+                    if (r.ContainsKey("dist")) distM = r.GetNamedNumber("dist");
+                    string distText = distM < 1000 ? string.Format("{0:0} m away", distM) : string.Format(CultureInfo.InvariantCulture, "{0:0.0} km away", distM / 1000.0);
+                    if (!results.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+                        results.Add(new PlaceItem { Name = name, Subtitle = category + " \u00B7 " + distText, Lat = plat, Lon = plon });
+                }
+            }
+            catch { }
+            return results;
+        }
+
+        public async Task<int> FetchPostedSpeedLimitKmhAsync(double lat, double lon, string tomTomKey)
+        {
+            if (string.IsNullOrWhiteSpace(tomTomKey)) return 0;
+            try
+            {
+                string fields = Uri.EscapeDataString("{route{properties{speedLimits{value,unit}}}}");
+                string url = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "https://api.tomtom.com/snap-to-roads/1/snap-to-roads?points={0},{1}&fields={2}&key={3}",
+                    lon.ToString(CultureInfo.InvariantCulture),
+                    lat.ToString(CultureInfo.InvariantCulture),
+                    fields,
+                    Uri.EscapeDataString(tomTomKey.Trim()));
+                string body = await _http.GetStringAsync(url);
+                JsonObject root;
+                if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("route")) return 0;
+                JsonArray routeArr = root.GetNamedArray("route");
+                if (routeArr.Count == 0) return 0;
+                JsonObject r0 = routeArr.GetObjectAt(0);
+                if (!r0.ContainsKey("properties")) return 0;
+                JsonObject props = r0.GetNamedObject("properties");
+                if (!props.ContainsKey("speedLimits")) return 0;
+                JsonObject sl = props.GetNamedObject("speedLimits");
+                if (!sl.ContainsKey("value")) return 0;
+                double v = sl.GetNamedNumber("value");
+                string unit = sl.ContainsKey("unit") ? sl.GetNamedString("unit").ToUpperInvariant() : "KMPH";
+                int kmh = (unit.Contains("MPH") && !unit.Contains("KMPH")) ? (int)Math.Round(v * 1.60934) : (int)Math.Round(v);
+                if (kmh >= 20 && kmh <= 140) return kmh;
+            }
+            catch { }
+            return 0;
         }
     }
 }
