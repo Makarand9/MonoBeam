@@ -225,7 +225,7 @@ class NavigationController(
         val firstLine = route.steps.firstOrNull()?.instruction ?: "Head out on your route"
         speakCue("All set. $firstLine", MonoChime.ROUTE_READY)
 
-        val roomCode = store.syncRoomCode.value
+        val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
         val destPlace = _state.value.selectedPlace
         if (pushToWatch && roomCode.isNotBlank() && destPlace != null) {
             SyncRoomManager.publishStart(roomCode, activeSessionId, destPlace.name, destPlace.lat, destPlace.lon, _state.value.travelMode.name)
@@ -261,8 +261,8 @@ class NavigationController(
         val place = SearchResult(ev.destName, "Synced from ${ev.source}", ev.destLat, ev.destLon)
         _state.update { it.copy(selectedPlace = place, route = null, statusMessage = "Joining ${ev.source} trip...") }
         scope.launch {
-            val origin = _state.value.currentLocation ?: MonoLocation(19.8762, 75.3433)
-            val route = router.calculateRoute(origin, MonoLocation(ev.destLat, ev.destLon), mode)
+            val origin = _state.value.currentLocation ?: LatLon(19.8762, 75.3433)
+            val (route, _) = router.calculateRoute(origin, LatLon(ev.destLat, ev.destLon), mode)
             if (route != null) {
                 _state.update { it.copy(route = route, statusMessage = "All set") }
                 startNavigation(existingSessionId = ev.sessionId, pushToWatch = false)
@@ -284,7 +284,7 @@ class NavigationController(
         _state.update { it.copy(navigating = false, arrived = false) }
         if (notifyWatch && endedSession.isNotBlank()) {
             WearSyncManager.sendEndNav(context, endedSession)
-            val roomCode = store.syncRoomCode.value
+            val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
             if (roomCode.isNotBlank()) SyncRoomManager.publishEnd(roomCode, endedSession)
         }
         context.stopService(Intent(context, MonoBeamNavService::class.java))

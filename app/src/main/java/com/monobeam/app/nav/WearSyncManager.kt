@@ -175,12 +175,12 @@ object WearSyncManager {
     }
 
     fun sendSyncRoom(context: Context, roomCode: String) {
-        scope.launch {
-            runCatching {
-                val payload = JSONObject().apply { put("room", roomCode) }.toString().toByteArray(Charsets.UTF_8)
-                val nodes = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
-                val mc = Wearable.getMessageClient(context)
-                nodes.forEach { n -> mc.sendMessage(n.id, "/monobeam/sync_room", payload) }
+        val bytes = JSONObject().apply { put("room", roomCode) }.toString().toByteArray(Charsets.UTF_8)
+        runCatching {
+            val nc = Wearable.getNodeClient(context)
+            val mc = Wearable.getMessageClient(context)
+            nc.connectedNodes.addOnSuccessListener { nodes ->
+                nodes.forEach { n -> mc.sendMessage(n.id, "/monobeam/sync_room", bytes) }
             }
         }
     }
