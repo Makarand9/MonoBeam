@@ -83,6 +83,7 @@ namespace MonoBeamW10M
         {
             Current = this;
             this.InitializeComponent();
+            this.SizeChanged += MainPage_SizeChanged;
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
             LoadSettings();
             ApplyThemeAndLoadMap();
@@ -1500,5 +1501,93 @@ namespace MonoBeamW10M
         {
             await _audio.SpeakAsync("All set. MonoBeam is ready.", "mb_route_ready.wav");
         }
-    }
+    
+        private bool _isLandscapeMode = false;
+        private bool _rightFanExpanded = false;
+
+        private void MainPage_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            _isLandscapeMode = e.NewSize.Width > e.NewSize.Height;
+            ApplyOrientationChrome();
+        }
+
+        private void ApplyOrientationChrome()
+        {
+            bool onMap = MapTab.Visibility == Visibility.Visible;
+            if (!onMap)
+            {
+                LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (_isLandscapeMode)
+            {
+                BottomNavBar.Visibility = Visibility.Collapsed;
+                SearchBarPanel.Visibility = Visibility.Collapsed;
+                LandscapeLeftHandle.Visibility = LandscapeLeftDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
+                RightRailPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
+            }
+            else
+            {
+                LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                _rightFanExpanded = false;
+                RightRailPanel.Visibility = Visibility.Visible;
+                if (ActiveNavBottomBar.Visibility != Visibility.Visible)
+                {
+                    BottomNavBar.Visibility = Visibility.Visible;
+                    SearchBarPanel.Visibility = Visibility.Visible;
+                }
+            }
+        }
+
+        private void CloseLandscapeDrawers()
+        {
+            if (!_isLandscapeMode) return;
+            if (LandscapeLeftDrawer.Visibility == Visibility.Visible || _rightFanExpanded)
+            {
+                LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                _rightFanExpanded = false;
+                ApplyOrientationChrome();
+            }
+        }
+
+        private void OpenLandscapeLeftDrawer_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
+        {
+            LandscapeLeftDrawer.Visibility = Visibility.Visible;
+            ApplyOrientationChrome();
+        }
+
+        private void OpenLandscapeLeftDrawer_Click(object sender, RoutedEventArgs e)
+        {
+            LandscapeLeftDrawer.Visibility = Visibility.Visible;
+            ApplyOrientationChrome();
+        }
+
+        private void OpenLandscapeRightFan_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
+        {
+            _rightFanExpanded = true;
+            ApplyOrientationChrome();
+        }
+
+        private void CloseLandscapeDrawers_Click(object sender, RoutedEventArgs e)
+        {
+            CloseLandscapeDrawers();
+        }
+
+        private void FocusLandscapeSearch_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
+        {
+            LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+            SearchBarPanel.Visibility = Visibility.Visible;
+            SearchBox.Focus(FocusState.Programmatic);
+        }
+
+        private void PivotToMap_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabMap_Click(sender, null); }
+        private void PivotToSaved_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabSaved_Click(sender, null); }
+        private void PivotToSettings_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { TabSettings_Click(sender, null); }
+
+}
 }

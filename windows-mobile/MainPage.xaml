@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="#000000">
 
-    <Grid x:Name="RootGrid" Background="#111316">
+    <Grid x:Name="RootGrid" Background="#000000">
         <MediaElement x:Name="VoicePlayer" AutoPlay="True" AudioCategory="Speech" Visibility="Collapsed" />
         <MediaElement x:Name="ChimePlayer" AutoPlay="True" AudioCategory="Alerts" Visibility="Collapsed" />
 
@@ -29,14 +29,14 @@
 
             <!-- Top Search Bar (Idle) -->
             <Border x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0"
-                    Background="#E8141619" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="8">
+                    Background="#EC0A0C0F" BorderThickness="0" Padding="8">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SearchBox" PlaceholderText="Where to?" Background="Transparent"
+                    <TextBox x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
                              BorderThickness="0" Foreground="White" FontSize="15" KeyDown="SearchBox_KeyDown" />
                     <Button Grid.Column="1" Content="Go" Click="SearchGo_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
                     <Button Grid.Column="2" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
@@ -45,18 +45,18 @@
 
             <!-- Subtle GPS Status Pill -->
             <Border x:Name="MapStatusPill" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="12,62,12,0"
-                    Background="#CC141619" BorderBrush="#33FFFFFF" BorderThickness="1" Padding="10,4" Visibility="Collapsed">
+                    Background="#DC0A0C0F" BorderThickness="0" Padding="10,4" Visibility="Collapsed">
                 <TextBlock x:Name="MapStatusText" Text="Finding where you are — just a moment" Foreground="#D0D4DA" FontSize="12" />
             </Border>
 
             <!-- Search Results Dropdown -->
             <ListView x:Name="SearchResultsList" VerticalAlignment="Top" Margin="12,62,12,0" MaxHeight="220"
-                      Background="#F2141619" BorderBrush="#33FFFFFF" BorderThickness="1" Visibility="Collapsed"
+                      Background="#F50A0C0F" BorderThickness="0" Visibility="Collapsed"
                       SelectionChanged="SearchResultsList_SelectionChanged" />
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
             <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="14,10,14,0" Visibility="Collapsed"
-                    Background="#F2121417" BorderBrush="#2E333B" BorderThickness="1" CornerRadius="20" Padding="14,12">
+                    Background="#EE0A0C0F" BorderThickness="0" CornerRadius="6" Padding="14,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -67,7 +67,7 @@
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Bold" />
                         <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,8" />
-                        <Border HorizontalAlignment="Left" Background="#16191D" BorderBrush="#30353D" BorderThickness="1" CornerRadius="10" Padding="10,4">
+                        <Border HorizontalAlignment="Left" Background="#14171B" BorderThickness="0" CornerRadius="4" Padding="10,4">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
                                 <TextBlock x:Name="LaneStraightIcon" Text="&#x2191;" Foreground="#5A6068" FontSize="16" FontWeight="Bold" Margin="0,0,14,0" />
@@ -79,22 +79,64 @@
             </Border>
 
             <!-- Right-Hand Rail: OLED + Light/Dark + GPS + Quick Mute/Chime/Voice -->
+            
+            <!-- SYMMETRICAL LANDSCAPE LEFT EDGE: ⋮ [🔍] -->
+            <StackPanel x:Name="LandscapeLeftHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" Visibility="Collapsed">
+                <StackPanel VerticalAlignment="Center" Padding="6,10" Tapped="OpenLandscapeLeftDrawer_Tapped">
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" />
+                </StackPanel>
+                <Button Content="&#xE721;" FontFamily="Segoe MDL2 Assets" Click="OpenLandscapeLeftDrawer_Click"
+                        Width="40" Height="40" Background="#EC101216" Foreground="White" BorderThickness="0" FontSize="16" Margin="4,0,0,0" />
+            </StackPanel>
+
+            <!-- SYMMETRICAL LANDSCAPE RIGHT EDGE: [⌖] ⋮ -->
+            <StackPanel x:Name="LandscapeRightHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Visibility="Collapsed">
+                <Button Content="&#xE81D;" FontFamily="Segoe MDL2 Assets" Click="LocateMe_Click"
+                        Width="40" Height="40" Background="#EC101216" Foreground="White" BorderThickness="0" FontSize="16" Margin="0,0,4,0" />
+                <StackPanel VerticalAlignment="Center" Padding="6,10" Tapped="OpenLandscapeRightFan_Tapped">
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
+                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" />
+                </StackPanel>
+            </StackPanel>
+
+            <!-- FLOATING BORDERLESS LANDSCAPE METRO DRAWER -->
+            <Border x:Name="LandscapeLeftDrawer" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="14,0,0,0"
+                    Width="210" Background="#F5000000" Padding="14,12" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid Margin="0,0,0,10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="where to?" Foreground="#88FFFFFF" FontSize="15" FontWeight="Light" VerticalAlignment="Center" Tapped="FocusLandscapeSearch_Tapped" />
+                        <Button Grid.Column="1" Content="&#x2715;" Click="CloseLandscapeDrawers_Click" Background="Transparent" Foreground="White" BorderThickness="0" Padding="6,2" />
+                    </Grid>
+                    <Button Content="map" Click="TabMap_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="White" FontSize="18" FontWeight="SemiBold" BorderThickness="0" Padding="0,4" />
+                    <Button Content="offline" Click="TabOffline_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
+                    <Button Content="saved" Click="TabSaved_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
+                    <Button Content="settings" Click="TabSettings_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="#99FFFFFF" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
+                </StackPanel>
+            </Border>
+
             <StackPanel x:Name="RightRailPanel" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0">
                 <Button x:Name="OledToggleBtn" Content="OLED" Click="EnterOled_Click" Width="60" Height="46"
                         Background="#000000" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1.5"
                         FontWeight="Bold" FontSize="12" Margin="0,0,0,8" />
                 <Button x:Name="ThemeToggleBtn" Content="Dark" Click="ToggleTheme_Click" Width="60" Height="42"
-                        Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1"
+                        Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="12" Margin="0,0,0,8" />
                 <Button Content="GPS" Click="LocateMe_Click" Width="60" Height="42"
-                        Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1"
+                        Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="12" Margin="0,0,0,8" />
                 <Button x:Name="QuickMuteBtn" Content="Voice" Click="QuickMute_Click" Width="60" Height="42"
-                        Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1"
+                        Background="#EC101216" Foreground="White" BorderThickness="0"
                         FontSize="11" Margin="0,0,0,8" />
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="-" Click="ZoomOut_Click" Width="28" Height="36" Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1" Margin="0,0,4,0" Padding="0" />
-                    <Button Content="+" Click="ZoomIn_Click" Width="28" Height="36" Background="#E8141619" Foreground="White" BorderBrush="#44FFFFFF" BorderThickness="1" Padding="0" />
+                    <Button Content="-" Click="ZoomOut_Click" Width="28" Height="36" Background="#EC101216" Foreground="White" BorderThickness="0" Margin="0,0,4,0" Padding="0" />
+                    <Button Content="+" Click="ZoomIn_Click" Width="28" Height="36" Background="#EC101216" Foreground="White" BorderThickness="0" Padding="0" />
                 </StackPanel>
             </StackPanel>
 
@@ -109,7 +151,7 @@
 
             <!-- Route Preview / Active Nav Footer -->
             <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="0,0,0,54" Visibility="Collapsed"
-                    Background="#F5141619" BorderBrush="#33FFFFFF" BorderThickness="0,1,0,0" Padding="14">
+                    Background="#F5000000" BorderThickness="0" Padding="14">
                 <StackPanel>
                     <!-- Choose Start Location Row (like Google Maps) -->
                     <Grid Margin="0,0,0,6">
@@ -164,7 +206,7 @@
 
             <!-- Active Turn-by-Turn Bottom Bar (Replaces RouteCard & BottomNavBar during Navigation!) -->
             <Border x:Name="ActiveNavBottomBar" VerticalAlignment="Bottom" Visibility="Collapsed"
-                    Background="#F5121417" BorderBrush="#2E333B" BorderThickness="0,1,0,0" CornerRadius="20,20,0,0" Padding="14,12">
+                    Background="#F5000000" BorderThickness="0" Padding="14,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -184,7 +226,7 @@
         </Grid>
 
         <!-- TAB 1: HERE WEGO-STYLE OFFLINE MAPS (All 6 Continents + Live ProgressBar + Per-State Delete!) -->
-        <Grid x:Name="OfflineTab" Visibility="Collapsed" Background="#0E1012" Margin="0,0,0,54" Padding="16,10,16,10">
+        <Grid x:Name="OfflineTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -192,7 +234,13 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <StackPanel>
-                <TextBlock x:Name="OfflineHeaderText" Text="Offline maps" Foreground="White" FontSize="24" FontWeight="Bold" />
+                <StackPanel>
+                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="OfflineHeaderText" Text="offline" Foreground="White" FontSize="44" FontWeight="Light" />
+                    <TextBlock Text="saved" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToSaved_Tapped" />
+                </StackPanel>
+            </StackPanel>
                 <TextBlock x:Name="OfflineStatusText" Text="Nothing downloaded yet. Pick a region and we'll keep it ready offline."
                            Foreground="#9FA6B0" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,10" />
             </StackPanel>
@@ -243,13 +291,19 @@
         </Grid>
 
         <!-- TAB 2: SAVED PLACES (Parity with Android Saved Tab) -->
-        <Grid x:Name="SavedTab" Visibility="Collapsed" Background="#0E1012" Margin="0,0,0,54" Padding="16,10,16,10">
+        <Grid x:Name="SavedTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
             <StackPanel Margin="0,0,0,10">
-                <TextBlock Text="Saved places" Foreground="White" FontSize="24" FontWeight="Bold" />
+                <StackPanel>
+                <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="saved" Foreground="White" FontSize="44" FontWeight="Light" />
+                    <TextBlock Text="settings" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToSettings_Tapped" />
+                </StackPanel>
+            </StackPanel>
                 <TextBlock x:Name="SavedStatusText" Text="No saved places yet. Search a spot and tap Save to keep it here."
                            Foreground="#9FA6B0" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,0" />
             </StackPanel>
@@ -257,9 +311,15 @@
         </Grid>
 
         <!-- TAB 3: FULL SETTINGS (Exact Parity with Android v1.2) -->
-        <ScrollViewer x:Name="SettingsTab" Visibility="Collapsed" Background="#0E1012" Margin="0,0,0,54" Padding="16,10,16,10">
+        <ScrollViewer x:Name="SettingsTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <StackPanel>
-                <TextBlock Text="Settings" Foreground="White" FontSize="24" FontWeight="Bold" />
+                <StackPanel Margin="0,0,0,8">
+                    <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="SemiBold" CharacterSpacing="140" />
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="settings" Foreground="White" FontSize="44" FontWeight="Light" />
+                        <TextBlock Text="map" Foreground="#44FFFFFF" FontSize="44" FontWeight="Light" Margin="20,0,0,0" Tapped="PivotToMap_Tapped" />
+                    </StackPanel>
+                </StackPanel>
                 <TextBlock Text="MonoBeam 1.2 for Windows 10 Mobile · Quiet maps that stay out of your way."
                            Foreground="#9FA6B0" FontSize="13" TextWrapping="Wrap" Margin="0,4,0,16" />
 
@@ -401,17 +461,17 @@
         </Grid>
 
         <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (Exact Parity with Android) -->
-        <Grid x:Name="BottomNavBar" VerticalAlignment="Bottom" Height="54" Background="#141619">
+        <Grid x:Name="BottomNavBar" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Content="Map" x:Name="TabMapBtn" Click="TabMap_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="White" />
-            <Button Grid.Column="1" Content="Offline" x:Name="TabOfflineBtn" Click="TabOffline_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
-            <Button Grid.Column="2" Content="Saved" x:Name="TabSavedBtn" Click="TabSaved_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
-            <Button Grid.Column="3" Content="Settings" x:Name="TabSettingsBtn" Click="TabSettings_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#B0B6BE" />
+            <Button Grid.Column="0" Content="map" x:Name="TabMapBtn" Click="TabMap_Click" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="White" BorderThickness="0" />
+            <Button Grid.Column="1" Content="offline" x:Name="TabOfflineBtn" Click="TabOffline_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
+            <Button Grid.Column="2" Content="saved" x:Name="TabSavedBtn" Click="TabSaved_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
+            <Button Grid.Column="3" Content="settings" x:Name="TabSettingsBtn" Click="TabSettings_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
         </Grid>
     </Grid>
 </Page>
