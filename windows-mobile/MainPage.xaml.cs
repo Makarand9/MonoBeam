@@ -672,7 +672,7 @@ namespace MonoBeamW10M
                         }
                         catch { }
                     };
-                    await _btSyncListener.BindServiceNameAsync(_btSyncProvider.ServiceId.AsString(), SocketProtectionLevel.BluetoothEncryptionAllowNullAuthentication);
+                    await _btSyncListener.BindServiceNameAsync(_btSyncProvider.ServiceId.AsString());
                     _btSyncProvider.StartAdvertising(_btSyncListener);
                 }
             }
