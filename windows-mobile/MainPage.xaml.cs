@@ -49,6 +49,7 @@ namespace MonoBeamW10M
         private int _voiceModeIdx = 0;
 
         private double _curLat = 19.8762;
+        private bool _hasFirstLiveFix = false;
         private double _curLon = 75.3433;
         private int _zoom = 13;
 
@@ -115,6 +116,17 @@ namespace MonoBeamW10M
         private void LoadSettings()
         {
             var local = ApplicationData.Current.LocalSettings.Values;
+            if (local.ContainsKey("last_gps_lat") && local.ContainsKey("last_gps_lon"))
+            {
+                try
+                {
+                    _curLat = Convert.ToDouble(local["last_gps_lat"]);
+                    _curLon = Convert.ToDouble(local["last_gps_lon"]);
+                    _viewLat = _curLat;
+                    _viewLon = _curLon;
+                }
+                catch { }
+            }
             if (local.ContainsKey("TomTomKey")) TomTomKeyBox.Text = local["TomTomKey"] as string ?? "";
             if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null) SyncRoomBox.Text = local["SyncRoomCode"] as string ?? "";
             StartSyncRoomPolling();
@@ -961,8 +973,11 @@ namespace MonoBeamW10M
                 {
                     _geolocator = new Geolocator { DesiredAccuracy = PositionAccuracy.Default, MovementThreshold = 8 };
                     _geolocator.PositionChanged += Geolocator_PositionChanged;
-                    Geoposition pos = await _geolocator.GetGeopositionAsync();
+                    Geoposition pos = await _geolocator.GetGeopositionAsync(TimeSpan.FromMinutes(10), TimeSpan.FromSeconds(8));
                     UpdatePosition(pos.Coordinate);
+                    _hasFirstLiveFix = true;
+                    ApplicationData.Current.LocalSettings.Values["last_gps_lat"] = _curLat;
+                    ApplicationData.Current.LocalSettings.Values["last_gps_lon"] = _curLon;
                     _viewLat = _curLat; _viewLon = _curLon; SyncMapStateToJs();
                     MapStatusPill.Visibility = Visibility.Collapsed;
                 }
@@ -1005,6 +1020,18 @@ namespace MonoBeamW10M
             }
             _curLat = newLat;
             _curLon = newLon;
+            try
+            {
+                ApplicationData.Current.LocalSettings.Values["last_gps_lat"] = _curLat;
+                ApplicationData.Current.LocalSettings.Values["last_gps_lon"] = _curLon;
+            }
+            catch { }
+            if (!_hasFirstLiveFix)
+            {
+                _hasFirstLiveFix = true;
+                _viewLat = _curLat;
+                _viewLon = _curLon;
+            }
             _hasValidFix = true;
             double dispSpd = _useMiles ? Math.Round(kmh * 0.621371) : kmh;
             string unitLbl = _useMiles ? "mph" : "km/h";
