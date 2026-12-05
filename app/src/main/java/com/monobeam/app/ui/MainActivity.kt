@@ -358,6 +358,8 @@ private fun MapTabScreen(
     var searchFocused by remember { mutableStateOf(false) }
     val recentSearches by app.store.recentSearches.collectAsStateWithLifecycle()
     val savedPlaces by app.store.savedPlaces.collectAsStateWithLifecycle()
+    val homePlace by app.store.homePlace.collectAsStateWithLifecycle()
+    val workPlace by app.store.workPlace.collectAsStateWithLifecycle()
     var landscapeLeftDrawerOpen by remember { mutableStateOf(false) }
     var landscapeRightFanOpen by remember { mutableStateOf(false) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
@@ -1069,6 +1071,52 @@ private fun MapTabScreen(
                                             .padding(vertical = 4.dp)
                                     )
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    Text(
+                                        if (homePlace != null) "home" else "set home",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Light,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (homePlace != null) 0.9f else 0.48f),
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = {
+                                                val h = homePlace
+                                                if (h != null) {
+                                                    landscapeLeftDrawerOpen = false
+                                                    app.navController.selectDestination(SearchResult(h.name, "Home", h.lat, h.lon))
+                                                    mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(h.lat, h.lon), 14.0), 450)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                val loc = state.currentLocation ?: return@combinedClickable
+                                                val p = SavedPlace("home", "Home", String.format("%.4f, %.4f", loc.lat, loc.lon), loc.lat, loc.lon)
+                                                app.store.setHomePlace(p)
+                                                WearSyncManager.sendHomeWork(context, p, app.store.workPlace.value)
+                                            }
+                                        )
+                                    )
+                                    Text(
+                                        if (workPlace != null) "work" else "set work",
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Light,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (workPlace != null) 0.9f else 0.48f),
+                                        modifier = Modifier.combinedClickable(
+                                            onClick = {
+                                                val w = workPlace
+                                                if (w != null) {
+                                                    landscapeLeftDrawerOpen = false
+                                                    app.navController.selectDestination(SearchResult(w.name, "Work", w.lat, w.lon))
+                                                    mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(w.lat, w.lon), 14.0), 450)
+                                                }
+                                            },
+                                            onLongClick = {
+                                                val loc = state.currentLocation ?: return@combinedClickable
+                                                val p = SavedPlace("work", "Work", String.format("%.4f, %.4f", loc.lat, loc.lon), loc.lat, loc.lon)
+                                                app.store.setWorkPlace(p)
+                                                WearSyncManager.sendHomeWork(context, app.store.homePlace.value, p)
+                                            }
+                                        )
+                                    )
+                                }
                                 val quickSpots = remember(savedPlaces, recentSearches) {
                                     val fromSaved = savedPlaces.map { SearchResult(it.name, it.subtitle, it.lat, it.lon) }
                                     (fromSaved + recentSearches).distinctBy { it.name.lowercase() }.take(2)
@@ -1157,6 +1205,31 @@ private fun MapTabScreen(
                             }
                         }
 
+                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "set home",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Light,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                modifier = Modifier.clickable {
+                                    val p = SavedPlace("home", state.selectedPlace.name, state.selectedPlace.subtitle, state.selectedPlace.lat, state.selectedPlace.lon)
+                                    app.store.setHomePlace(p)
+                                    WearSyncManager.sendHomeWork(context, p, app.store.workPlace.value)
+                                }
+                            )
+                            Text("·", color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f))
+                            Text(
+                                "set work",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Light,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                modifier = Modifier.clickable {
+                                    val p = SavedPlace("work", state.selectedPlace.name, state.selectedPlace.subtitle, state.selectedPlace.lat, state.selectedPlace.lon)
+                                    app.store.setWorkPlace(p)
+                                    WearSyncManager.sendHomeWork(context, app.store.homePlace.value, p)
+                                }
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             TravelMode.entries.forEach { mode ->
                                 val sel = state.travelMode == mode

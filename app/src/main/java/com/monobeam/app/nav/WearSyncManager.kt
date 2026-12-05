@@ -173,4 +173,27 @@ object WearSyncManager {
         }
         return out
     }
+
+    fun sendHomeWork(context: Context, home: com.monobeam.app.data.SavedPlace?, work: com.monobeam.app.data.SavedPlace?) {
+        val o = JSONObject()
+        if (home != null) {
+            o.put("homeName", home.name)
+            o.put("homeLat", home.lat)
+            o.put("homeLon", home.lon)
+        }
+        if (work != null) {
+            o.put("workName", work.name)
+            o.put("workLat", work.lat)
+            o.put("workLon", work.lon)
+        }
+        val bytes = o.toString().toByteArray(Charsets.UTF_8)
+        runCatching {
+            val nc = Wearable.getNodeClient(context)
+            val mc = Wearable.getMessageClient(context)
+            nc.connectedNodes.addOnSuccessListener { nodes ->
+                nodes.forEach { n -> mc.sendMessage(n.id, "/monobeam/home_work", bytes) }
+            }
+        }
+    }
+
 }

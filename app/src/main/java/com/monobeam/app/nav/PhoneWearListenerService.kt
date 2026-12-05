@@ -9,6 +9,7 @@ import androidx.core.app.NotificationCompat
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import com.monobeam.app.MonoBeamApp
+import com.monobeam.app.data.SavedPlace
 import com.monobeam.app.data.SearchResult
 import com.monobeam.app.data.TravelMode
 import com.monobeam.app.ui.MainActivity
@@ -80,6 +81,23 @@ class PhoneWearListenerService : WearableListenerService() {
 
                     // Also trigger direct launch when foreground/overlay launch is permitted
                     runCatching { startActivity(launch) }
+                }
+            }
+            "/monobeam/home_work" -> {
+                runCatching {
+                    val o = JSONObject(raw)
+                    if (o.has("homeLat") && o.has("homeLon")) {
+                        val hLat = o.getDouble("homeLat")
+                        val hLon = o.getDouble("homeLon")
+                        val hName = o.optString("homeName", "Home")
+                        app.store.setHomePlace(SavedPlace("home", hName, String.format("%.4f, %.4f", hLat, hLon), hLat, hLon))
+                    }
+                    if (o.has("workLat") && o.has("workLon")) {
+                        val wLat = o.getDouble("workLat")
+                        val wLon = o.getDouble("workLon")
+                        val wName = o.optString("workName", "Work")
+                        app.store.setWorkPlace(SavedPlace("work", wName, String.format("%.4f, %.4f", wLat, wLon), wLat, wLon))
+                    }
                 }
             }
             "/monobeam/end_nav" -> {

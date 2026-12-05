@@ -201,4 +201,50 @@ class MonoBeamStore(context: Context) {
         _watchVoiceWhenLocked.value = enabled
         prefs.edit().putBoolean("watch_voice_when_locked", enabled).apply()
     }
+
+    private val _homePlace = MutableStateFlow(loadSinglePlace("home_place"))
+    val homePlace: StateFlow<SavedPlace?> = _homePlace.asStateFlow()
+
+    private val _workPlace = MutableStateFlow(loadSinglePlace("work_place"))
+    val workPlace: StateFlow<SavedPlace?> = _workPlace.asStateFlow()
+
+    fun setHomePlace(place: SavedPlace?) {
+        _homePlace.value = place
+        saveSinglePlace("home_place", place)
+    }
+
+    fun setWorkPlace(place: SavedPlace?) {
+        _workPlace.value = place
+        saveSinglePlace("work_place", place)
+    }
+
+    private fun loadSinglePlace(key: String): SavedPlace? {
+        val raw = prefs.getString(key, null) ?: return null
+        return runCatching {
+            val o = org.json.JSONObject(raw)
+            SavedPlace(
+                id = o.optString("id", key),
+                name = o.optString("name", if (key == "home_place") "Home" else "Work"),
+                subtitle = o.optString("subtitle", ""),
+                lat = o.getDouble("lat"),
+                lon = o.getDouble("lon")
+            )
+        }.getOrNull()
+    }
+
+    private fun saveSinglePlace(key: String, place: SavedPlace?) {
+        if (place == null) {
+            prefs.edit().remove(key).apply()
+            return
+        }
+        val o = org.json.JSONObject().apply {
+            put("id", place.id)
+            put("name", place.name)
+            put("subtitle", place.subtitle)
+            put("lat", place.lat)
+            put("lon", place.lon)
+        }
+        prefs.edit().putString(key, o.toString()).apply()
+    }
+
 }

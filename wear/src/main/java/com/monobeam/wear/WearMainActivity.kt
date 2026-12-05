@@ -30,6 +30,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -416,32 +417,124 @@ private fun WearMonoBeamRoot(
                         }
                     }
 
-                    // Row 2: Two equal pills — Home & Work (exact Google Maps Wear OS geometry)
+                    // Row 2: Two equal pills — Home & Work (tap to route, press & hold to save current GPS & sync to phone)
+                    var hwRefreshTick by remember { mutableStateOf(0) }
+                    val hasHomeSaved = remember(hwRefreshTick) { prefs.contains("home_lat") && prefs.contains("home_lon") }
+                    val hasWorkSaved = remember(hwRefreshTick) { prefs.contains("work_lat") && prefs.contains("work_lon") }
+                    fun launchDirectWearRoute(label: String, dest: LatLng) {
+                        scope.launch {
+                            watchBannerText = "Routing to $label..."
+                            val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                            val pts = routeOnWatch(http, origin, dest)
+                            if (pts.size >= 3) watchRoutePts = pts
+                            val newSid = java.util.UUID.randomUUID().toString()
+                            val estSec = (origin.distanceTo(dest) / 11.0).coerceAtLeast(60.0)
+                            val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
+                            val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
+                            val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
+                            val distLbl = if (origin.distanceTo(dest) < 1000.0) "${origin.distanceTo(dest).toInt()} m" else String.format(java.util.Locale.US, "%.0f km", origin.distanceTo(dest) / 1000.0)
+                            WearNavBus.state.value = WearNavState(
+                                navigating = true,
+                                instruction = "Head toward $label",
+                                distance = distLbl,
+                                remaining = durLbl,
+                                modifier = "straight",
+                                sessionId = newSid,
+                                destination = label,
+                                etaClock = etaClk,
+                                remainingDist = distLbl,
+                                syncedWithPhone = true
+                            )
+                            WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward $label")
+                            WearNavBus.sendWatchStartToPhone(context, newSid, label, dest.latitude, dest.longitude, "DRIVE", pts)
+                            watchBannerText = label
+                            screen = WatchScreen.MAP
+                            wearAudio.speakWithChime("All set. Heading to $label.", voiceMode, isRouteStart = true)
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(
-                            onClick = {
-                                val home = prefs.getString("home_query", null)
-                                if (home != null) navigateToQuery(home) else startVoiceSearch("Say your Home place")
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color(0xFF20242A),
-                            modifier = Modifier.weight(1f).height(44.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (hasHomeSaved) Color(0xFF282D35) else Color(0xFF1A1D22))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (prefs.contains("home_lat") && prefs.contains("home_lon")) {
+                                            val hLat = prefs.getFloat("home_lat", 0f).toDouble()
+                                            val hLon = prefs.getFloat("home_lon", 0f).toDouble()
+                                            val hName = prefs.getString("home_name", "Home") ?: "Home"
+                                            launchDirectWearRoute(hName, LatLng(hLat, hLon))
+                                        } else {
+                                            val home = prefs.getString("home_query", null)
+                                            if (home != null) navigateToQuery(home) else startVoiceSearch("Say your Home place")
+                                        }
+                                    },
+                                    onLongClick = {
+                                        val loc = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                                        prefs.edit()
+                                            .putString("home_name", "Home")
+                                            .putFloat("home_lat", loc.latitude.toFloat())
+                                            .putFloat("home_lon", loc.longitude.toFloat())
+                                            .apply()
+                                        hwRefreshTick++
+                                        watchBannerText = "Home saved"
+                                        val j = org.json.JSONObject().apply {
+                                            put("homeName", "Home")
+                                            put("homeLat", loc.latitude)
+                                            put("homeLon", loc.longitude)
+                                        }
+                                        WearNavBus.sendToPhone(context, "/monobeam/home_work", j.toString().toByteArray(Charsets.UTF_8))
+                                    }
+                                )
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Home, "Home", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Default.Home, "Home", tint = if (hasHomeSaved) Color.White else Color(0xFF8E959F), modifier = Modifier.size(18.dp))
+                                Text("home", color = if (hasHomeSaved) Color.White else Color(0xFF8E959F), fontSize = 12.sp, fontWeight = FontWeight.Light)
                             }
                         }
-                        Surface(
-                            onClick = {
-                                val work = prefs.getString("work_query", null)
-                                if (work != null) navigateToQuery(work) else startVoiceSearch("Say your Work place")
-                            },
-                            shape = RoundedCornerShape(24.dp),
-                            color = Color(0xFF20242A),
-                            modifier = Modifier.weight(1f).height(44.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(if (hasWorkSaved) Color(0xFF282D35) else Color(0xFF1A1D22))
+                                .combinedClickable(
+                                    onClick = {
+                                        if (prefs.contains("work_lat") && prefs.contains("work_lon")) {
+                                            val wLat = prefs.getFloat("work_lat", 0f).toDouble()
+                                            val wLon = prefs.getFloat("work_lon", 0f).toDouble()
+                                            val wName = prefs.getString("work_name", "Work") ?: "Work"
+                                            launchDirectWearRoute(wName, LatLng(wLat, wLon))
+                                        } else {
+                                            val work = prefs.getString("work_query", null)
+                                            if (work != null) navigateToQuery(work) else startVoiceSearch("Say your Work place")
+                                        }
+                                    },
+                                    onLongClick = {
+                                        val loc = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                                        prefs.edit()
+                                            .putString("work_name", "Work")
+                                            .putFloat("work_lat", loc.latitude.toFloat())
+                                            .putFloat("work_lon", loc.longitude.toFloat())
+                                            .apply()
+                                        hwRefreshTick++
+                                        watchBannerText = "Work saved"
+                                        val j = org.json.JSONObject().apply {
+                                            put("workName", "Work")
+                                            put("workLat", loc.latitude)
+                                            put("workLon", loc.longitude)
+                                        }
+                                        WearNavBus.sendToPhone(context, "/monobeam/home_work", j.toString().toByteArray(Charsets.UTF_8))
+                                    }
+                                )
                         ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.Work, "Work", tint = Color.White, modifier = Modifier.size(20.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Icon(Icons.Default.Work, "Work", tint = if (hasWorkSaved) Color.White else Color(0xFF8E959F), modifier = Modifier.size(18.dp))
+                                Text("work", color = if (hasWorkSaved) Color.White else Color(0xFF8E959F), fontSize = 12.sp, fontWeight = FontWeight.Light)
                             }
                         }
                     }

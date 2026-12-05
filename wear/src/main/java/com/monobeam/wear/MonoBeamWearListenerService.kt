@@ -66,7 +66,7 @@ object WearNavBus {
         sendToPhone(context, "/monobeam/end_nav", payload)
     }
 
-    private fun sendToPhone(context: Context, path: String, data: ByteArray) {
+    fun sendToPhone(context: Context, path: String, data: ByteArray) {
         runCatching {
             val nc = Wearable.getNodeClient(context)
             val mc = Wearable.getMessageClient(context)
@@ -107,6 +107,24 @@ class MonoBeamWearListenerService : WearableListenerService() {
     override fun onMessageReceived(messageEvent: MessageEvent) {
         val prefs = getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
         when (messageEvent.path) {
+            "/monobeam/home_work" -> {
+                val raw = String(messageEvent.data, Charsets.UTF_8)
+                runCatching {
+                    val o = JSONObject(raw)
+                    val p = getSharedPreferences("monobeam_wear", MODE_PRIVATE).edit()
+                    if (o.has("homeLat") && o.has("homeLon")) {
+                        p.putString("home_name", o.optString("homeName", "Home"))
+                        p.putFloat("home_lat", o.getDouble("homeLat").toFloat())
+                        p.putFloat("home_lon", o.getDouble("homeLon").toFloat())
+                    }
+                    if (o.has("workLat") && o.has("workLon")) {
+                        p.putString("work_name", o.optString("workName", "Work"))
+                        p.putFloat("work_lat", o.getDouble("workLat").toFloat())
+                        p.putFloat("work_lon", o.getDouble("workLon").toFloat())
+                    }
+                    p.apply()
+                }
+            }
             "/monobeam/end_nav" -> {
                 val raw = String(messageEvent.data, Charsets.UTF_8)
                 runCatching {

@@ -81,8 +81,13 @@ class WearOngoingNavService : Service() {
 
     override fun onDestroy() {
         runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            }
             val nm = getSystemService(NotificationManager::class.java)
             nm.cancel(NOTIF_ID)
+            nm.cancel(1001)
+            nm.cancelAll()
         }
         super.onDestroy()
     }
@@ -109,6 +114,8 @@ class WearOngoingNavService : Service() {
                 context.stopService(Intent(context, WearOngoingNavService::class.java))
                 val nm = context.getSystemService(NotificationManager::class.java)
                 nm.cancel(NOTIF_ID)
+                nm.cancel(1001)
+                nm.cancelAll()
             }
         }
     }
