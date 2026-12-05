@@ -454,7 +454,8 @@ private fun MapTabScreen(
     liveTraffic: Boolean,
     tomTomKey: String,
     activeTab: Int,
-    onSelectTab: (Int) -> Unit
+    onSelectTab: (Int) -> Unit,
+    onOpenTimeline: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

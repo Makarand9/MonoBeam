@@ -1353,8 +1353,19 @@ private fun WatchMapScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     SmallWatchCircleBtn(Icons.Default.Close, "Trip controls") { navViewMode = 1 }
-                    SmallWatchCircleBtn(Icons.Default.MyLocation, "Recenter") {
-                        currentLatLng?.let { loc -> mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 250) }
+                    SmallWatchCircleBtn(if (watchCompassMode) Icons.Default.Navigation else Icons.Default.MyLocation, "Recenter / Compass") {
+                        val nowR = System.currentTimeMillis()
+                        val loc = currentLatLng
+                        if (watchCompassMode) {
+                            watchCompassMode = false
+                            mapRef?.let { m -> m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).build()), 280) }
+                        } else if (nowR - lastWatchRecenterMs < 4000L && loc != null) {
+                            watchCompassMode = true
+                            mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(loc, 16.0), 250)
+                        } else if (loc != null) {
+                            lastWatchRecenterMs = nowR
+                            mapRef?.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(loc).zoom(16.0).bearing(0.0).build()), 250)
+                        }
                     }
                 }
             }
@@ -1621,7 +1632,7 @@ private fun WatchMapScreen(
                 )
         ) {
             Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.MyLocation, "My location", tint = Color.White, modifier = Modifier.size(18.dp))
+                Icon(if (watchCompassMode) Icons.Default.Navigation else Icons.Default.MyLocation, "My location / Compass", tint = Color.White, modifier = Modifier.size(18.dp))
             }
         }
 
