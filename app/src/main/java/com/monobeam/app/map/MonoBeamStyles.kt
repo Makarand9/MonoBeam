@@ -1,17 +1,28 @@
 package com.monobeam.app.map
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import com.monobeam.app.data.MapTheme
 import java.io.File
 
 object MonoBeamStyles {
+
+    fun isDeviceOnline(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
 
     fun buildNormalStyleUri(
         context: Context,
         theme: MapTheme,
         offlinePmtilesFile: File?,
         tomTomApiKey: String,
-        showLiveTraffic: Boolean
+        showLiveTraffic: Boolean,
+        isOnline: Boolean = isDeviceOnline(context)
     ): String {
         val isDark = theme == MapTheme.DARK_MONO
         val bg = if (isDark) "#111316" else "#F4F4F2"
@@ -29,8 +40,10 @@ object MonoBeamStyles {
         val trafficSlow = if (isDark) "#C8922E" else "#B87A14"
         val trafficJam = if (isDark) "#FFB000" else "#D98200"
 
-        val vectorSource = if (offlinePmtilesFile != null && offlinePmtilesFile.exists()) {
-            "\"url\": \"pmtiles://file://${offlinePmtilesFile.absolutePath}\""
+        // Always prefer live global online maps when connected; automatically fall back to downloaded PMTiles when offline
+        val useOffline = !isOnline && offlinePmtilesFile != null && offlinePmtilesFile.exists()
+        val vectorSource = if (useOffline) {
+            "\"url\": \"pmtiles://file://${offlinePmtilesFile!!.absolutePath}\""
         } else {
             "\"url\": \"https://tiles.openfreemap.org/planet\""
         }
@@ -249,14 +262,21 @@ object MonoBeamStyles {
   ]
 }
         """.trimIndent()
-        val f = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}.json")
+        val modeTag = if (useOffline) "offline" else "online"
+        val trTag = if (hasTraffic) "tr" else "notr"
+        val f = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}_${modeTag}_${trTag}.json")
         f.writeText(json)
         return "file://${f.absolutePath}"
     }
 
-    fun buildOledStyleUri(context: Context, offlinePmtilesFile: File?): String {
-        val vectorSource = if (offlinePmtilesFile != null && offlinePmtilesFile.exists()) {
-            "\"url\": \"pmtiles://file://${offlinePmtilesFile.absolutePath}\""
+    fun buildOledStyleUri(
+        context: Context,
+        offlinePmtilesFile: File?,
+        isOnline: Boolean = isDeviceOnline(context)
+    ): String {
+        val useOffline = !isOnline && offlinePmtilesFile != null && offlinePmtilesFile.exists()
+        val vectorSource = if (useOffline) {
+            "\"url\": \"pmtiles://file://${offlinePmtilesFile!!.absolutePath}\""
         } else {
             "\"url\": \"https://tiles.openfreemap.org/planet\""
         }
@@ -293,7 +313,8 @@ object MonoBeamStyles {
   ]
 }
         """.trimIndent()
-        val f = File(context.cacheDir, "monobeam_style_oled.json")
+        val modeTag = if (useOffline) "offline" else "online"
+        val f = File(context.cacheDir, "monobeam_style_oled_${modeTag}.json")
         f.writeText(json)
         return "file://${f.absolutePath}"
     }

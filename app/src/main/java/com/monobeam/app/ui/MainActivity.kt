@@ -3,7 +3,10 @@ package com.monobeam.app.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.Context
 import android.content.res.Configuration
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.text.format.DateFormat
@@ -391,9 +394,27 @@ private fun MapTabScreen(
         runCatching { voiceLauncher.launch(intent) }
     }
 
-    val styleUri = remember(mapTheme, liveTraffic, tomTomKey) {
+    var isOnline by remember { mutableStateOf(MonoBeamStyles.isDeviceOnline(context)) }
+    DisposableEffect(context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                isOnline = MonoBeamStyles.isDeviceOnline(context)
+            }
+            override fun onLost(network: Network) {
+                isOnline = MonoBeamStyles.isDeviceOnline(context)
+            }
+            override fun onCapabilitiesChanged(network: Network, networkCapabilities: android.net.NetworkCapabilities) {
+                isOnline = MonoBeamStyles.isDeviceOnline(context)
+            }
+        }
+        runCatching { cm?.registerDefaultNetworkCallback(callback) }
+        onDispose { runCatching { cm?.unregisterNetworkCallback(callback) } }
+    }
+
+    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline) {
         MonoBeamStyles.buildNormalStyleUri(
-            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic
+            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline
         )
     }
 
