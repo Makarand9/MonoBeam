@@ -227,8 +227,8 @@ class NavigationController(
 
         val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
         val destPlace = _state.value.selectedPlace
-        if (pushToWatch && roomCode.isNotBlank() && destPlace != null) {
-            SyncRoomManager.publishStart(roomCode, activeSessionId, destPlace.name, destPlace.lat, destPlace.lon, _state.value.travelMode.name)
+        if (pushToWatch && destPlace != null) {
+            SyncRoomManager.publishStart(context, roomCode, activeSessionId, destPlace.name, destPlace.lat, destPlace.lon, _state.value.travelMode.name)
         }
         if (pushToWatch) {
             WearSyncManager.sendNavState(
@@ -285,7 +285,7 @@ class NavigationController(
         if (notifyWatch && endedSession.isNotBlank()) {
             WearSyncManager.sendEndNav(context, endedSession)
             val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
-            if (roomCode.isNotBlank()) SyncRoomManager.publishEnd(roomCode, endedSession)
+            SyncRoomManager.publishEnd(context, roomCode, endedSession)
         }
         context.stopService(Intent(context, MonoBeamNavService::class.java))
     }

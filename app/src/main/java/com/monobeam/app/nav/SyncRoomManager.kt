@@ -1,5 +1,9 @@
 package com.monobeam.app.nav
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.content.Context
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,6 +13,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 data class SyncHandoffEvent(
@@ -18,10 +29,14 @@ data class SyncHandoffEvent(
     val destLat: Double,
     val destLon: Double,
     val mode: String,
-    val ts: Long
+    val ts: Long,
+    val transport: String = "Sync Room"
 )
 
 object SyncRoomManager {
+    private const val LAN_PORT = 47891
+    private val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -29,9 +44,12 @@ object SyncRoomManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var pollJob: Job? = null
+    private var lanJob: Job? = null
+    private var btJob: Job? = null
     private var activeRoom: String = ""
     private var lastPollSec: Long = (System.currentTimeMillis() / 1000L) - 5L
     private val seenIds = LinkedHashSet<String>()
+    private val seenSessionActions = LinkedHashSet<String>()
 
     private val _incomingHandoff = MutableStateFlow<SyncHandoffEvent?>(null)
     val incomingHandoff: StateFlow<SyncHandoffEvent?> = _incomingHandoff.asStateFlow()
@@ -43,7 +61,64 @@ object SyncRoomManager {
         _incomingHandoff.value = null
     }
 
-    fun startPolling(roomRaw: String, onRemoteEnd: (String) -> Unit) {
+    private fun handlePayload(
+        payload: JSONObject,
+        transport: String,
+        onWatchAutoStart: ((SyncHandoffEvent) -> Unit)?,
+        onRemoteEnd: (String) -> Unit
+    ) {
+        val source = payload.optString("source", "")
+        if (source.equals("Android", ignoreCase = true)) return
+        val action = payload.optString("action", "")
+        val sid = payload.optString("sessionId", "")
+        val dedupeKey = "$sid:$action"
+        synchronized(seenSessionActions) {
+            if (sid.isNotBlank() && seenSessionActions.contains(dedupeKey)) return
+            if (sid.isNotBlank()) {
+                seenSessionActions.add(dedupeKey)
+                if (seenSessionActions.size > 80) seenSessionActions.remove(seenSessionActions.first())
+            }
+        }
+        if (action == "start") {
+            val ev = SyncHandoffEvent(
+                sessionId = sid,
+                source = source.ifBlank { "Other Device" },
+                destName = payload.optString("destName", "Destination"),
+                destLat = payload.optDouble("destLat", 0.0),
+                destLon = payload.optDouble("destLon", 0.0),
+                mode = payload.optString("mode", "DRIVE"),
+                ts = payload.optLong("ts", System.currentTimeMillis()),
+                transport = transport
+            )
+            if (ev.destLat != 0.0 || ev.destLon != 0.0) {
+                if (source.equals("Wear OS", ignoreCase = true) && onWatchAutoStart != null) {
+                    onWatchAutoStart(ev)
+                } else {
+                    _incomingHandoff.value = ev
+                }
+            }
+        } else if (action == "end") {
+            _incomingHandoff.value = null
+            onRemoteEnd(sid)
+        }
+    }
+
+    fun startAllTransports(
+        context: Context,
+        roomRaw: String,
+        onWatchAutoStart: ((SyncHandoffEvent) -> Unit)? = null,
+        onRemoteEnd: (String) -> Unit
+    ) {
+        startPolling(roomRaw, onWatchAutoStart, onRemoteEnd)
+        startLanListener(onWatchAutoStart, onRemoteEnd)
+        startBluetoothListener(context, onWatchAutoStart, onRemoteEnd)
+    }
+
+    fun startPolling(
+        roomRaw: String,
+        onWatchAutoStart: ((SyncHandoffEvent) -> Unit)? = null,
+        onRemoteEnd: (String) -> Unit
+    ) {
         val room = sanitizeRoom(roomRaw)
         if (room == activeRoom && pollJob?.isActive == true) return
         pollJob?.cancel()
@@ -71,27 +146,7 @@ object SyncRoomManager {
                                     }
                                     if (outer.optString("event") != "message") return@runCatching
                                     val payload = JSONObject(outer.optString("message", "{}"))
-                                    val source = payload.optString("source", "")
-                                    if (source.equals("Android", ignoreCase = true)) return@runCatching
-                                    val action = payload.optString("action", "")
-                                    val sid = payload.optString("sessionId", "")
-                                    if (action == "start") {
-                                        val ev = SyncHandoffEvent(
-                                            sessionId = sid,
-                                            source = source.ifBlank { "Other Device" },
-                                            destName = payload.optString("destName", "Destination"),
-                                            destLat = payload.optDouble("destLat", 0.0),
-                                            destLon = payload.optDouble("destLon", 0.0),
-                                            mode = payload.optString("mode", "DRIVE"),
-                                            ts = payload.optLong("ts", System.currentTimeMillis())
-                                        )
-                                        if (ev.destLat != 0.0 || ev.destLon != 0.0) {
-                                            _incomingHandoff.value = ev
-                                        }
-                                    } else if (action == "end") {
-                                        _incomingHandoff.value = null
-                                        onRemoteEnd(sid)
-                                    }
+                                    handlePayload(payload, "Internet", onWatchAutoStart, onRemoteEnd)
                                 }
                             }
                         }
@@ -102,46 +157,157 @@ object SyncRoomManager {
         }
     }
 
-    fun publishStart(roomRaw: String, sessionId: String, destName: String, destLat: Double, destLon: Double, mode: String) {
-        val room = sanitizeRoom(roomRaw)
-        if (room.isBlank()) return
-        scope.launch {
+    private fun startLanListener(
+        onWatchAutoStart: ((SyncHandoffEvent) -> Unit)?,
+        onRemoteEnd: (String) -> Unit
+    ) {
+        if (lanJob?.isActive == true) return
+        lanJob = scope.launch {
             runCatching {
-                val json = JSONObject().apply {
-                    put("action", "start")
-                    put("source", "Android")
-                    put("sessionId", sessionId)
-                    put("destName", destName)
-                    put("destLat", destLat)
-                    put("destLon", destLon)
-                    put("mode", mode)
-                    put("ts", System.currentTimeMillis())
-                }.toString()
-                val req = Request.Builder()
-                    .url("https://ntfy.sh/monobeam-sync-$room")
-                    .post(json.toRequestBody("text/plain; charset=utf-8".toMediaType()))
-                    .build()
-                http.newCall(req).execute().close()
+                val sock = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    broadcast = true
+                    bind(java.net.InetSocketAddress(LAN_PORT))
+                }
+                val buf = ByteArray(2048)
+                while (isActive) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    runCatching {
+                        sock.receive(pkt)
+                        val txt = String(pkt.data, 0, pkt.length, Charsets.UTF_8).trim()
+                        if (txt.startsWith("{")) {
+                            val payload = JSONObject(txt)
+                            handlePayload(payload, "Local Hotspot", onWatchAutoStart, onRemoteEnd)
+                        }
+                    }
+                }
+                runCatching { sock.close() }
             }
         }
     }
 
-    fun publishEnd(roomRaw: String, sessionId: String) {
-        val room = sanitizeRoom(roomRaw)
-        if (room.isBlank()) return
-        scope.launch {
+    @SuppressLint("MissingPermission")
+    private fun startBluetoothListener(
+        context: Context,
+        onWatchAutoStart: ((SyncHandoffEvent) -> Unit)?,
+        onRemoteEnd: (String) -> Unit
+    ) {
+        if (btJob?.isActive == true) return
+        btJob = scope.launch {
             runCatching {
-                val json = JSONObject().apply {
-                    put("action", "end")
-                    put("source", "Android")
-                    put("sessionId", sessionId)
-                    put("ts", System.currentTimeMillis())
-                }.toString()
-                val req = Request.Builder()
-                    .url("https://ntfy.sh/monobeam-sync-$room")
-                    .post(json.toRequestBody("text/plain; charset=utf-8".toMediaType()))
-                    .build()
-                http.newCall(req).execute().close()
+                val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+                val adapter: BluetoothAdapter = mgr?.adapter ?: return@runCatching
+                if (!adapter.isEnabled) return@runCatching
+                val server = adapter.listenUsingInsecureRfcommWithServiceRecord("MonoBeamSync", SPP_UUID)
+                while (isActive) {
+                    runCatching {
+                        val client = server.accept()
+                        client.use { sock ->
+                            val reader = BufferedReader(InputStreamReader(sock.inputStream, Charsets.UTF_8))
+                            val line = reader.readLine()?.trim().orEmpty()
+                            if (line.startsWith("{")) {
+                                handlePayload(JSONObject(line), "Bluetooth", onWatchAutoStart, onRemoteEnd)
+                            }
+                        }
+                    }
+                }
+                runCatching { server.close() }
+            }
+        }
+    }
+
+    private fun broadcastLan(jsonStr: String) {
+        runCatching {
+            val data = jsonStr.toByteArray(Charsets.UTF_8)
+            DatagramSocket().use { sock ->
+                sock.broadcast = true
+                runCatching {
+                    sock.send(DatagramPacket(data, data.size, InetAddress.getByName("255.255.255.255"), LAN_PORT))
+                }
+                val ifaces = NetworkInterface.getNetworkInterfaces()
+                while (ifaces != null && ifaces.hasMoreElements()) {
+                    val ni = ifaces.nextElement()
+                    if (ni.isLoopback || !ni.isUp) continue
+                    for (ia in ni.interfaceAddresses) {
+                        val bcast = ia.broadcast ?: continue
+                        runCatching {
+                            sock.send(DatagramPacket(data, data.size, bcast, LAN_PORT))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendBluetoothToPaired(context: Context, jsonStr: String) {
+        runCatching {
+            val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = mgr?.adapter ?: return
+            if (!adapter.isEnabled) return
+            val line = (jsonStr + "
+").toByteArray(Charsets.UTF_8)
+            for (dev in adapter.bondedDevices) {
+                val name = dev.name.orEmpty().lowercase()
+                if (name.contains("lumia") || name.contains("windows") || name.contains("nokia") || name.contains("phone")) {
+                    runCatching {
+                        dev.createInsecureRfcommSocketToServiceRecord(SPP_UUID).use { sock ->
+                            sock.connect()
+                            sock.outputStream.write(line)
+                            sock.outputStream.flush()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun publishStart(context: Context, roomRaw: String, sessionId: String, destName: String, destLat: Double, destLon: Double, mode: String) {
+        val room = sanitizeRoom(roomRaw)
+        val json = JSONObject().apply {
+            put("action", "start")
+            put("source", "Android")
+            put("sessionId", sessionId)
+            put("destName", destName)
+            put("destLat", destLat)
+            put("destLon", destLon)
+            put("mode", mode)
+            put("ts", System.currentTimeMillis())
+        }.toString()
+        scope.launch {
+            broadcastLan(json)
+            sendBluetoothToPaired(context, json)
+            if (room.isNotBlank()) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://ntfy.sh/monobeam-sync-$room")
+                        .post(json.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+                        .build()
+                    http.newCall(req).execute().close()
+                }
+            }
+        }
+    }
+
+    fun publishEnd(context: Context, roomRaw: String, sessionId: String) {
+        val room = sanitizeRoom(roomRaw)
+        val json = JSONObject().apply {
+            put("action", "end")
+            put("source", "Android")
+            put("sessionId", sessionId)
+            put("ts", System.currentTimeMillis())
+        }.toString()
+        scope.launch {
+            broadcastLan(json)
+            sendBluetoothToPaired(context, json)
+            if (room.isNotBlank()) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://ntfy.sh/monobeam-sync-$room")
+                        .post(json.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+                        .build()
+                    http.newCall(req).execute().close()
+                }
             }
         }
     }

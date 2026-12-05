@@ -145,9 +145,17 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     val syncRoom by app.store.syncRoomCode.collectAsStateWithLifecycle()
     val handoffEvent by SyncRoomManager.incomingHandoff.collectAsStateWithLifecycle()
     LaunchedEffect(syncRoom) {
-        SyncRoomManager.startPolling(syncRoom) { sid ->
-            app.navController.stopFromRemote(sid)
-        }
+        SyncRoomManager.startAllTransports(
+            context = context,
+            roomRaw = syncRoom,
+            onWatchAutoStart = { ev ->
+                if (!app.navController.state.value.navigating) {
+                    activeTab = 0
+                    app.navController.startFromSyncHandoff(ev)
+                }
+            },
+            onRemoteEnd = { sid -> app.navController.stopFromRemote(sid) }
+        )
     }
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
@@ -274,7 +282,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "TRIP ON ${ev.source.uppercase()}",
+                            "TRIP ON ${ev.source.uppercase()} · ${ev.transport.uppercase()}",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             letterSpacing = 1.4.sp,
@@ -321,7 +329,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                                     .clickable {
                                         SyncRoomManager.dismissHandoff()
                                         app.navController.stopNavigation(notifyWatch = true)
-                                        if (syncRoom.isNotBlank()) SyncRoomManager.publishEnd(syncRoom, ev.sessionId)
+                                        SyncRoomManager.publishEnd(context, syncRoom, ev.sessionId)
                                     }
                                     .padding(vertical = 8.dp)
                             ) {

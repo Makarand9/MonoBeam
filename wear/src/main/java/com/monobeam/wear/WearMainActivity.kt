@@ -358,6 +358,8 @@ private fun WearMonoBeamRoot(
                 )
                 WearOngoingNavService.startOrUpdate(context, etaClk, "Head to ${dest.first}")
                 WearNavBus.sendWatchStartToPhone(context, newSid, dest.first, dest.second.latitude, dest.second.longitude, "DRIVE", routeList)
+                val rCodeNav = prefs.getString("sync_room_code", "") ?: ""
+                if (rCodeNav.isNotBlank()) WearSyncRoom.publishStart(rCodeNav, newSid, dest.first, dest.second.latitude, dest.second.longitude)
                 // Chime FIRST, then clean 1.15s pause, then Voice!
                 wearAudio.speakWithChime("All set. Heading to ${dest.first}.", voiceMode, isRouteStart = true)
             } else {
@@ -586,6 +588,8 @@ private fun WearMonoBeamRoot(
                                         )
                                         WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward ${rp.first}")
                                         WearNavBus.sendWatchStartToPhone(context, newSid, rp.first, rp.second.latitude, rp.second.longitude, "DRIVE", pts)
+                                        val rCodeRp = prefs.getString("sync_room_code", "") ?: ""
+                                        if (rCodeRp.isNotBlank()) WearSyncRoom.publishStart(rCodeRp, newSid, rp.first, rp.second.latitude, rp.second.longitude)
                                         watchBannerText = rp.first
                                         screen = WatchScreen.MAP
                                         wearAudio.speakWithChime("All set. Heading to ${rp.first}.", voiceMode, isRouteStart = true)
@@ -957,7 +961,38 @@ private fun WearMonoBeamRoot(
         }
     
         val hev = handoff
-        if (hev != null) {
+        LaunchedEffect(hev?.sessionId, nav.navigating) {
+            val ev = hev ?: return@LaunchedEffect
+            if (nav.navigating && (nav.sessionId == ev.sessionId || ev.source.equals("Android", ignoreCase = true))) {
+                WearSyncRoom.dismiss()
+            } else if (!nav.navigating && ev.source.equals("Android", ignoreCase = true)) {
+                WearSyncRoom.dismiss()
+                val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                val dest = LatLng(ev.destLat, ev.destLon)
+                val pts = routeOnWatch(http, origin, dest)
+                if (pts.size >= 3) watchRoutePts = pts
+                val estSec = (origin.distanceTo(dest) / 11.0).coerceAtLeast(60.0)
+                val etaClk = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US).format(java.util.Date(System.currentTimeMillis() + (estSec * 1000.0).toLong()))
+                val mins = (estSec / 60.0).toInt().coerceAtLeast(1)
+                val durLbl = if (mins < 60) "$mins min" else "${mins / 60} hr ${mins % 60} min"
+                val distLbl = if (origin.distanceTo(dest) < 1000.0) "${origin.distanceTo(dest).toInt()} m" else String.format(java.util.Locale.US, "%.0f km", origin.distanceTo(dest) / 1000.0)
+                WearNavBus.state.value = WearNavState(
+                    navigating = true,
+                    instruction = "Head toward ${ev.destName}",
+                    distance = distLbl,
+                    remaining = durLbl,
+                    modifier = "straight",
+                    sessionId = ev.sessionId,
+                    destination = ev.destName,
+                    etaClock = etaClk,
+                    remainingDist = distLbl,
+                    syncedWithPhone = true
+                )
+                WearOngoingNavService.startOrUpdate(context, etaClk, "Head toward ${ev.destName}")
+                screen = WatchScreen.MAP
+            }
+        }
+        if (hev != null && !(nav.navigating && nav.sessionId == hev.sessionId)) {
             Box(
                 Modifier
                     .fillMaxSize()
