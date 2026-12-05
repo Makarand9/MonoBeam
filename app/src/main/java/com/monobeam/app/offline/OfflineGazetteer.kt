@@ -172,9 +172,11 @@ object OfflineGazetteer {
         if (hits > 0) return doubleArrayOf(minLat, minLon, maxLat, maxLon)
 
         // Check world countries
+        var foundCountry: DoubleArray? = null
         runCatching {
             context.assets.open("world_countries.csv").use { ins ->
                 BufferedReader(InputStreamReader(ins)).forEachLine { line ->
+                    if (foundCountry != null) return@forEachLine
                     val p = line.split('|')
                     if (p.size >= 9) {
                         val country = p[3].trim().lowercase()
@@ -184,13 +186,13 @@ object OfflineGazetteer {
                             val b = p[6].toDoubleOrNull() ?: return@forEachLine
                             val c = p[7].toDoubleOrNull() ?: return@forEachLine
                             val d = p[8].toDoubleOrNull() ?: return@forEachLine
-                            return doubleArrayOf(a, b, c, d)
+                            foundCountry = doubleArrayOf(a, b, c, d)
                         }
                     }
                 }
             }
         }
-        return null
+        return foundCountry
     }
 
     private fun approxDist(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
