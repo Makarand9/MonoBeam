@@ -118,13 +118,6 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra("open_map", false) || WearNavBus.state.value.navigating) {
-            WearNavBus.openMapSignal.value += 1
-        }
-    }
-
     override fun onResume() {
         super.onResume()
         WearNavBus.isActivityVisible = true
@@ -143,7 +136,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.getBooleanExtra("open_map", false)) {
+        if (intent.getBooleanExtra("open_map", false) || WearNavBus.state.value.navigating) {
             WearNavBus.openMapSignal.value++
         }
     }
@@ -1037,7 +1030,8 @@ private fun WatchMapScreen(
                             isDoubleTapGesturesEnabled = true
                             isRotateGesturesEnabled = true
                         }
-                        val target = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
+                        val sp = ctx.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
+                        val target = currentLatLng ?: LatLng(sp.getFloat("last_gps_lat", 19.8762f).toDouble(), sp.getFloat("last_gps_lon", 75.3433f).toDouble())
                         m.cameraPosition = CameraPosition.Builder().target(target).zoom(14.0).build()
                     }
                 }
@@ -1596,7 +1590,7 @@ private fun removeWatchRecentPlace(
 private fun WearCurvedTopArc(text: String) {
     val ctx = LocalContext.current
     val metroTypeface = remember(ctx) {
-        runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.selawik_semibold) }.getOrNull()
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.selawik_light) }.getOrNull()
     }
     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
         val pad = size.minDimension * 0.085f

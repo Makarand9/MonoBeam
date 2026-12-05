@@ -266,7 +266,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(48.dp)
+                            .height(52.dp)
                             .padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
@@ -297,7 +297,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                                 Spacer(Modifier.width(5.dp))
                                 Text(
                                     label,
-                                    fontSize = 12.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Light,
                                     color = itemTint,
                                     maxLines = 1
@@ -753,7 +753,7 @@ private fun MapTabScreen(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(44.dp)
+                                .height(48.dp)
                                 .padding(start = 12.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -768,11 +768,11 @@ private fun MapTabScreen(
                             ) {
                                 Icon(Icons.Default.Search, "Hold for nearby", tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f), modifier = Modifier.size(18.dp))
                             }
-                            Text("map", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Text("map", fontSize = 19.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 "offline",
-                                fontSize = 13.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Light,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.42f),
                                 modifier = Modifier.clickable { onSelectTab(1) }
@@ -782,13 +782,13 @@ private fun MapTabScreen(
                             Spacer(Modifier.width(10.dp))
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (searchQuery.isEmpty()) {
-                                    Text("where to?", fontSize = 14.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1)
+                                    Text("where to?", fontSize = 16.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1)
                                 }
                                 BasicTextField(
                                     value = searchQuery,
                                     onValueChange = { q -> triggerDebouncedSearch(q) },
                                     singleLine = true,
-                                    textStyle = TextStyle(fontFamily = MetroFontFamily, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
+                                    textStyle = TextStyle(fontFamily = MetroFontFamily, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp),
                                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                     keyboardActions = KeyboardActions(
