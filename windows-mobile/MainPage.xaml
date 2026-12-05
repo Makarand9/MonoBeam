@@ -14,6 +14,8 @@
                   ManipulationMode="TranslateX,TranslateY,Scale"
                   ManipulationDelta="NativeMap_ManipulationDelta"
                   DoubleTapped="NativeMap_DoubleTapped"
+                  Holding="NativeMap_Holding"
+                  RightTapped="NativeMap_RightTapped"
                   SizeChanged="NativeMap_SizeChanged">
                 <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
             <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
@@ -32,14 +34,19 @@
                     Background="#EC0A0C0F" BorderThickness="0" Padding="8">
                 <Grid>
                     <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBox x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
+                    <Button Grid.Column="0" Click="SearchIcon_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped"
+                            Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="8,4,8,4" VerticalAlignment="Center">
+                        <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="17" Foreground="#CCFFFFFF" />
+                    </Button>
+                    <TextBox Grid.Column="1" x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
                              BorderThickness="0" Foreground="White" FontSize="15" KeyDown="SearchBox_KeyDown" />
-                    <Button Grid.Column="1" Content="Go" Click="SearchGo_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
-                    <Button Grid.Column="2" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
+                    <Button Grid.Column="2" Content="Go" Click="SearchGo_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
+                    <Button Grid.Column="3" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="6,0,0,0" />
                 </Grid>
             </Border>
 
@@ -53,6 +60,69 @@
             <ListView x:Name="SearchResultsList" VerticalAlignment="Top" Margin="12,62,12,0" MaxHeight="220"
                       Background="#F50A0C0F" BorderThickness="0" Visibility="Collapsed"
                       SelectionChanged="SearchResultsList_SelectionChanged" />
+
+
+
+            <!-- Borderless #000000 Metro Nearby Quick-Search Pop-Up (8 Wear OS Categories, 15 km max) -->
+            <Border x:Name="NearbyQuickSearchOverlay" Visibility="Collapsed" Background="#E6000000" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="18">
+                <Border VerticalAlignment="Center" Background="#000000" BorderThickness="1" BorderBrush="#26FFFFFF" Padding="16">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="NEARBY QUICK SEARCH" Foreground="#88FFFFFF" FontSize="10" FontWeight="Light" CharacterSpacing="140" />
+                                <TextBlock Text="within 15 km" Foreground="White" FontSize="22" FontWeight="Light" />
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="X" Click="CloseNearbyPopup_Click" Background="Transparent" BorderThickness="0" Foreground="White" FontSize="15" FontWeight="Light" VerticalAlignment="Top" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="restaurants" Tag="Restaurants" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                            <Button Grid.Column="1" Content="groceries" Tag="Groceries" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="coffee" Tag="Coffee" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                            <Button Grid.Column="1" Content="restrooms" Tag="Restrooms" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                        </Grid>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="parking" Tag="Parking" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                            <Button Grid.Column="1" Content="parks" Tag="Parks" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                        </Grid>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Content="atm" Tag="ATM" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                            <Button Grid.Column="1" Content="transit" Tag="Transit" Click="NearbyCategory_Click" HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#16181C" BorderThickness="0" Foreground="White" FontSize="14" FontWeight="Light" Padding="8,11" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </Border>
+
+            <!-- 3-Device Sync Room Handoff Banner -->
+            <Border x:Name="SyncHandoffBanner" VerticalAlignment="Top" Margin="12,10,12,0" Visibility="Collapsed"
+                    Background="#F5000000" BorderThickness="0" Padding="12">
+                <StackPanel>
+                    <TextBlock x:Name="SyncHandoffSourceText" Text="TRIP ON ANDROID" Foreground="#9FA6B0" FontSize="10" FontWeight="Light" CharacterSpacing="120" />
+                    <TextBlock x:Name="SyncHandoffDestText" Text="Destination" Foreground="White" FontSize="17" FontWeight="Light" Margin="0,2,0,8" TextTrimming="CharacterEllipsis" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="keep active" Click="SyncHandoffKeepActive_Click"
+                                HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontSize="12" FontWeight="Light" Padding="4,7" />
+                        <Button Grid.Column="1" Content="standby" Click="SyncHandoffStandby_Click"
+                                HorizontalAlignment="Stretch" Margin="2,0,2,0" Background="#20242A" Foreground="White" BorderThickness="0" FontSize="12" FontWeight="Light" Padding="4,7" />
+                        <Button Grid.Column="2" Content="end all" Click="SyncHandoffEndAll_Click"
+                                HorizontalAlignment="Stretch" Margin="4,0,0,0" Background="#2B1B1B" Foreground="#FF8A80" BorderThickness="0" FontSize="12" FontWeight="Light" Padding="4,7" />
+                    </Grid>
+                </StackPanel>
+            </Border>
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
             <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="14,10,14,0" Visibility="Collapsed"
@@ -111,7 +181,7 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBlock Text="where to?" Foreground="#88FFFFFF" FontSize="15" FontWeight="Light" VerticalAlignment="Center" Tapped="FocusLandscapeSearch_Tapped" />
+                        <TextBlock Text="where to?" Foreground="#88FFFFFF" FontSize="15" FontWeight="Light" VerticalAlignment="Center" Tapped="FocusLandscapeSearch_Tapped" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped" />
                         <Button Grid.Column="1" Content="&#x2715;" Click="CloseLandscapeDrawers_Click" Background="Transparent" Foreground="White" BorderThickness="0" Padding="6,2" />
                     </Grid>
                     <Button Content="map" Click="TabMap_Click" HorizontalAlignment="Left" Background="Transparent" Foreground="White" FontSize="18" FontWeight="Light" BorderThickness="0" Padding="0,4" />
@@ -188,7 +258,7 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="RouteModeCarBtn" Grid.Column="0" Content="Car" Tag="Drive" Click="RouteMode_Click"
-                                HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="White" Foreground="Black" FontSize="12" FontWeight="Light" Padding="4,6" />
+                                HorizontalAlignment="Stretch" Margin="0,0,4,0" Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontSize="12" FontWeight="Light" Padding="4,6" />
                         <Button x:Name="RouteModeMotoBtn" Grid.Column="1" Content="Motorcycle" Tag="Motorcycle" Click="RouteMode_Click"
                                 HorizontalAlignment="Stretch" Margin="2,0,2,0" Background="#262A30" Foreground="White" FontSize="12" FontWeight="Light" Padding="4,6" />
                         <Button x:Name="RouteModeWalkBtn" Grid.Column="2" Content="Walking" Tag="Walk" Click="RouteMode_Click"
@@ -201,7 +271,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button x:Name="StartNavBtn" Content="Start navigation" Click="StartStopNav_Click"
-                                Background="White" Foreground="Black" FontWeight="Light" HorizontalAlignment="Stretch" />
+                                Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontWeight="Light" HorizontalAlignment="Stretch" />
                         <Button Grid.Column="1" Content="Save" Click="SaveCurrentPlace_Click"
                                 Background="#262A30" Foreground="White" Margin="8,0,0,0" />
                         <Button Grid.Column="2" Content="X" Click="ClearRoute_Click"
@@ -232,7 +302,7 @@
         </Grid>
 
         <!-- TAB 1: HERE WEGO-STYLE OFFLINE MAPS (All 6 Continents + Live ProgressBar + Per-State Delete!) -->
-        <Grid x:Name="OfflineTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
+        <Grid x:Name="OfflineTab" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -264,7 +334,7 @@
                 <Button x:Name="OfflineBackBtn" Content="Back" Click="OfflineBack_Click" Visibility="Collapsed"
                         Background="#22262C" Foreground="White" Margin="0,0,8,0" />
                 <Button Content="Download maps" Click="OfflineBrowseWorld_Click"
-                        Background="White" Foreground="Black" FontWeight="Light" Margin="0,0,8,0" />
+                        Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontWeight="Light" Margin="0,0,8,0" />
                 <Button Content="Save map area" Click="SaveCurrentAreaOffline_Click"
                         Background="#1F2329" Foreground="#FFB000" BorderBrush="#FFB000" BorderThickness="1" FontSize="12" />
             </StackPanel>
@@ -297,7 +367,7 @@
         </Grid>
 
         <!-- TAB 2: SAVED PLACES (Parity with Android Saved Tab) -->
-        <Grid x:Name="SavedTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
+        <Grid x:Name="SavedTab" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -327,7 +397,7 @@
         </Grid>
 
         <!-- TAB 3: FULL SETTINGS (Exact Parity with Android v1.2) -->
-        <ScrollViewer x:Name="SettingsTab" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
+        <ScrollViewer x:Name="SettingsTab" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" Visibility="Collapsed" Background="#000000" Margin="0,0,0,46" Padding="16,10,16,10">
             <StackPanel>
                 <StackPanel Margin="0,0,0,8">
                     <TextBlock Text="MONOBEAM" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="140" />
@@ -371,9 +441,19 @@
                 <TextBlock Text="Live traffic (optional)" Foreground="White" FontSize="16" FontWeight="Light" />
                 <TextBlock Text="Paste your personal TomTom API key to enable TomTom Monochrome Maps, live traffic, and TomTom Places on your Lumia. Stored privately on this device."
                            Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,8" />
+                <TextBlock Text="3-DEVICE SYNC ROOM" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="120" Margin="0,16,0,4" />
+                <TextBlock Text="Enter the same short room code used on Android (Wear OS syncs automatically) to hand off trips across all 3 devices." Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox x:Name="SyncRoomBox" PlaceholderText="e.g. makarand99" Background="#1A1D22" Foreground="White" BorderThickness="0" FontSize="13" />
+                    <Button Grid.Column="1" Content="Save room" Click="SaveSyncRoom_Click" Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontSize="12" FontWeight="Light" Margin="8,0,0,0" Padding="10,6" />
+                </Grid>
                 <TextBox x:Name="TomTomKeyBox" PlaceholderText="TomTom API key" Background="#1A1D22" Foreground="White" Margin="0,0,0,8" />
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,24">
-                    <Button Content="Save key" Click="SaveTomTomKey_Click" Background="White" Foreground="Black" FontWeight="Light" Margin="0,0,10,0" />
+                    <Button Content="Save key" Click="SaveTomTomKey_Click" Background="#262A30" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" FontWeight="Light" Margin="0,0,10,0" />
                     <ToggleSwitch x:Name="TrafficToggle" Header="Show live traffic" Foreground="White" Toggled="TrafficToggle_Toggled" />
                 </StackPanel>
             </StackPanel>
@@ -477,7 +557,7 @@
         </Grid>
 
         <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (Exact Parity with Android) -->
-        <Grid x:Name="BottomNavBar" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
+        <Grid x:Name="BottomNavBar" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />

@@ -1,3 +1,5 @@
+using Windows.Data.Json;
+using System.Net.Http;
 using System;
 using Windows.UI.Xaml.Shapes;
 using Windows.UI.Xaml.Media.Imaging;
@@ -46,6 +48,15 @@ namespace MonoBeamW10M
         private int _zoom = 13;
 
         private PlaceItem _selectedPlace;
+        private DispatcherTimer _syncRoomTimer;
+        private static readonly HttpClient _syncHttp = new HttpClient();
+        private long _syncLastSec = 0;
+        private readonly HashSet<string> _syncSeenIds = new HashSet<string>();
+        private string _activeSyncSessionId = "";
+        private string _pendingHandoffSessionId = "";
+        private string _pendingHandoffDestName = "";
+        private double _pendingHandoffLat = 0;
+        private double _pendingHandoffLon = 0;
         private PlaceItem _customStartPlace;
         private bool _hasValidFix = false;
         private NavRouteResult _currentRoute;
@@ -96,6 +107,8 @@ namespace MonoBeamW10M
         {
             var local = ApplicationData.Current.LocalSettings.Values;
             if (local.ContainsKey("TomTomKey")) TomTomKeyBox.Text = local["TomTomKey"] as string ?? "";
+            if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null) SyncRoomBox.Text = local["SyncRoomCode"] as string ?? "";
+            StartSyncRoomPolling();
             if (local.ContainsKey("LiveTraffic")) TrafficToggle.IsOn = (bool)local["LiveTraffic"];
             if (local.ContainsKey("DarkTheme")) _isDark = (bool)local["DarkTheme"];
             if (local.ContainsKey("WifiAutoUpdate")) WifiAutoUpdateToggle.IsOn = (bool)local["WifiAutoUpdate"];
@@ -480,6 +493,311 @@ namespace MonoBeamW10M
                 }
             }
             SyncMapStateToJs();
+        }
+
+
+        private async void DropMapPinAtPointAsync(Windows.Foundation.Point pt)
+        {
+            try
+            {
+                if (NativeMapHost == null || NativeMapHost.ActualWidth <= 0 || NativeMapHost.ActualHeight <= 0) return;
+                double offsetX = pt.X - (NativeMapHost.ActualWidth / 2.0);
+                double offsetY = pt.Y - (NativeMapHost.ActualHeight / 2.0);
+                double tx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 + offsetX;
+                double ty = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 + offsetY;
+                double pinLon = OfflineTileEngine.TileXToLon(tx / 256.0, _zoom);
+                double pinLat = Math.Max(-85.0, Math.Min(85.0, OfflineTileEngine.TileYToLat(ty / 256.0, _zoom)));
+                string label = string.Format(CultureInfo.InvariantCulture, "Dropped pin ({0:0.0000}, {1:0.0000})", pinLat, pinLon);
+                _selectedPlace = new PlaceItem { Name = label, Lat = pinLat, Lon = pinLon };
+                UpdateRouteModeButtons();
+                RouteCard.Visibility = Visibility.Visible;
+                RouteTitleText.Text = label;
+                RouteMetaText.Text = "Working out the best way there";
+                _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), pinLat, pinLon, _travelMode, GetTomTomKey());
+                if (_currentRoute != null)
+                {
+                    SyncMapStateToJs();
+                    RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
+                }
+                else RouteMetaText.Text = "Pin dropped · tap set home, set work, or Save";
+            }
+            catch { }
+        }
+
+        private void NativeMap_Holding(object sender, Windows.UI.Xaml.Input.HoldingRoutedEventArgs e)
+        {
+            if (e.HoldingState == Windows.UI.Input.HoldingState.Started)
+            {
+                DropMapPinAtPointAsync(e.GetPosition(NativeMapHost));
+            }
+        }
+
+        private void NativeMap_RightTapped(object sender, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+        {
+            DropMapPinAtPointAsync(e.GetPosition(NativeMapHost));
+        }
+
+        private string GetSyncRoomCode()
+        {
+            var local = ApplicationData.Current.LocalSettings.Values;
+            string raw = local.ContainsKey("SyncRoomCode") ? (local["SyncRoomCode"] as string ?? "") : "";
+            var sb = new System.Text.StringBuilder();
+            foreach (char c in raw.Trim().ToLowerInvariant())
+            {
+                if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        private void SaveSyncRoom_Click(object sender, RoutedEventArgs e)
+        {
+            string raw = (SyncRoomBox != null ? SyncRoomBox.Text : "") ?? "";
+            ApplicationData.Current.LocalSettings.Values["SyncRoomCode"] = raw.Trim().ToLowerInvariant();
+            StartSyncRoomPolling();
+        }
+
+        private void StartSyncRoomPolling()
+        {
+            string room = GetSyncRoomCode();
+            if (_syncRoomTimer != null) { _syncRoomTimer.Stop(); _syncRoomTimer = null; }
+            if (string.IsNullOrEmpty(room)) return;
+            _syncLastSec = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds - 5;
+            _syncRoomTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.5) };
+            _syncRoomTimer.Tick += async (s, e) => await PollSyncRoomAsync();
+            _syncRoomTimer.Start();
+        }
+
+        private async Task PollSyncRoomAsync()
+        {
+            string room = GetSyncRoomCode();
+            if (string.IsNullOrEmpty(room)) return;
+            try
+            {
+                string url = "https://ntfy.sh/monobeam-sync-" + room + "/json?poll=1&since=" + _syncLastSec;
+                string body = await _syncHttp.GetStringAsync(url);
+                if (string.IsNullOrWhiteSpace(body)) return;
+                var lines = body.Split(new[] { '
+', '
+' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var line in lines)
+                {
+                    JsonObject outer;
+                    if (!JsonObject.TryParse(line, out outer)) continue;
+                    string id = outer.ContainsKey("id") ? outer.GetNamedString("id", "") : "";
+                    long t = outer.ContainsKey("time") ? (long)outer.GetNamedNumber("time", 0) : 0;
+                    if (t > _syncLastSec) _syncLastSec = t;
+                    if (!string.IsNullOrEmpty(id) && _syncSeenIds.Contains(id)) continue;
+                    if (!string.IsNullOrEmpty(id)) _syncSeenIds.Add(id);
+                    if (outer.GetNamedString("event", "") != "message") continue;
+                    JsonObject payload;
+                    if (!JsonObject.TryParse(outer.GetNamedString("message", "{}"), out payload)) continue;
+                    string source = payload.GetNamedString("source", "");
+                    if (string.Equals(source, "Windows 10 Mobile", StringComparison.OrdinalIgnoreCase)) continue;
+                    string action = payload.GetNamedString("action", "");
+                    string sid = payload.GetNamedString("sessionId", "");
+                    if (action == "start")
+                    {
+                        double lat = payload.GetNamedNumber("destLat", 0);
+                        double lon = payload.GetNamedNumber("destLon", 0);
+                        string dname = payload.GetNamedString("destName", "Destination");
+                        if (lat != 0 || lon != 0)
+                        {
+                            _pendingHandoffSessionId = sid;
+                            _pendingHandoffDestName = dname;
+                            _pendingHandoffLat = lat;
+                            _pendingHandoffLon = lon;
+                            SyncHandoffSourceText.Text = "TRIP ON " + (string.IsNullOrEmpty(source) ? "OTHER DEVICE" : source.ToUpperInvariant());
+                            SyncHandoffDestText.Text = dname;
+                            SyncHandoffBanner.Visibility = Visibility.Visible;
+                        }
+                    }
+                    else if (action == "end")
+                    {
+                        SyncHandoffBanner.Visibility = Visibility.Collapsed;
+                        if (_navigating)
+                        {
+                            _activeSyncSessionId = "";
+                            StartStopNav_Click(this, new RoutedEventArgs());
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private async Task PublishSyncRoomAsync(string action, string sessionId, string destName, double lat, double lon)
+        {
+            string room = GetSyncRoomCode();
+            if (string.IsNullOrEmpty(room)) return;
+            try
+            {
+                var o = new JsonObject();
+                o.SetNamedValue("action", JsonValue.CreateStringValue(action));
+                o.SetNamedValue("source", JsonValue.CreateStringValue("Windows 10 Mobile"));
+                o.SetNamedValue("sessionId", JsonValue.CreateStringValue(sessionId ?? ""));
+                o.SetNamedValue("destName", JsonValue.CreateStringValue(destName ?? ""));
+                o.SetNamedValue("destLat", JsonValue.CreateNumberValue(lat));
+                o.SetNamedValue("destLon", JsonValue.CreateNumberValue(lon));
+                o.SetNamedValue("mode", JsonValue.CreateStringValue("DRIVE"));
+                var content = new StringContent(o.Stringify(), System.Text.Encoding.UTF8, "text/plain");
+                await _syncHttp.PostAsync("https://ntfy.sh/monobeam-sync-" + room, content);
+            }
+            catch { }
+        }
+
+        private async void SyncHandoffKeepActive_Click(object sender, RoutedEventArgs e)
+        {
+            SyncHandoffBanner.Visibility = Visibility.Collapsed;
+            var item = new PlaceItem { Name = _pendingHandoffDestName, Lat = _pendingHandoffLat, Lon = _pendingHandoffLon };
+            TabMap_Click(this, new RoutedEventArgs());
+            _selectedPlace = item;
+            _activeSyncSessionId = _pendingHandoffSessionId;
+            _viewLat = item.Lat;
+            _viewLon = item.Lon;
+            _zoom = 14;
+            SyncMapStateToJs();
+            RouteCard.Visibility = Visibility.Visible;
+            RouteTitleText.Text = item.Name;
+            RouteMetaText.Text = "Joining synced trip...";
+            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
+            if (_currentRoute != null)
+            {
+                SyncMapStateToJs();
+                if (!_navigating)
+                {
+                    StartStopNav_Click(this, new RoutedEventArgs());
+                }
+            }
+        }
+
+
+
+        private void SearchIcon_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrWhiteSpace(SearchBox.Text))
+            {
+                SearchGo_Click(sender, e);
+            }
+            else
+            {
+                SearchBox.Focus(FocusState.Programmatic);
+            }
+        }
+
+        private void OpenNearbyPopup_Holding(object sender, Windows.UI.Xaml.Input.HoldingRoutedEventArgs e)
+        {
+            if (e.HoldingState == Windows.UI.Input.HoldingState.Started)
+            {
+                NearbyQuickSearchOverlay.Visibility = Visibility.Visible;
+            }
+        }
+
+        private void OpenNearbyPopup_RightTapped(object sender, Windows.UI.Xaml.Input.RightTappedRoutedEventArgs e)
+        {
+            NearbyQuickSearchOverlay.Visibility = Visibility.Visible;
+        }
+
+        private void CloseNearbyPopup_Click(object sender, RoutedEventArgs e)
+        {
+            NearbyQuickSearchOverlay.Visibility = Visibility.Collapsed;
+        }
+
+        private async void NearbyCategory_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string category = btn != null ? (btn.Tag as string ?? "Restaurants") : "Restaurants";
+            NearbyQuickSearchOverlay.Visibility = Visibility.Collapsed;
+            ShowMapStatus("Finding nearby " + category.ToLowerInvariant() + "...");
+            try
+            {
+                string filter;
+                switch (category.ToLowerInvariant())
+                {
+                    case "restaurants": filter = "[\"amenity\"~\"restaurant|fast_food|dhaba\"]"; break;
+                    case "groceries": filter = "[\"shop\"~\"supermarket|convenience|greengrocer|general\"]"; break;
+                    case "coffee": filter = "[\"amenity\"~\"cafe|coffee_shop\"]"; break;
+                    case "restrooms": filter = "[\"amenity\"=\"toilets\"]"; break;
+                    case "parking": filter = "[\"amenity\"=\"parking\"]"; break;
+                    case "parks": filter = "[\"leisure\"=\"park\"]"; break;
+                    case "atm": filter = "[\"amenity\"~\"atm|bank\"]"; break;
+                    case "transit": filter = "[\"public_transport\"~\"station|stop_position\"]"; break;
+                    default: filter = "[\"amenity\"~\"restaurant|cafe|atm|fuel\"]"; break;
+                }
+                int[] radii = new int[] { 1500, 5000, 15000 };
+                var results = new List<PlaceItem>();
+                foreach (int radius in radii)
+                {
+                    string q = string.Format(CultureInfo.InvariantCulture, "[out:json][timeout:10];(node{0}(around:{1},{2},{3});way{0}(around:{1},{2},{3}););out center 20;", filter, radius, _curLat, _curLon);
+                    string url = "https://overpass-api.de/api/interpreter?data=" + Uri.EscapeDataString(q);
+                    string body = await _syncHttp.GetStringAsync(url);
+                    JsonObject root;
+                    if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("elements")) continue;
+                    var elems = root.GetNamedArray("elements");
+                    var scored = new List<Tuple<double, PlaceItem>>();
+                    for (uint i = 0; i < elems.Count; i++)
+                    {
+                        var el = elems.GetObjectAt(i);
+                        double lat = el.ContainsKey("lat") ? el.GetNamedNumber("lat", double.NaN) : double.NaN;
+                        double lon = el.ContainsKey("lon") ? el.GetNamedNumber("lon", double.NaN) : double.NaN;
+                        if ((double.IsNaN(lat) || double.IsNaN(lon)) && el.ContainsKey("center"))
+                        {
+                            var ctr = el.GetNamedObject("center");
+                            lat = ctr.GetNamedNumber("lat", double.NaN);
+                            lon = ctr.GetNamedNumber("lon", double.NaN);
+                        }
+                        if (double.IsNaN(lat) || double.IsNaN(lon)) continue;
+                        double dLat = (lat - _curLat) * Math.PI / 180.0;
+                        double dLon = (lon - _curLon) * Math.PI / 180.0;
+                        double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) + Math.Cos(_curLat * Math.PI / 180.0) * Math.Cos(lat * Math.PI / 180.0) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+                        double dist = 2.0 * 6371000.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
+                        if (dist > 15000.0) continue;
+                        string name = category;
+                        if (el.ContainsKey("tags"))
+                        {
+                            var tags = el.GetNamedObject("tags");
+                            if (tags.ContainsKey("name:en") && !string.IsNullOrWhiteSpace(tags.GetNamedString("name:en", ""))) name = tags.GetNamedString("name:en");
+                            else if (tags.ContainsKey("name") && !string.IsNullOrWhiteSpace(tags.GetNamedString("name", ""))) name = tags.GetNamedString("name");
+                        }
+                        string distTxt = dist < 1000.0 ? (Math.Round(dist).ToString(CultureInfo.InvariantCulture) + " m") : string.Format(CultureInfo.InvariantCulture, "{0:0.0} km", dist / 1000.0);
+                        scored.Add(Tuple.Create(dist, new PlaceItem { Name = name + " · " + distTxt, Lat = lat, Lon = lon }));
+                    }
+                    scored.Sort((x, y) => x.Item1.CompareTo(y.Item1));
+                    foreach (var s in scored)
+                    {
+                        if (results.Count >= 8) break;
+                        results.Add(s.Item2);
+                    }
+                    if (results.Count > 0) break;
+                }
+                if (results.Count > 0)
+                {
+                    SearchResultsList.ItemsSource = results;
+                    SearchResultsList.Visibility = Visibility.Visible;
+                    MapStatusPill.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    ShowMapStatus("No " + category.ToLowerInvariant() + " found within 15 km");
+                }
+            }
+            catch
+            {
+                ShowMapStatus("Couldn't reach nearby search right now");
+            }
+        }
+
+        private void SyncHandoffStandby_Click(object sender, RoutedEventArgs e)
+        {
+            SyncHandoffBanner.Visibility = Visibility.Collapsed;
+        }
+
+        private async void SyncHandoffEndAll_Click(object sender, RoutedEventArgs e)
+        {
+            SyncHandoffBanner.Visibility = Visibility.Collapsed;
+            string sid = _pendingHandoffSessionId;
+            _activeSyncSessionId = "";
+            if (_navigating) StartStopNav_Click(this, new RoutedEventArgs());
+            await PublishSyncRoomAsync("end", sid, "", 0, 0);
         }
 
         private void NativeMap_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
@@ -1419,6 +1737,23 @@ namespace MonoBeamW10M
             }
         }
 
+
+        private void TabSwipe_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            double dx = e.Cumulative.Translation.X;
+            double dy = e.Cumulative.Translation.Y;
+            if (Math.Abs(dx) < 55 || Math.Abs(dx) < Math.Abs(dy) * 1.2) return;
+            int cur = 0;
+            if (OfflineTab.Visibility == Visibility.Visible) cur = 1;
+            else if (SavedTab.Visibility == Visibility.Visible) cur = 2;
+            else if (SettingsTab.Visibility == Visibility.Visible) cur = 3;
+            int next = dx < 0 ? (cur + 1) % 4 : (cur + 3) % 4;
+            if (next == 0) TabMap_Click(this, new RoutedEventArgs());
+            else if (next == 1) TabOffline_Click(this, new RoutedEventArgs());
+            else if (next == 2) TabSaved_Click(this, new RoutedEventArgs());
+            else TabSettings_Click(this, new RoutedEventArgs());
+        }
+
         private void TabSettings_Click(object sender, RoutedEventArgs e)
         {
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
@@ -1505,8 +1840,27 @@ namespace MonoBeamW10M
             else if (lvl == 4)
             {
                 OfflineHeaderText.Text = _selectedState;
-                OfflineStatusText.Text = "Tap a district to download offline tiles (z10–z14)";
-                foreach (var reg in _districtCatalog.Where(r => r.Country == _selectedCountry && r.State == _selectedState))
+                OfflineStatusText.Text = "Download the entire state at once, or pick individual districts below";
+                var stateDistricts = _districtCatalog.Where(r => r.Country == _selectedCountry && r.State == _selectedState).ToList();
+                if (stateDistricts.Count > 1)
+                {
+                    var remaining = stateDistricts.Where(r => !_tiles.IsDistrictDownloaded(r.Slug)).ToList();
+                    bool allSaved = remaining.Count == 0;
+                    int remTiles = remaining.Sum(r => OfflineTileEngine.EstimateTileCount(r));
+                    double remMb = remTiles * 0.018;
+                    rows.Add(new OfflineRegionItem
+                    {
+                        Slug = "__ENTIRE_STATE__",
+                        DisplayName = "Download entire " + _selectedState,
+                        IsFolder = false,
+                        IsDownloaded = allSaved,
+                        SizeBytes = (long)(remMb * 1024 * 1024),
+                        FolderSubtitle = allSaved
+                            ? string.Format("All {0} districts downloaded · Ready offline", stateDistricts.Count)
+                            : string.Format("{0} of {1} districts left · ~{2:0.0} MB · Tap to download all", remaining.Count, stateDistricts.Count, remMb)
+                    });
+                }
+                foreach (var reg in stateDistricts)
                 {
                     bool saved = _tiles.IsDistrictDownloaded(reg.Slug);
                     int estTiles = OfflineTileEngine.EstimateTileCount(reg);
@@ -1542,9 +1896,76 @@ namespace MonoBeamW10M
 
             if (!sel.IsDownloaded)
             {
+                if (sel.Slug == "__ENTIRE_STATE__")
+                {
+                    await DownloadEntireStateAsync(_selectedCountry, _selectedState);
+                    return;
+                }
                 var reg = _districtCatalog.FirstOrDefault(r => r.Slug == sel.Slug);
                 if (reg != null) await DownloadDistrictRegionAsync(reg);
             }
+        }
+
+
+        private async Task DownloadEntireStateAsync(string country, string state)
+        {
+            if (_downloadCts != null) return;
+            var pending = _districtCatalog
+                .Where(r => r.Country == country && r.State == state && !_tiles.IsDistrictDownloaded(r.Slug))
+                .ToList();
+            if (pending.Count == 0)
+            {
+                OfflineStatusText.Text = "All districts in " + state + " are already offline.";
+                return;
+            }
+
+            _downloadCts = new CancellationTokenSource();
+            DownloadProgressPanel.Visibility = Visibility.Visible;
+            DownloadProgressBar.Value = 0;
+            int completedCount = 0;
+            bool cancelled = false;
+
+            for (int idx = 0; idx < pending.Count; idx++)
+            {
+                if (_downloadCts == null || _downloadCts.IsCancellationRequested) { cancelled = true; break; }
+                var region = pending[idx];
+                int currentIdx = idx + 1;
+                DownloadProgressText.Text = string.Format("{0} ({1}/{2}): {3}...", state, currentIdx, pending.Count, region.DisplayName);
+
+                bool ok = await _tiles.DownloadDistrictAsync(
+                    region,
+                    _isDark,
+                    async (done, total, bytes) =>
+                    {
+                        await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                        {
+                            double subPct = total > 0 ? (done * 100.0 / total) : 0;
+                            double overallPct = ((idx * 100.0) + subPct) / pending.Count;
+                            double mb = bytes / (1024.0 * 1024.0);
+                            DownloadProgressBar.Value = overallPct;
+                            DownloadProgressText.Text = string.Format("{0} ({1}/{2}) · {3}: {4}/{5} ({6:0.1} MB)", state, currentIdx, pending.Count, region.DisplayName, done, total, mb);
+                        });
+                    },
+                    _downloadCts.Token);
+
+                if (ok) completedCount++;
+                else if (_downloadCts == null || _downloadCts.IsCancellationRequested) { cancelled = true; break; }
+            }
+
+            if (_downloadCts != null) { _downloadCts.Dispose(); _downloadCts = null; }
+            DownloadProgressPanel.Visibility = Visibility.Collapsed;
+
+            if (!cancelled && completedCount == pending.Count)
+            {
+                _audio.PlayChime("mb_pack_done.wav");
+                OfflineStatusText.Text = "Entire " + state + " (" + completedCount + " districts) is ready offline!";
+            }
+            else
+            {
+                OfflineStatusText.Text = string.Format("Downloaded {0}/{1} districts in {2}. Tap again to resume the rest.", completedCount, pending.Count, state);
+            }
+            ShowOfflineLevel(_offlineLevel);
+            PushLiveTileUpdate();
         }
 
         private async Task DownloadDistrictRegionAsync(DistrictRegion region)
