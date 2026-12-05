@@ -161,6 +161,15 @@ object MonoBeamStyles {
       "paint": { "line-color": "$roadSecondary", "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.0, 15, 4.5] }
     },
     {
+      "id": "road-major-casing",
+      "type": "line",
+      "source": "openmaptiles",
+      "source-layer": "transportation",
+      "filter": ["in", "class", "primary", "trunk", "motorway"],
+      "layout": { "line-join": "round", "line-cap": "round" },
+      "paint": { "line-color": "${if (isDark) "#040507" else "#C2C6CC"}", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.8, 15, 9.0] }
+    },
+    {
       "id": "road-primary",
       "type": "line",
       "source": "openmaptiles",

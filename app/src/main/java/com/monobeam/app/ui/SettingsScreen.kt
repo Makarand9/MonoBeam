@@ -38,7 +38,8 @@ fun SettingsScreen(app: MonoBeamApp) {
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text("MONOBEAM", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+        Text("settings", fontSize = 40.sp, fontWeight = FontWeight.Light, lineHeight = 44.sp)
         Text("MonoBeam 1.2 · Quiet maps that stay out of your way.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
 
         // Map Appearance
@@ -163,7 +164,6 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(14.dp)) {

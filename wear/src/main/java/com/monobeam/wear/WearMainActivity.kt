@@ -20,6 +20,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import android.view.WindowManager
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -43,6 +50,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -96,13 +104,17 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         val startOnMap = intent?.getBooleanExtra("open_map", false) == true || WearNavBus.state.value.navigating
 
         setContent {
-            WearMonoBeamRoot(
-                wearAudio = wearAudio,
-                initialScreen = if (startOnMap) WatchScreen.MAP else WatchScreen.HUB,
-                currentLatLng = locationState.value,
-                onMapReady = { m -> activeMap = m },
-                onRequestGps = { requestWatchLocation() }
-            )
+            MaterialTheme(typography = WearMetroTypography) {
+                ProvideTextStyle(TextStyle(fontFamily = WearMetroFontFamily)) {
+                    WearMonoBeamRoot(
+                        wearAudio = wearAudio,
+                        initialScreen = if (startOnMap) WatchScreen.MAP else WatchScreen.HUB,
+                        currentLatLng = locationState.value,
+                        onMapReady = { m -> activeMap = m },
+                        onRequestGps = { requestWatchLocation() }
+                    )
+                }
+            }
         }
     }
 
@@ -355,7 +367,15 @@ private fun WearMonoBeamRoot(
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        when (screen) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                (slideInHorizontally(tween(220)) { it / 5 } + fadeIn(tween(200)))
+                    .togetherWith(slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(160)))
+            },
+            label = "WearScreenTransition"
+        ) { currentScreen ->
+        when (currentScreen) {
             // Exact Google Maps Wear OS Home Screen layout in MonoBeam Monochrome!
             WatchScreen.HUB -> {
                 Column(
@@ -823,6 +843,7 @@ private fun WearMonoBeamRoot(
                 }
             }
         }
+        }
     }
 }
 
@@ -1071,7 +1092,7 @@ private fun WatchMapScreen(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
-                border = BorderStroke(1.dp, cardBorder),
+                border = if (isOled) BorderStroke(1.dp, cardBorder) else null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 24.dp, vertical = 14.dp)
@@ -1184,17 +1205,15 @@ private fun WatchMapScreen(
                     OutlinedButton(
                         onClick = { navViewMode = 2 },
                         shape = RoundedCornerShape(22.dp),
-                        border = BorderStroke(1.dp, Color(0xFF8A929E)),
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("See all steps", color = Color.White, fontSize = 12.sp) }
 
-                    if (nav.remaining.isNotBlank()) {
-                        Text(nav.remaining, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+                    val telemetryLine = listOf(nav.remaining, nav.remainingDist, nav.etaClock).filter { it.isNotBlank() }.joinToString("  |  ")
+                    if (telemetryLine.isNotBlank()) {
+                        Text(telemetryLine, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    val subEta = listOf(nav.etaClock, nav.remainingDist).filter { it.isNotBlank() }.joinToString(" · ")
-                    if (subEta.isNotBlank()) {
-                        Text(subEta, color = Color(0xFFB0B6BE), fontSize = 12.sp)
-                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
 
                     Spacer(Modifier.height(6.dp))
                     // Destination pill (Sirwel · ETA 17:14)
@@ -1261,7 +1280,7 @@ private fun WatchMapScreen(
             Surface(
                 color = Color(0xE6000000),
                 shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, Color(0xFF333333)),
+                
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp, start = 24.dp, end = 24.dp)
             ) {
                 Row(Modifier.padding(horizontal = 10.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1290,7 +1309,7 @@ private fun WatchMapScreen(
             onClick = onCloseToHub,
             shape = CircleShape,
             color = Color(0x660C0E12),
-            border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+            
             modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp).size(34.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -1302,7 +1321,7 @@ private fun WatchMapScreen(
         if (!nav.navigating) Surface(
             shape = CircleShape,
             color = Color(0x660C0E12),
-            border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+            
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 10.dp)
@@ -1331,7 +1350,7 @@ private fun SmallWatchCircleBtn(icon: androidx.compose.ui.graphics.vector.ImageV
         onClick = onClick,
         shape = CircleShape,
         color = Color(0x660C0E12),
-        border = BorderStroke(1.dp, Color(0x2EFFFFFF)),
+        
         modifier = Modifier.size(28.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
