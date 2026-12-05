@@ -387,6 +387,30 @@ class MonoBeamRouter(
         emptyList()
     }
 
+
+    /**
+     * TomTom Snap-to-Roads API (2,500 free/month): fetches the real posted road speed limit (km/h)
+     * for the current coordinate. Called sparingly (max once per 45s & >= 250m) during active nav.
+     */
+    suspend fun fetchPostedSpeedLimitKmh(lat: Double, lon: Double): Int? = withContext(Dispatchers.IO) {
+        val ttKey = store.tomTomApiKey.value.trim()
+        if (ttKey.isEmpty()) return@withContext null
+        runCatching {
+            val fields = URLEncoder.encode("{route{properties{speedLimits{value,unit}}}}", "UTF-8")
+            val url = "https://api.tomtom.com/snap-to-roads/1/snap-to-roads?points=$lon,$lat&fields=$fields&key=$ttKey"
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.3").build()
+            val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
+            val routeArr = JSONObject(body).optJSONArray("route") ?: return@runCatching null
+            if (routeArr.length() == 0) return@runCatching null
+            val sl = routeArr.getJSONObject(0).optJSONObject("properties")?.optJSONObject("speedLimits") ?: return@runCatching null
+            val v = sl.optDouble("value", Double.NaN)
+            val unit = sl.optString("unit", "KMPH").uppercase()
+            if (v.isNaN() || v <= 0.0) return@runCatching null
+            val kmh = if (unit.contains("MPH") && !unit.contains("KMPH")) (v * 1.60934).toInt() else v.toInt()
+            kmh.coerceIn(20, 140)
+        }.getOrNull()
+    }
+
     private fun haversineMeters(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
         val r = 6371000.0
         val dLat = Math.toRadians(lat2 - lat1)

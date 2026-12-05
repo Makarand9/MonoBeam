@@ -25,7 +25,8 @@ object MonoPoiSprites {
             "mb-poi-shop" to "S",
             "mb-poi-lodging" to "H",
             "mb-poi-generic" to "•",
-            "mb-traffic-incident" to "!"
+            "mb-traffic-incident" to "!",
+            "mb-road-closed" to "✕"
         )
 
         glyphs.forEach { (id, symbol) ->

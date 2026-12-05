@@ -47,6 +47,8 @@ class NavigationController(
     private var lastAnnouncedStep = -1
     private var navStartedAtMs = 0L
     private var navStartDistKm = 0.0
+    private var lastSnapToRoadMs = 0L
+    private var lastSnapLoc: LatLon? = null
     private var announced500m = false
     private var announced100m = false
     private var lastRerouteMs = 0L
@@ -390,6 +392,19 @@ class NavigationController(
     }
 
     private fun updateGuidanceProgress(pos: LatLon) {
+        val nowSnap = System.currentTimeMillis()
+        val prevSnap = lastSnapLoc
+        if (nowSnap - lastSnapToRoadMs >= 45_000L && (prevSnap == null || haversineMeters(prevSnap, pos) >= 250.0)) {
+            lastSnapToRoadMs = nowSnap
+            lastSnapLoc = pos
+            scope.launch {
+                val posted = router.fetchPostedSpeedLimitKmh(pos.lat, pos.lon)
+                if (posted != null) {
+                    val app = context.applicationContext as? com.monobeam.app.MonoBeamApp
+                    app?.store?.setSpeedLimitKmh(posted)
+                }
+            }
+        }
         val s = _state.value
         val route = s.route ?: return
         val dest = s.selectedPlace ?: return

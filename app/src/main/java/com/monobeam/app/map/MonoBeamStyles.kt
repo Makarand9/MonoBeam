@@ -20,27 +20,27 @@ object MonoBeamStyles {
         context: Context,
         theme: MapTheme,
         offlinePmtilesFile: File?,
-        tomTomApiKey: String,
-        showLiveTraffic: Boolean,
-        isOnline: Boolean = isDeviceOnline(context)
+        liveTrafficEnabled: Boolean = false,
+        tomTomApiKey: String = ""
     ): String {
-        val isDark = theme == MapTheme.DARK_MONO
-        val bg = if (isDark) "#111316" else "#F4F4F2"
-        val water = if (isDark) "#090B0D" else "#DCDCD8"
-        val park = if (isDark) "#171A1E" else "#EAEAE6"
-        val building = if (isDark) "#1E2228" else "#E2E2DE"
+        val isDark = theme == MapTheme.DARK
+        val bg = if (isDark) "#000000" else "#F7F7F5"
+        val park = if (isDark) "#07090B" else "#EAEAE6"
+        val water = if (isDark) "#0B0F14" else "#D8DEE4"
+        val waterway = if (isDark) "#18212B" else "#B8C4D0"
+        val rail = if (isDark) "#20242A" else "#B5BAC0"
         val roadMinor = if (isDark) "#2B3038" else "#CFCFCB"
         val roadSecondary = if (isDark) "#5A626D" else "#9A9FA6"
         val roadPrimary = if (isDark) "#C8CDD4" else "#2B2F36"
-        val motorway = if (isDark) "#FFFFFF" else "#111316"
-        val railColor = if (isDark) "#464C56" else "#8A9098"
-        val labelColor = if (isDark) "#D8DCE2" else "#202328"
-        val mutedLabel = if (isDark) "#8D95A0" else "#5D646E"
-        val labelHalo = if (isDark) "#111316" else "#F4F4F2"
+        val roadMotorway = if (isDark) "#FFFFFF" else "#000000"
+        val casing = if (isDark) "#000000" else "#FFFFFF"
+        val labelColor = if (isDark) "#E6E9EE" else "#141619"
+        val mutedLabel = if (isDark) "#8A929E" else "#5D646E"
+        val labelHalo = if (isDark) "#000000" else "#F7F7F5"
         val trafficSlow = if (isDark) "#C8922E" else "#B87A14"
         val trafficJam = if (isDark) "#FFB000" else "#D98200"
 
-        // Always prefer live global online maps when connected; automatically fall back to downloaded PMTiles when offline
+        val isOnline = isDeviceOnline(context)
         val useOffline = !isOnline && offlinePmtilesFile != null && offlinePmtilesFile.exists()
         val vectorSource = if (useOffline) {
             "\"url\": \"pmtiles://file://${offlinePmtilesFile!!.absolutePath}\""
@@ -48,7 +48,30 @@ object MonoBeamStyles {
             "\"url\": \"https://tiles.openfreemap.org/planet\""
         }
 
-        val hasTraffic = showLiveTraffic && tomTomApiKey.isNotBlank()
+        val hasKey = isOnline && tomTomApiKey.isNotBlank()
+        val hasTraffic = liveTrafficEnabled && hasKey
+
+        // TomTom Free Vector Tiles (200K/mo) enrichment when online + key set (auto-falls back to OpenFreeMap / .pmtiles if quota exhausted)
+        val tomTomVectorSources = if (hasKey) {
+            """,
+    "tomtom_vector": {
+      "type": "vector",
+      "tiles": [
+        "https://api.tomtom.com/map/1/tile/basic/main/{z}/{x}/{y}.pbf?key=$tomTomApiKey"
+      ],
+      "minzoom": 10,
+      "maxzoom": 18
+    },
+    "tomtom_poi_vec": {
+      "type": "vector",
+      "tiles": [
+        "https://api.tomtom.com/map/1/tile/poi/main/{z}/{x}/{y}.pbf?key=$tomTomApiKey"
+      ],
+      "minzoom": 14,
+      "maxzoom": 18
+    }"""
+        } else ""
+
         val trafficSourcesBlock = if (hasTraffic) {
             """,
     "tomtom_traffic": {
@@ -77,7 +100,7 @@ object MonoBeamStyles {
       "source": "tomtom_traffic",
       "source-layer": "Traffic flow",
       "filter": ["<", ["get", "traffic_level"], 0.72],
-      "layout": { "line-join": "round", "line-cap": "round" },
+      "layout": { "line-cap": "round", "line-join": "round" },
       "paint": {
         "line-color": [
           "case",
@@ -89,16 +112,75 @@ object MonoBeamStyles {
       }
     },
     {
+      "id": "traffic-road-closures",
+      "type": "symbol",
+      "source": "tomtom_incidents",
+      "source-layer": "Traffic incident",
+      "filter": ["==", ["get", "icon_category"], 8],
+      "minzoom": 10,
+      "layout": {
+        "icon-image": "mb-road-closed",
+        "icon-size": 0.72,
+        "icon-allow-overlap": true,
+        "text-field": "Road closed",
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-anchor": "top",
+        "text-offset": [0, 0.8],
+        "text-optional": true
+      },
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.4 }
+    },
+    {
       "id": "traffic-incidents-icons",
       "type": "symbol",
       "source": "tomtom_incidents",
       "source-layer": "Traffic incident",
-      "minzoom": 10,
+      "filter": ["!=", ["get", "icon_category"], 8],
+      "minzoom": 11,
       "layout": {
         "icon-image": "mb-traffic-incident",
-        "icon-size": 0.65,
+        "icon-size": 0.60,
         "icon-allow-overlap": true
       }
+    }"""
+        } else ""
+
+        // TomTom commercial 2D street labels & minimal monochrome POIs (fills small-town Indian gaps, ZERO 3D!)
+        val tomTomVectorLayers = if (hasKey) {
+            """,
+    {
+      "id": "tomtom-street-labels",
+      "type": "symbol",
+      "source": "tomtom_vector",
+      "source-layer": "Street",
+      "minzoom": 13,
+      "layout": {
+        "symbol-placement": "line",
+        "text-field": ["coalesce", ["get", "name"], ["get", "road_number"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 13, 10, 16, 12]
+      },
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.2 }
+    },
+    {
+      "id": "tomtom-poi-labels",
+      "type": "symbol",
+      "source": "tomtom_poi_vec",
+      "source-layer": "Point of Interest",
+      "minzoom": 15,
+      "layout": {
+        "icon-image": "mb-poi-generic",
+        "icon-size": 0.50,
+        "icon-anchor": "bottom",
+        "text-field": ["get", "name"],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 11,
+        "text-anchor": "top",
+        "text-offset": [0, 0.25],
+        "text-optional": true
+      },
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.3 }
     }"""
         } else ""
 
@@ -110,7 +192,7 @@ object MonoBeamStyles {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }$trafficSourcesBlock
+    }$tomTomVectorSources$trafficSourcesBlock
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
@@ -118,37 +200,31 @@ object MonoBeamStyles {
     { "id": "landuse-park", "type": "fill", "source": "openmaptiles", "source-layer": "park", "paint": { "fill-color": "$park" } },
     { "id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": { "fill-color": "$water" } },
     {
-      "id": "building-3d",
-      "type": "fill-extrusion",
+      "id": "waterway-rivers",
+      "type": "line",
       "source": "openmaptiles",
-      "source-layer": "building",
-      "minzoom": 14,
-      "paint": {
-        "fill-extrusion-color": "$building",
-        "fill-extrusion-height": ["coalesce", ["get", "render_height"], 8],
-        "fill-extrusion-base": ["coalesce", ["get", "render_min_height"], 0],
-        "fill-extrusion-opacity": 0.78
-      }
+      "source-layer": "waterway",
+      "minzoom": 11,
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "$waterway", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 0.9, 15, 2.4] }
     },
     {
       "id": "road-rail",
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
-      "filter": ["in", "class", "rail", "transit"],
-      "paint": {
-        "line-color": "$railColor",
-        "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.0, 16, 2.5],
-        "line-dasharray": [4, 3]
-      }
+      "filter": ["==", "class", "rail"],
+      "minzoom": 12,
+      "paint": { "line-color": "$rail", "line-width": 1.0, "line-dasharray": [4, 4] }
     },
     {
       "id": "road-minor",
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
-      "filter": ["in", "class", "minor", "service", "path", "track"],
-      "layout": { "line-join": "round", "line-cap": "round" },
+      "filter": ["in", "class", "minor", "service", "track", "path"],
+      "minzoom": 12,
+      "layout": { "line-cap": "round", "line-join": "round" },
       "paint": { "line-color": "$roadMinor", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 3.0] }
     },
     {
@@ -157,7 +233,8 @@ object MonoBeamStyles {
       "source": "openmaptiles",
       "source-layer": "transportation",
       "filter": ["in", "class", "secondary", "tertiary"],
-      "layout": { "line-join": "round", "line-cap": "round" },
+      "minzoom": 9,
+      "layout": { "line-cap": "round", "line-join": "round" },
       "paint": { "line-color": "$roadSecondary", "line-width": ["interpolate", ["linear"], ["zoom"], 9, 1.0, 15, 4.5] }
     },
     {
@@ -165,9 +242,9 @@ object MonoBeamStyles {
       "type": "line",
       "source": "openmaptiles",
       "source-layer": "transportation",
-      "filter": ["in", "class", "primary", "trunk", "motorway"],
-      "layout": { "line-join": "round", "line-cap": "round" },
-      "paint": { "line-color": "${if (isDark) "#040507" else "#C2C6CC"}", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.8, 15, 9.0] }
+      "filter": ["in", "class", "motorway", "trunk", "primary"],
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "$casing", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 2.5, 15, 8.5] }
     },
     {
       "id": "road-primary",
@@ -175,7 +252,7 @@ object MonoBeamStyles {
       "source": "openmaptiles",
       "source-layer": "transportation",
       "filter": ["in", "class", "primary", "trunk"],
-      "layout": { "line-join": "round", "line-cap": "round" },
+      "layout": { "line-cap": "round", "line-join": "round" },
       "paint": { "line-color": "$roadPrimary", "line-width": ["interpolate", ["linear"], ["zoom"], 7, 1.2, 15, 5.5] }
     },
     {
@@ -184,14 +261,15 @@ object MonoBeamStyles {
       "source": "openmaptiles",
       "source-layer": "transportation",
       "filter": ["==", "class", "motorway"],
-      "layout": { "line-join": "round", "line-cap": "round" },
-      "paint": { "line-color": "$motorway", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.5, 15, 6.5] }
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "$roadMotorway", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.6, 15, 6.8] }
     }$trafficLayersBlock,
     {
       "id": "water-labels",
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "water_name",
+      "minzoom": 12,
       "layout": {
         "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
@@ -200,29 +278,32 @@ object MonoBeamStyles {
       "paint": { "text-color": "$mutedLabel", "text-halo-color": "$labelHalo", "text-halo-width": 1.2 }
     },
     {
-      "id": "housenumber-labels",
+      "id": "road-shields",
       "type": "symbol",
       "source": "openmaptiles",
-      "source-layer": "housenumber",
-      "minzoom": 17,
+      "source-layer": "transportation_name",
+      "filter": ["all", ["has", "ref"], ["in", "class", "motorway", "trunk", "primary"]],
+      "minzoom": 8,
       "layout": {
-        "text-field": ["get", "housenumber"],
+        "symbol-placement": "line",
+        "text-field": ["get", "ref"],
         "text-font": ["Noto Sans Regular"],
-        "text-size": 10
+        "text-size": 10,
+        "text-padding": 14
       },
-      "paint": { "text-color": "$mutedLabel", "text-halo-color": "$labelHalo", "text-halo-width": 1.0 }
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 2.0 }
     },
     {
       "id": "road-labels",
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "transportation_name",
-      "minzoom": 13,
+      "minzoom": 12,
       "layout": {
         "symbol-placement": "line",
         "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
-        "text-size": 11
+        "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 16, 12]
       },
       "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.2 }
     },
@@ -231,7 +312,7 @@ object MonoBeamStyles {
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "poi",
-      "minzoom": 14,
+      "minzoom": 15,
       "layout": {
         "icon-image": [
           "match", ["get", "class"],
@@ -245,37 +326,54 @@ object MonoBeamStyles {
           ["lodging", "hotel", "hostel"], "mb-poi-lodging",
           "mb-poi-generic"
         ],
-        "icon-size": 0.65,
+        "icon-size": 0.55,
         "icon-anchor": "bottom",
         "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11,
         "text-anchor": "top",
-        "text-offset": [0, 0.3],
+        "text-offset": [0, 0.28],
         "text-optional": true
       },
       "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.3 }
+    }$tomTomVectorLayers,
+    {
+      "id": "place-labels-major",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "place",
+      "filter": ["in", "class", "city", "town"],
+      "minzoom": 4,
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 12, 15]
+      },
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.5 }
     },
     {
       "id": "place-labels",
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "place",
+      "filter": ["in", "class", "village", "suburb", "neighbourhood", "hamlet"],
+      "minzoom": 12,
       "layout": {
         "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
-        "text-size": ["interpolate", ["linear"], ["zoom"], 5, 11, 12, 15]
+        "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 15, 13]
       },
-      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.5 }
+      "paint": { "text-color": "$mutedLabel", "text-halo-color": "$labelHalo", "text-halo-width": 1.4 }
     }
   ]
 }
         """.trimIndent()
         val modeTag = if (useOffline) "offline" else "online"
         val trTag = if (hasTraffic) "tr" else "notr"
-        val f = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}_${modeTag}_${trTag}.json")
-        f.writeText(json)
-        return "file://${f.absolutePath}"
+        val ttTag = if (hasKey) "tt" else "nott"
+        val file = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}_${modeTag}_${trTag}_${ttTag}.json")
+        file.writeText(json)
+        return file.toURI().toString()
     }
 
     fun buildOledStyleUri(
