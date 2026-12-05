@@ -65,6 +65,8 @@ class OfflinePackManager(
     private val _catalogueStatus = MutableStateFlow("Nothing downloaded yet. Pick an area and we'll keep it ready offline.")
     val catalogueStatus: StateFlow<String> = _catalogueStatus.asStateFlow()
 
+    val appContext: Context get() = context
+
     fun availableSpaceMb(): Long = packsRoot.usableSpace / (1024L * 1024L)
 
     fun activePmtilesFile(): File? =
@@ -148,6 +150,12 @@ class OfflinePackManager(
                 "Nothing downloaded yet. Pick an area and we'll keep it ready offline."
             }
             pushOfflineManifestToWatch()
+            // Silently backfill offline road routing graph for any already-downloaded map-only pack (e.g. Maharashtra)
+            downloadScope.launch(Dispatchers.IO) {
+                _packs.value.filter { it.downloaded && !WorldOfflineEngine.hasRoadGraphForSlug(context, it.slug) }.forEach { p ->
+                    WorldOfflineEngine.downloadRoadGraphForState(context, p.slug, p.displayName)
+                }
+            }
         } catch (e: Exception) {
             _catalogueStatus.value = "You're offline, and that's fine. Showing maps already on your device."
             loadLocalOnlyPacks()
@@ -236,7 +244,10 @@ class OfflinePackManager(
             tmpTiles.renameTo(tilesFile)
             store.setPackUpdatedAt(pack.slug, pack.updatedAt)
 
-            if (wantRouting && !pack.routingUrl.isNullOrBlank()) {
+            if (wantRouting && pack.routingUrl.isNullOrBlank()) {
+                updatePackState(pack.slug) { it.copy(progress = 0.88f, statusNote = "Downloading offline road network...") }
+                WorldOfflineEngine.downloadRoadGraphForState(context, pack.slug, pack.displayName)
+            } else if (wantRouting && !pack.routingUrl.isNullOrBlank()) {
                 val tmpZip = File(packsRoot, "${pack.slug}-routing.zip.tmp")
                 val baseBytes = pack.tilesSizeBytes
                 streamToFileResumable(pack.routingUrl, tmpZip, pack.routingSizeBytes) { zipBytes ->

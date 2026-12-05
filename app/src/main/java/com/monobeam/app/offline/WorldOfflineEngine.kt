@@ -201,6 +201,33 @@ object WorldOfflineEngine {
         }
     }
 
+
+    fun hasRoadGraphForSlug(context: Context, slug: String): Boolean {
+        val f = graphFile(context, slug)
+        return f.exists() && f.length() > 512L
+    }
+
+    fun downloadRoadGraphForState(context: Context, slug: String, displayName: String) {
+        if (hasRoadGraphForSlug(context, slug)) return
+        val bbox = OfflineGazetteer.findStateOrCountryBbox(context, displayName)
+            ?: OfflineGazetteer.findStateOrCountryBbox(context, slug)
+            ?: return
+        val syntheticPack = WorldCountryPack(
+            slug = slug,
+            displayName = displayName,
+            region = "Offline",
+            country = displayName,
+            capital = displayName,
+            minLat = bbox[0],
+            minLon = bbox[1],
+            maxLat = bbox[2],
+            maxLon = bbox[3],
+            minZoom = 6,
+            maxZoom = 12
+        )
+        runCatching { downloadRoadGraph(context, syntheticPack) }
+    }
+
     private fun downloadRoadGraph(context: Context, pack: WorldCountryPack) {
         val span = max(pack.maxLat - pack.minLat, pack.maxLon - pack.minLon)
         val rMinLat: Double

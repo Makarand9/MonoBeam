@@ -328,7 +328,7 @@ private fun WearMonoBeamRoot(
         screen = WatchScreen.MAP
         watchBannerText = "Searching $query..."
         scope.launch {
-            val dest = searchPlaceOnWatch(http, query, currentLatLng)
+            val dest = searchPlaceOnWatch(http, query, currentLatLng, context)
             if (dest != null) {
                 watchBannerText = dest.first
                 val updatedRecents = (listOf(dest.first) + recents.filterNot { it == dest.first }).take(5)
@@ -1748,7 +1748,7 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     return "file://${f.absolutePath}"
 }
 
-private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias: LatLng?): Pair<String, LatLng>? = withContext(Dispatchers.IO) {
+private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias: LatLng?, context: Context? = null): Pair<String, LatLng>? = withContext(Dispatchers.IO) {
     val qLower = query.trim().lowercase()
     val overpassFilter = when (qLower) {
         "restaurants", "restaurant" -> """["amenity"~"restaurant|fast_food|dhaba"]"""
@@ -1812,7 +1812,32 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
             name to pt
         }
         if (bias != null) candidates.minByOrNull { bias.distanceTo(it.second) } else candidates.firstOrNull()
-    }.getOrNull()
+    }.getOrNull() ?: if (context != null) {
+        val qLow = query.trim().lowercase()
+        var foundOffline: Pair<String, LatLng>? = null
+        if (qLow.length >= 2) {
+            for (asset in listOf("india_districts.csv", "world_countries.csv")) {
+                if (foundOffline != null) break
+                foundOffline = runCatching {
+                    context.assets.open(asset).bufferedReader().useLines { lines ->
+                        lines.firstOrNull { it.lowercase().contains(qLow) }?.let { line ->
+                            val p = line.split('|')
+                            if (asset == "india_districts.csv" && p.size >= 7) {
+                                val lat = ((p[3].toDoubleOrNull() ?: 0.0) + (p[5].toDoubleOrNull() ?: 0.0)) * 0.5
+                                val lon = ((p[4].toDoubleOrNull() ?: 0.0) + (p[6].toDoubleOrNull() ?: 0.0)) * 0.5
+                                p[1].trim() to LatLng(lat, lon)
+                            } else if (asset == "world_countries.csv" && p.size >= 9) {
+                                val lat = ((p[5].toDoubleOrNull() ?: 0.0) + (p[7].toDoubleOrNull() ?: 0.0)) * 0.5
+                                val lon = ((p[6].toDoubleOrNull() ?: 0.0) + (p[8].toDoubleOrNull() ?: 0.0)) * 0.5
+                                (p[4].trim().ifBlank { p[3].trim() }) to LatLng(lat, lon)
+                            } else null
+                        }
+                    }
+                }.getOrNull()
+            }
+        }
+        foundOffline
+    } else null
 }
 
 

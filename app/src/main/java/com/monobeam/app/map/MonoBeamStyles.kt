@@ -50,8 +50,8 @@ object MonoBeamStyles {
         }
 
         // Strict 3-tier waterfall:
-        // Tier 1 (Online + TomTom key + quota healthy) -> TomTom Vector Tiles FIRST (ZERO 3D, ZERO raster labels)
-        // Tier 2 (No key OR TomTom quota exhausted 403/429) -> OpenFreeMap online
+        // Tier 1 (Online + TomTom key + quota healthy) -> TomTom Vector Tiles (ALL road classes + POIs + traffic + closures) over complete monochrome road/water base (0 missing village roads, 0 3D!)
+        // Tier 2 (No key OR TomTom quota exhausted 403/429) -> Pure OpenFreeMap online
         // Tier 3 (Offline) -> Downloaded .pmtiles
         val useTomTomPrimary = isOnline && tomTomApiKey.isNotBlank() && tomTomQuotaOk
         val hasTraffic = showLiveTraffic && useTomTomPrimary
@@ -150,31 +150,35 @@ object MonoBeamStyles {
     }"""
         } else ""
 
-        // When TomTom key is active & within quota: TomTom drives primary roads, water, labels & minimal monochrome POIs!
-        val tomTomPrimaryLayers = if (useTomTomPrimary) {
+        // TomTom commercial roads (all small & major classes), street labels & minimal monochrome POIs (ZERO 3D!)
+        val tomTomEnrichLayers = if (useTomTomPrimary) {
             """,
-    { "id": "tt-water-ocean", "type": "fill", "source": "tomtom_vector", "source-layer": "Ocean", "paint": { "fill-color": "$water" } },
-    { "id": "tt-water-sea", "type": "fill", "source": "tomtom_vector", "source-layer": "Sea", "paint": { "fill-color": "$water" } },
-    { "id": "tt-water-lake", "type": "fill", "source": "tomtom_vector", "source-layer": "Lake", "paint": { "fill-color": "$water" } },
-    { "id": "tt-water-river", "type": "fill", "source": "tomtom_vector", "source-layer": "River", "paint": { "fill-color": "$waterway" } },
-    { "id": "tt-park", "type": "fill", "source": "tomtom_vector", "source-layer": "Park", "paint": { "fill-color": "$park" } },
     {
-      "id": "tt-road-minor",
+      "id": "tt-road-minor-local",
       "type": "line",
       "source": "tomtom_vector",
-      "source-layer": "Local road",
+      "source-layer": "Minor local road",
       "minzoom": 12,
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": { "line-color": "$roadMinor", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.9, 16, 3.0] }
     },
     {
-      "id": "tt-road-major-local",
+      "id": "tt-road-local",
       "type": "line",
       "source": "tomtom_vector",
-      "source-layer": "Major local road",
+      "source-layer": "Local road",
       "minzoom": 11,
       "layout": { "line-cap": "round", "line-join": "round" },
-      "paint": { "line-color": "$roadSecondary", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.0, 15, 3.6] }
+      "paint": { "line-color": "$roadMinor", "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.0, 16, 3.2] }
+    },
+    {
+      "id": "tt-road-connecting",
+      "type": "line",
+      "source": "tomtom_vector",
+      "source-layer": "Connecting road",
+      "minzoom": 10,
+      "layout": { "line-cap": "round", "line-join": "round" },
+      "paint": { "line-color": "$roadSecondary", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 1.0, 15, 3.8] }
     },
     {
       "id": "tt-road-secondary",
@@ -218,21 +222,6 @@ object MonoBeamStyles {
       "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.2 }
     },
     {
-      "id": "tt-highway-shields",
-      "type": "symbol",
-      "source": "tomtom_vector",
-      "source-layer": "Major road",
-      "minzoom": 8,
-      "layout": {
-        "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "road_number"], ["get", "name"]],
-        "text-font": ["Noto Sans Regular"],
-        "text-size": 10,
-        "text-padding": 14
-      },
-      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.8 }
-    },
-    {
       "id": "tomtom-poi-labels",
       "type": "symbol",
       "source": "tomtom_poi_vec",
@@ -253,9 +242,19 @@ object MonoBeamStyles {
     }"""
         } else ""
 
-        // When NO TomTom key OR TomTom quota exhausted -> pure OpenFreeMap (online) / .pmtiles (offline)
-        val openMapBaseLayers = if (!useTomTomPrimary) {
-            """,
+        val json = """
+{
+  "version": 8,
+  "name": "MonoBeam-${theme.name}",
+  "sources": {
+    "openmaptiles": {
+      "type": "vector",
+      $vectorSource
+    }$tomTomVectorSources$trafficSourcesBlock
+  },
+  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+  "layers": [
+    { "id": "background", "type": "background", "paint": { "background-color": "$bg" } },
     { "id": "landuse-park", "type": "fill", "source": "openmaptiles", "source-layer": "park", "paint": { "fill-color": "$park" } },
     { "id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": { "fill-color": "$water" } },
     {
@@ -284,7 +283,7 @@ object MonoBeamStyles {
       "filter": ["in", "class", "minor", "service", "track", "path"],
       "minzoom": 12,
       "layout": { "line-cap": "round", "line-join": "round" },
-      "paint": { "line-color": "$roadMinor", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.8, 16, 3.0] }
+      "paint": { "line-color": "$roadMinor", "line-width": ["interpolate", ["linear"], ["zoom"], 12, 0.9, 16, 3.0] }
     },
     {
       "id": "road-secondary",
@@ -322,7 +321,7 @@ object MonoBeamStyles {
       "filter": ["==", "class", "motorway"],
       "layout": { "line-cap": "round", "line-join": "round" },
       "paint": { "line-color": "$roadMotorway", "line-width": ["interpolate", ["linear"], ["zoom"], 6, 1.6, 15, 6.8] }
-    },
+    }$tomTomEnrichLayers$trafficLayersBlock,
     {
       "id": "water-labels",
       "type": "symbol",
@@ -395,22 +394,7 @@ object MonoBeamStyles {
         "text-optional": true
       },
       "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.3 }
-    }"""
-        } else ""
-
-        val json = """
-{
-  "version": 8,
-  "name": "MonoBeam-${theme.name}",
-  "sources": {
-    "openmaptiles": {
-      "type": "vector",
-      $vectorSource
-    }$tomTomVectorSources$trafficSourcesBlock
-  },
-  "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
-  "layers": [
-    { "id": "background", "type": "background", "paint": { "background-color": "$bg" } }$openMapBaseLayers$tomTomPrimaryLayers$trafficLayersBlock,
+    },
     {
       "id": "place-labels-major",
       "type": "symbol",

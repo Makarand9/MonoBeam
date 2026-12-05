@@ -8,6 +8,7 @@ import com.monobeam.app.data.NavRoute
 import com.monobeam.app.data.RouteStep
 import com.monobeam.app.data.SearchResult
 import com.monobeam.app.data.TravelMode
+import com.monobeam.app.offline.OfflineGazetteer
 import com.monobeam.app.offline.OfflinePackManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,7 +81,14 @@ class MonoBeamRouter(
             }
         }.getOrDefault(emptyList())
 
-        (savedMatches + online).distinctBy { "${it.name}:${"%.3f".format(it.lat)}" }
+        val offlineFallback = if (online.isEmpty()) {
+            val recentMatches = store.recentSearches.value
+                .filter { it.name.contains(q, ignoreCase = true) || it.subtitle.contains(q, ignoreCase = true) }
+            val gazMatches = OfflineGazetteer.search(packManager.appContext, q, bias)
+            recentMatches + gazMatches
+        } else emptyList()
+
+        (savedMatches + online + offlineFallback).distinctBy { "${it.name.lowercase()}:${"%.2f".format(it.lat)}" }
     }
 
     suspend fun calculateRoute(
@@ -107,7 +115,7 @@ class MonoBeamRouter(
         if (osrm != null) return@withContext osrm to warning
 
         null to if (packManager.hasAnyDownloadedPack()) {
-            "Your route leaves your saved maps and you're offline. Download the missing area to route offline."
+            "Offline road routing isn't ready for this area yet — open Offline Maps while online once so it finishes grabbing the road graph."
         } else {
             "Couldn't find a route right now. Download an offline map or check your connection."
         }
