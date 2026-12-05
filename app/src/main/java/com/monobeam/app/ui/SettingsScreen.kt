@@ -144,7 +144,7 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
             }
             MetroFlatButton(
                 label = "preview chime then voice",
-                onClick = { app.audio.speakWithChime("In 200 meters, turn left.", voiceMode, MonoChime.TURN_APPROACH) }
+                onClick = { app.audio.speak("All set. MonoBeam is ready.", MonoChime.ROUTE_READY) }
             )
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
