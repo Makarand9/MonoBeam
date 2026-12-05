@@ -2557,7 +2557,7 @@ namespace MonoBeamW10M
             _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
             if (_currentRoute != null)
             {
-                RouteDestText.Text = _selectedPlace.Name;
+                RouteTitleText.Text = _selectedPlace.Name;
                 RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " \u00B7 " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " \u00B7 " + FormatArrivalClock(_currentRoute.TotalDurationSeconds);
                 RouteCard.Visibility = Visibility.Visible;
                 _viewLat = _selectedPlace.Lat;
