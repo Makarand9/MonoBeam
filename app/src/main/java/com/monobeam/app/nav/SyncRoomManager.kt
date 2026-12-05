@@ -245,8 +245,7 @@ object SyncRoomManager {
             val mgr = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             val adapter = mgr?.adapter ?: return
             if (!adapter.isEnabled) return
-            val line = (jsonStr + "
-").toByteArray(Charsets.UTF_8)
+            val line = (jsonStr + "\n").toByteArray(Charsets.UTF_8)
             for (dev in adapter.bondedDevices.orEmpty()) {
                 val name = dev.name.orEmpty().lowercase()
                 if (name.contains("lumia") || name.contains("windows") || name.contains("nokia") || name.contains("phone")) {

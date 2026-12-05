@@ -144,6 +144,10 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     val navState by app.navController.state.collectAsStateWithLifecycle()
     val syncRoom by app.store.syncRoomCode.collectAsStateWithLifecycle()
     val handoffEvent by SyncRoomManager.incomingHandoff.collectAsStateWithLifecycle()
+    val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
+    val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
+    val tomTomKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
+    var activeTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(syncRoom) {
         SyncRoomManager.startAllTransports(
             context = context,
@@ -157,10 +161,6 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
             onRemoteEnd = { sid -> app.navController.stopFromRemote(sid) }
         )
     }
-    val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
-    val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
-    val tomTomKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
-    var activeTab by remember { mutableIntStateOf(0) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -640,6 +640,7 @@ private fun MapTabScreen(
     }
 
     var hasAutoCentered by remember { mutableStateOf(false) }
+    var lastUserMapGestureMs by remember { mutableStateOf(0L) }
 
     BackHandler(enabled = searchFocused || searchResults.isNotEmpty() || searchQuery.isNotEmpty()) {
         searchQuery = ""
@@ -661,17 +662,22 @@ private fun MapTabScreen(
                 Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat))
             )
             if (state.navigating) {
-                hasAutoCentered = true
-                m.animateCamera(
-                    CameraUpdateFactory.newCameraPosition(
-                        CameraPosition.Builder()
-                            .target(LatLng(loc.lat, loc.lon))
-                            .zoom(16.5)
-                            .bearing(state.headingDegrees.toDouble())
-                            .tilt(if (tilted) 45.0 else 0.0)
-                            .build()
-                    ), 500
-                )
+                val nowMs = System.currentTimeMillis()
+                val userRecentlyPanned = (nowMs - lastUserMapGestureMs) < 30_000L
+                val isMoving = state.speedKmh >= 4.0
+                if (!userRecentlyPanned || isMoving) {
+                    hasAutoCentered = true
+                    m.animateCamera(
+                        CameraUpdateFactory.newCameraPosition(
+                            CameraPosition.Builder()
+                                .target(LatLng(loc.lat, loc.lon))
+                                .zoom(16.5)
+                                .bearing(state.headingDegrees.toDouble())
+                                .tilt(if (tilted) 45.0 else 0.0)
+                                .build()
+                        ), 500
+                    )
+                }
             } else if (!hasAutoCentered && state.selectedPlace == null) {
                 hasAutoCentered = true
                 m.animateCamera(
@@ -714,6 +720,7 @@ private fun MapTabScreen(
                         }
                         m.addOnCameraMoveStartedListener { reason ->
                             if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) {
+                                lastUserMapGestureMs = System.currentTimeMillis()
                                 landscapeLeftDrawerOpen = false
                                 landscapeRightFanOpen = false
                             }
@@ -795,7 +802,7 @@ private fun MapTabScreen(
         val recenterMap: () -> Unit = {
             val loc = state.currentLocation
             if (loc != null) {
-                mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 15.5), 400)
+                lastUserMapGestureMs = 0L; mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(loc.lat, loc.lon), 15.5), 400)
             }
         }
         val cycleVoice: () -> Unit = {
