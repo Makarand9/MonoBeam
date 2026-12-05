@@ -81,34 +81,39 @@ class OfflinePackManager(
         _loadingCatalogue.value = true
         _catalogueStatus.value = "Checking available offline maps — just a moment"
         try {
-            val req = Request.Builder()
-                .url("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs")
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "MonoBeam-Android/1.3")
-                .build()
-            val body = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("Catalogue unavailable (${resp.code})")
-                resp.body?.string().orEmpty()
-            }
-            val assets = JSONObject(body).optJSONArray("assets")
             val tilesMap = mutableMapOf<String, Triple<String, Long, String>>()
             val routeMap = mutableMapOf<String, Pair<String, Long>>()
-
-            if (assets != null) {
-                for (i in 0 until assets.length()) {
-                    val a = assets.getJSONObject(i)
-                    val name = a.getString("name")
-                    val url = a.getString("browser_download_url")
-                    val size = a.getLong("size")
-                    val updated = a.optString("updated_at", "").take(10)
-                    when {
-                        name.endsWith("-tiles.pmtiles") -> {
-                            val slug = name.removeSuffix("-tiles.pmtiles")
-                            tilesMap[slug] = Triple(url, size, updated)
-                        }
-                        name.endsWith("-routing.zip") -> {
-                            val slug = name.removeSuffix("-routing.zip")
-                            routeMap[slug] = url to size
+            val releaseUrls = listOf(
+                "https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs",
+                "https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs"
+            )
+            for (relUrl in releaseUrls) {
+                runCatching {
+                    val req = Request.Builder()
+                        .url(relUrl)
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", "MonoBeam-Android/6.13")
+                        .build()
+                    val body = client.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) return@runCatching
+                        resp.body?.string().orEmpty()
+                    }
+                    val assets = JSONObject(body).optJSONArray("assets") ?: return@runCatching
+                    for (i in 0 until assets.length()) {
+                        val a = assets.getJSONObject(i)
+                        val name = a.getString("name")
+                        val url = a.getString("browser_download_url")
+                        val size = a.getLong("size")
+                        val updated = a.optString("updated_at", "").take(10)
+                        when {
+                            name.endsWith("-tiles.pmtiles") -> {
+                                val slug = name.removeSuffix("-tiles.pmtiles")
+                                if (!tilesMap.containsKey(slug)) tilesMap[slug] = Triple(url, size, updated)
+                            }
+                            name.endsWith("-routing.zip") -> {
+                                val slug = name.removeSuffix("-routing.zip")
+                                if (!routeMap.containsKey(slug)) routeMap[slug] = url to size
+                            }
                         }
                     }
                 }
