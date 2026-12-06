@@ -237,10 +237,18 @@ class OfflinePackManager(
 
     fun cancelDownload(slug: String) {
         activeJobs.remove(slug)?.cancel()
+        val mapReady = File(packsRoot, "$slug-tiles.pmtiles").let { it.exists() && it.length() > 1024 }
         updatePackState(slug) {
-            it.copy(downloading = false, progress = 0f, downloadedBytes = 0L, statusNote = "Paused (partial file kept for resume)")
+            it.copy(
+                downloaded = mapReady,
+                updateAvailable = mapReady,
+                downloading = false,
+                progress = if (mapReady) 1f else 0f,
+                downloadedBytes = 0L,
+                statusNote = if (mapReady) "Paused — tap amber Update to resume routing" else "Paused (partial file kept for resume)"
+            )
         }
-        _catalogueStatus.value = "Download paused. Tap Download again to resume where it left off."
+        _catalogueStatus.value = "Download paused. Tap Update or Download to resume where it left off."
     }
 
     suspend fun downloadPack(pack: OfflinePack, includeRouting: Boolean = true) = withContext(Dispatchers.IO) {
@@ -343,18 +351,20 @@ class OfflinePackManager(
             throw ce
         } catch (e: Exception) {
             val mapReady = File(packsRoot, "${pack.slug}-tiles.pmtiles").let { it.exists() && it.length() > 1024 }
+            val errShort = (e.message ?: e.javaClass.simpleName).take(48)
             updatePackState(pack.slug) {
                 it.copy(
                     downloaded = mapReady,
+                    updateAvailable = mapReady,
                     downloading = false,
                     progress = if (mapReady) 1f else 0f,
-                    statusNote = if (mapReady) "Map saved; tap Update to retry routing" else "Interrupted — tap Download to resume"
+                    statusNote = if (mapReady) "Routing paused ($errShort) — tap amber Update to resume" else "Paused ($errShort) — tap Download to resume"
                 )
             }
             _catalogueStatus.value = if (mapReady) {
-                "${pack.displayName} map tiles saved! Tap again to finish offline routing."
+                "${pack.displayName} map saved; routing paused ($errShort). Tap Update to resume."
             } else {
-                "Paused ${pack.displayName}: ${e.message ?: "connection dropped"}. Tap Download to resume."
+                "Paused ${pack.displayName}: $errShort. Tap Download to resume."
             }
             if (mapReady) pushOfflineManifestToWatch()
         }
@@ -425,7 +435,7 @@ class OfflinePackManager(
         onBytesWritten: (Long) -> Unit
     ) {
         var lastError: Exception? = null
-        for (attempt in 1..3) {
+        for (attempt in 1..5) {
             try {
                 var existing = if (dest.exists()) dest.length() else 0L
                 if (expectedSize > 0 && existing > expectedSize) {
@@ -438,11 +448,15 @@ class OfflinePackManager(
                 }
                 val reqBuilder = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "MonoBeam-Android/1.3")
+                    .header("User-Agent", "MonoBeam-Android/6.20")
                 if (existing > 0) {
                     reqBuilder.header("Range", "bytes=$existing-")
                 }
                 client.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (resp.code == 416) {
+                        dest.delete()
+                        error("Range reset (416), retrying")
+                    }
                     val isPartial = resp.code == 206
                     if (!resp.isSuccessful && resp.code != 206) {
                         error("HTTP ${resp.code}")
@@ -470,30 +484,35 @@ class OfflinePackManager(
                         }
                     }
                 }
+                if (expectedSize > 0 && dest.length() < expectedSize) {
+                    error("Incomplete (${dest.length() / (1024 * 1024)}/${expectedSize / (1024 * 1024)} MB)")
+                }
                 return
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 lastError = e
-                if (attempt < 3) delay(1500L * attempt)
+                if (attempt < 5) delay(1500L * attempt)
             }
         }
         throw lastError ?: IllegalStateException("Download failed")
     }
 
     private fun unzip(zipFile: File, targetDir: File) {
-        ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
+        java.util.zip.ZipFile(zipFile).use { zf ->
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
                 val outFile = File(targetDir, entry.name)
+                if (!outFile.canonicalPath.startsWith(targetDir.canonicalPath)) continue
                 if (entry.isDirectory) {
                     outFile.mkdirs()
                 } else {
                     outFile.parentFile?.mkdirs()
-                    FileOutputStream(outFile).use { fos -> zis.copyTo(fos) }
+                    zf.getInputStream(entry).use { input ->
+                        FileOutputStream(outFile).use { fos -> input.copyTo(fos, 64 * 1024) }
+                    }
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
         }
     }
