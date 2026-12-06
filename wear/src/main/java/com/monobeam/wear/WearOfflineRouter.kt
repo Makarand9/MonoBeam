@@ -6,7 +6,9 @@ import com.graphhopper.GraphHopper
 import com.graphhopper.GraphHopperConfig
 import com.graphhopper.config.CHProfile
 import com.graphhopper.config.Profile
-import com.graphhopper.util.GHUtility
+import com.graphhopper.routing.WeightingFactory
+import com.graphhopper.routing.weighting.TurnCostProvider
+import com.graphhopper.routing.weighting.custom.CustomWeighting
 import org.maplibre.android.geometry.LatLng
 import java.io.File
 import java.util.Locale
@@ -96,6 +98,54 @@ object WearOfflineRouter {
         return null
     }
 
+    private fun makeGraphProfile(name: String, jsonFile: String): Profile =
+        Profile(name).apply {
+            hints.remove("custom_model")
+            putHint("custom_model_files", arrayListOf(jsonFile))
+        }
+
+    private class WearAndroidGraphHopper : GraphHopper() {
+        override fun createWeightingFactory(): WeightingFactory {
+            val em = encodingManager
+            return WeightingFactory { profile, _, _ ->
+                val name = profile.name
+                val accessEnc = when (name) {
+                    "foot" -> em.getBooleanEncodedValue("foot_access")
+                    "bike" -> em.getBooleanEncodedValue("bike_access")
+                    else -> em.getBooleanEncodedValue("car_access")
+                }
+                val speedEnc = when (name) {
+                    "foot" -> em.getDecimalEncodedValue("foot_average_speed")
+                    "bike" -> em.getDecimalEncodedValue("bike_average_speed")
+                    else -> em.getDecimalEncodedValue("car_average_speed")
+                }
+                val priorityEnc = when (name) {
+                    "foot" -> if (em.hasEncodedValue("foot_priority")) em.getDecimalEncodedValue("foot_priority") else null
+                    "bike" -> if (em.hasEncodedValue("bike_priority")) em.getDecimalEncodedValue("bike_priority") else null
+                    else -> null
+                }
+                val distInfluence = if (name == "car") 90.0 / 1000.0 else 0.0
+                val maxSpeed = speedEnc.maxStorableDecimal
+                val maxPrio = priorityEnc?.maxStorableDecimal ?: 1.0
+                val params = CustomWeighting.Parameters(
+                    CustomWeighting.EdgeToDoubleMapping { edge, reverse ->
+                        val ok = if (reverse) edge.getReverse(accessEnc) else edge.get(accessEnc)
+                        if (!ok) 0.0 else if (reverse) edge.getReverse(speedEnc) else edge.get(speedEnc)
+                    },
+                    CustomWeighting.MaxCalc { maxSpeed },
+                    CustomWeighting.EdgeToDoubleMapping { edge, reverse ->
+                        val ok = if (reverse) edge.getReverse(accessEnc) else edge.get(accessEnc)
+                        if (!ok) 0.0 else if (priorityEnc == null) 1.0 else if (reverse) edge.getReverse(priorityEnc) else edge.get(priorityEnc)
+                    },
+                    CustomWeighting.MaxCalc { maxPrio },
+                    distInfluence,
+                    0.0
+                )
+                CustomWeighting(TurnCostProvider.NO_TURN_COST_PROVIDER, params)
+            }
+        }
+    }
+
     @Synchronized
     private fun getOrOpenHopper(dir: File): GraphHopper {
         if (cachedGhDir == dir.absolutePath && cachedGh != null) return cachedGh!!
@@ -110,13 +160,13 @@ object WearOfflineRouter {
             )
             .setProfiles(
                 listOf(
-                    Profile("car").setCustomModel(GHUtility.loadCustomModelFromJar("car.json")),
-                    Profile("bike").setCustomModel(GHUtility.loadCustomModelFromJar("bike.json")),
-                    Profile("foot").setCustomModel(GHUtility.loadCustomModelFromJar("foot.json"))
+                    makeGraphProfile("car", "car.json"),
+                    makeGraphProfile("bike", "bike.json"),
+                    makeGraphProfile("foot", "foot.json")
                 )
             )
             .setCHProfiles(listOf(CHProfile("car"), CHProfile("bike"), CHProfile("foot")))
-        val gh = GraphHopper().apply {
+        val gh = WearAndroidGraphHopper().apply {
             init(cfg)
             setAllowWrites(false)
             load()
