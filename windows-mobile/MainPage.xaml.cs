@@ -169,6 +169,11 @@ namespace MonoBeamW10M
             RootGrid.Background = new SolidColorBrush(bg);
             NativeMapHost.Background = new SolidColorBrush(bg);
             SearchBarPanel.Background = new SolidColorBrush(barBg);
+            if (DirectionsFabBtn != null)
+            {
+                DirectionsFabBtn.Background = new SolidColorBrush(_isDark ? Color.FromArgb(230, 20, 23, 29) : Color.FromArgb(240, 255, 255, 255));
+                DirectionsFabBtn.Foreground = new SolidColorBrush(_isDark ? Colors.White : Color.FromArgb(255, 20, 22, 25));
+            }
             SearchBox.Foreground = new SolidColorBrush(barFg);
             BottomNavBar.Background = new SolidColorBrush(barBg);
             var tabFg = new SolidColorBrush(barFg);

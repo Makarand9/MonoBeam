@@ -83,7 +83,7 @@
 
             <!-- Borderless #000000 Metro Nearby Quick-Search Pop-Up (8 Wear OS Categories, 15 km max) -->
             <Border x:Name="NearbyQuickSearchOverlay" Visibility="Collapsed" Background="#E6000000" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="18">
-                <Border VerticalAlignment="Center" Background="#000000" BorderThickness="1" BorderBrush="#26FFFFFF" Padding="16">
+                <Border VerticalAlignment="Center" Background="#000000" BorderThickness="0" Padding="16">
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
                             <Grid.ColumnDefinitions>

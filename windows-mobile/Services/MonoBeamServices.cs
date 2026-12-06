@@ -206,6 +206,40 @@ namespace MonoBeamW10M.Services
             if (results.Count == 0 && !string.IsNullOrWhiteSpace(query) && query.Trim().Length >= 2)
             {
                 string qLow = query.Trim().ToLowerInvariant();
+                var majorCities = new List<PlaceItem>
+                {
+                    new PlaceItem { Name = "Mumbai", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.0760, Lon = 72.8777 },
+                    new PlaceItem { Name = "Pune", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 18.5204, Lon = 73.8567 },
+                    new PlaceItem { Name = "Nagpur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 21.1458, Lon = 79.0882 },
+                    new PlaceItem { Name = "Nashik", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.9975, Lon = 73.7898 },
+                    new PlaceItem { Name = "Chhatrapati Sambhajinagar", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.8762, Lon = 75.3433 },
+                    new PlaceItem { Name = "Aurangabad", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.8762, Lon = 75.3433 },
+                    new PlaceItem { Name = "Jalgaon", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 21.0077, Lon = 75.5626 },
+                    new PlaceItem { Name = "Solapur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 17.6599, Lon = 75.9064 },
+                    new PlaceItem { Name = "Kolhapur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 16.7050, Lon = 74.2433 },
+                    new PlaceItem { Name = "Amravati", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 20.9320, Lon = 77.7523 },
+                    new PlaceItem { Name = "Bengaluru", Subtitle = "Offline \u00B7 Karnataka, India", Lat = 12.9716, Lon = 77.5946 },
+                    new PlaceItem { Name = "Hyderabad", Subtitle = "Offline \u00B7 Telangana, India", Lat = 17.3850, Lon = 78.4867 },
+                    new PlaceItem { Name = "Chennai", Subtitle = "Offline \u00B7 Tamil Nadu, India", Lat = 13.0827, Lon = 80.2707 },
+                    new PlaceItem { Name = "Kolkata", Subtitle = "Offline \u00B7 West Bengal, India", Lat = 22.5726, Lon = 88.3639 },
+                    new PlaceItem { Name = "New Delhi", Subtitle = "Offline \u00B7 Delhi, India", Lat = 28.6139, Lon = 77.2090 },
+                    new PlaceItem { Name = "Ahmedabad", Subtitle = "Offline \u00B7 Gujarat, India", Lat = 23.0225, Lon = 72.5714 },
+                    new PlaceItem { Name = "Surat", Subtitle = "Offline \u00B7 Gujarat, India", Lat = 21.1702, Lon = 72.8311 },
+                    new PlaceItem { Name = "Jaipur", Subtitle = "Offline \u00B7 Rajasthan, India", Lat = 26.9124, Lon = 75.7873 },
+                    new PlaceItem { Name = "Indore", Subtitle = "Offline \u00B7 Madhya Pradesh, India", Lat = 22.7196, Lon = 75.8577 },
+                    new PlaceItem { Name = "London", Subtitle = "Offline \u00B7 United Kingdom", Lat = 51.5074, Lon = -0.1278 },
+                    new PlaceItem { Name = "New York", Subtitle = "Offline \u00B7 United States", Lat = 40.7128, Lon = -74.0060 },
+                    new PlaceItem { Name = "Tokyo", Subtitle = "Offline \u00B7 Japan", Lat = 35.6762, Lon = 139.6503 },
+                    new PlaceItem { Name = "Paris", Subtitle = "Offline \u00B7 France", Lat = 48.8566, Lon = 2.3522 },
+                    new PlaceItem { Name = "Dubai", Subtitle = "Offline \u00B7 United Arab Emirates", Lat = 25.2048, Lon = 55.2708 },
+                    new PlaceItem { Name = "Singapore", Subtitle = "Offline \u00B7 Singapore", Lat = 1.3521, Lon = 103.8198 },
+                    new PlaceItem { Name = "Sydney", Subtitle = "Offline \u00B7 Australia", Lat = -33.8688, Lon = 151.2093 },
+                    new PlaceItem { Name = "Berlin", Subtitle = "Offline \u00B7 Germany", Lat = 52.5200, Lon = 13.4050 }
+                };
+                foreach (var mc in majorCities.Where(c => c.Name.ToLowerInvariant().Contains(qLow)).OrderBy(c => c.Name.ToLowerInvariant().StartsWith(qLow) ? 0 : 1))
+                {
+                    if (results.Count < 8) results.Add(mc);
+                }
                 try
                 {
                     string assetsDir = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets");
