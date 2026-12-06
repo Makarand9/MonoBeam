@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Windows.Data.Json;
@@ -242,6 +243,42 @@ namespace MonoBeamW10M.Services
                 }
                 try
                 {
+                    // 1. Stream EVERY downloaded full-OSM <slug>-places.gz (every town, village, taluka, POI, road!)
+                    try
+                    {
+                        string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                        if (Directory.Exists(pDir))
+                        {
+                            foreach (string gzFile in Directory.GetFiles(pDir, "*-places.gz"))
+                            {
+                                if (results.Count >= 10) break;
+                                using (FileStream fs = File.OpenRead(gzFile))
+                                using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+                                using (StreamReader sr = new StreamReader(gz))
+                                {
+                                    string line;
+                                    while ((line = sr.ReadLine()) != null)
+                                    {
+                                        if (results.Count >= 10) break;
+                                        int b1 = line.IndexOf('|');
+                                        if (b1 <= 0) continue;
+                                        string nm = line.Substring(0, b1);
+                                        if (nm.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                        string[] p = line.Split('|');
+                                        if (p.Length < 4) continue;
+                                        double plat, plon;
+                                        if (double.TryParse(p[2], NumberStyles.Any, CultureInfo.InvariantCulture, out plat) &&
+                                            double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out plon))
+                                        {
+                                            if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                                results.Add(new PlaceItem { Name = nm, Subtitle = "Offline · " + p[1], Lat = plat, Lon = plon });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
                     string assetsDir = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets");
                     string indPath = Path.Combine(assetsDir, "india_districts.csv");
                     if (File.Exists(indPath))
@@ -568,6 +605,26 @@ namespace MonoBeamW10M.Services
                     }
                 }
                 catch { }
+                // Also grab full-OSM <slug>-places.gz offline search index (~2-4 MB)
+                try
+                {
+                    string pUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-places.gz";
+                    using (HttpResponseMessage pResp = await _http.GetAsync(pUrl, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        if (pResp.IsSuccessStatusCode)
+                        {
+                            string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                            Directory.CreateDirectory(pDir);
+                            string pPath = Path.Combine(pDir, item.Slug + "-places.gz");
+                            using (Stream ps = await pResp.Content.ReadAsStreamAsync())
+                            using (FileStream fs = File.Create(pPath))
+                            {
+                                await ps.CopyToAsync(fs);
+                            }
+                        }
+                    }
+                }
+                catch { }
                 item.IsDownloaded = true;
                 return true;
             }
@@ -577,7 +634,7 @@ namespace MonoBeamW10M.Services
         public async Task<List<PlaceItem>> SearchNearbyTomTomAsync(string category, double lat, double lon, string tomTomKey)
         {
             var results = new List<PlaceItem>();
-            if (string.IsNullOrWhiteSpace(tomTomKey)) return results;
+            if (!string.IsNullOrWhiteSpace(tomTomKey))
             try
             {
                 string cat = (category ?? "restaurants").Trim().ToLowerInvariant();
@@ -621,6 +678,63 @@ namespace MonoBeamW10M.Services
                 }
             }
             catch { }
+            if (results.Count == 0)
+            {
+                try
+                {
+                    string catLow = (category ?? "restaurants").Trim().ToLowerInvariant();
+                    string[] wants;
+                    if (catLow == "restaurants" || catLow == "restaurant") wants = new[] { "restaurant" };
+                    else if (catLow == "petrol" || catLow == "fuel" || catLow == "gas") wants = new[] { "petrol" };
+                    else if (catLow == "hotels" || catLow == "hotel") wants = new[] { "hotel" };
+                    else if (catLow == "groceries" || catLow == "grocery") wants = new[] { "groceries", "mall" };
+                    else if (catLow == "coffee" || catLow == "cafe") wants = new[] { "coffee" };
+                    else if (catLow == "restrooms" || catLow == "toilets") wants = new[] { "restroom" };
+                    else if (catLow == "parking") wants = new[] { "parking" };
+                    else if (catLow == "parks" || catLow == "park") wants = new[] { "park" };
+                    else if (catLow == "atm") wants = new[] { "atm" };
+                    else if (catLow == "transit") wants = new[] { "transit", "airport" };
+                    else wants = new[] { catLow };
+
+                    string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                    if (Directory.Exists(pDir))
+                    {
+                        var found = new List<Tuple<double, PlaceItem>>();
+                        foreach (string gzFile in Directory.GetFiles(pDir, "*-places.gz"))
+                        {
+                            using (FileStream fs = File.OpenRead(gzFile))
+                            using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+                            using (StreamReader sr = new StreamReader(gz))
+                            {
+                                string line;
+                                while ((line = sr.ReadLine()) != null)
+                                {
+                                    string[] p = line.Split('|');
+                                    if (p.Length < 4) continue;
+                                    string c = p[1].ToLowerInvariant();
+                                    bool ok = false;
+                                    for (int wi = 0; wi < wants.Length; wi++) { if (c.IndexOf(wants[wi], StringComparison.OrdinalIgnoreCase) >= 0) { ok = true; break; } }
+                                    if (!ok) continue;
+                                    double plat, plon;
+                                    if (!double.TryParse(p[2], NumberStyles.Any, CultureInfo.InvariantCulture, out plat)) continue;
+                                    if (!double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out plon)) continue;
+                                    if (Math.Abs(plat - lat) > 0.16 || Math.Abs(plon - lon) > 0.16) continue;
+                                    double dM = HaversineMeters(lat, lon, plat, plon);
+                                    if (dM > 15000.0) continue;
+                                    string dTxt = dM < 1000.0 ? ((int)dM + " m away") : ((dM / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " km away");
+                                    found.Add(Tuple.Create(dM, new PlaceItem { Name = p[0], Subtitle = "Offline " + p[1] + " · " + dTxt, Lat = plat, Lon = plon }));
+                                }
+                            }
+                        }
+                        foreach (var item in found.OrderBy(t => t.Item1).Take(8))
+                        {
+                            if (!results.Any(x => string.Equals(x.Name, item.Item2.Name, StringComparison.OrdinalIgnoreCase)))
+                                results.Add(item.Item2);
+                        }
+                    }
+                }
+                catch { }
+            }
             return results;
         }
 
