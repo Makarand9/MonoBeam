@@ -81,8 +81,25 @@ class OfflinePackManager(
         _loadingCatalogue.value = true
         _catalogueStatus.value = "Checking available offline maps — just a moment"
         try {
-            val tilesMap = mutableMapOf<String, Triple<String, Long, String>>()
-            val routeMap = mutableMapOf<String, Pair<String, Long>>()
+            val baseDl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs"
+            val tilesMap = mutableMapOf(
+                "maharashtra" to Triple("$baseDl/maharashtra-tiles.pmtiles", 229878887L, "2026-12-05"),
+                "india-west" to Triple("$baseDl/india-west-tiles.pmtiles", 300893724L, "2026-12-05"),
+                "india-south" to Triple("$baseDl/india-south-tiles.pmtiles", 661252916L, "2026-12-05"),
+                "india-north" to Triple("$baseDl/india-north-tiles.pmtiles", 365492957L, "2026-12-05"),
+                "india-central" to Triple("$baseDl/india-central-tiles.pmtiles", 455972876L, "2026-12-05"),
+                "india-east" to Triple("$baseDl/india-east-tiles.pmtiles", 272565224L, "2026-12-05"),
+                "india-northeast" to Triple("$baseDl/india-northeast-tiles.pmtiles", 130599732L, "2026-12-06")
+            )
+            val routeMap = mutableMapOf(
+                "maharashtra" to ("$baseDl/maharashtra-routing.zip" to 190247202L),
+                "india-west" to ("$baseDl/india-west-routing.zip" to 296837825L),
+                "india-south" to ("$baseDl/india-south-routing.zip" to 625842877L),
+                "india-north" to ("$baseDl/india-north-routing.zip" to 387917773L),
+                "india-central" to ("$baseDl/india-central-routing.zip" to 434208586L),
+                "india-east" to ("$baseDl/india-east-routing.zip" to 311854438L),
+                "india-northeast" to ("$baseDl/india-northeast-routing.zip" to 73634829L)
+            )
             val releaseUrls = listOf(
                 "https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs",
                 "https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs"
@@ -108,11 +125,11 @@ class OfflinePackManager(
                         when {
                             name.endsWith("-tiles.pmtiles") -> {
                                 val slug = name.removeSuffix("-tiles.pmtiles")
-                                if (!tilesMap.containsKey(slug)) tilesMap[slug] = Triple(url, size, updated)
+                                if (relUrl.contains("/MonoBeam/") || !tilesMap.containsKey(slug)) tilesMap[slug] = Triple(url, size, updated)
                             }
                             name.endsWith("-routing.zip") -> {
                                 val slug = name.removeSuffix("-routing.zip")
-                                if (!routeMap.containsKey(slug)) routeMap[slug] = url to size
+                                if (relUrl.contains("/MonoBeam/") || !routeMap.containsKey(slug)) routeMap[slug] = url to size
                             }
                         }
                     }
@@ -253,21 +270,34 @@ class OfflinePackManager(
         try {
             val tilesFile = File(packsRoot, "${pack.slug}-tiles.pmtiles")
             val tmpTiles = File(packsRoot, "${pack.slug}-tiles.tmp")
-            var downloadedSoFar = 0L
+            val tilesAlreadyComplete = tilesFile.exists() && pack.tilesSizeBytes > 1024L &&
+                kotlin.math.abs(tilesFile.length() - pack.tilesSizeBytes) <= 4096L
+            var downloadedSoFar = if (tilesAlreadyComplete) pack.tilesSizeBytes else 0L
 
-            streamToFileResumable(pack.tilesUrl, tmpTiles, pack.tilesSizeBytes) { fileBytes ->
-                downloadedSoFar = fileBytes
+            if (!tilesAlreadyComplete) {
+                streamToFileResumable(pack.tilesUrl, tmpTiles, pack.tilesSizeBytes) { fileBytes ->
+                    downloadedSoFar = fileBytes
+                    updatePackState(pack.slug) {
+                        it.copy(
+                            downloadedBytes = downloadedSoFar,
+                            totalDownloadBytes = totalExpected,
+                            progress = (downloadedSoFar.toFloat() / totalExpected).coerceIn(0.01f, if (wantRouting) 0.68f else 0.98f),
+                            statusNote = "Map tiles"
+                        )
+                    }
+                }
+                if (tilesFile.exists()) tilesFile.delete()
+                tmpTiles.renameTo(tilesFile)
+            } else {
                 updatePackState(pack.slug) {
                     it.copy(
-                        downloadedBytes = downloadedSoFar,
+                        downloadedBytes = pack.tilesSizeBytes,
                         totalDownloadBytes = totalExpected,
-                        progress = (downloadedSoFar.toFloat() / totalExpected).coerceIn(0.01f, if (wantRouting) 0.68f else 0.98f),
-                        statusNote = "Map tiles"
+                        progress = if (wantRouting) 0.68f else 0.98f,
+                        statusNote = "Map tiles already saved"
                     )
                 }
             }
-            if (tilesFile.exists()) tilesFile.delete()
-            tmpTiles.renameTo(tilesFile)
             store.setPackUpdatedAt(pack.slug, pack.updatedAt)
 
             if (wantRouting && pack.routingUrl.isNullOrBlank()) {
