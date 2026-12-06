@@ -13,8 +13,13 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 class WearAudio(private val context: Context) : TextToSpeech.OnInitListener {
+    companion object {
+        private const val GOOGLE_TTS_ENGINE = "com.google.android.tts"
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var tts: TextToSpeech? = TextToSpeech(context, this)
+    private var triedFallback = false
+    private var tts: TextToSpeech? = TextToSpeech(context, this, GOOGLE_TTS_ENGINE)
     private var ttsReady = false
     private var pendingJob: Job? = null
 
@@ -38,9 +43,19 @@ class WearAudio(private val context: Context) : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
+            tts?.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             tts?.language = Locale.getDefault()
             tts?.setSpeechRate(0.96f)
             ttsReady = true
+        } else if (!triedFallback) {
+            triedFallback = true
+            runCatching { tts?.shutdown() }
+            tts = TextToSpeech(context, this)
         }
     }
 

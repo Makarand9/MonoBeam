@@ -324,6 +324,8 @@ private fun WearMonoBeamRoot(
         }
     }
 
+    var travelMode by remember { mutableStateOf(prefs.getString("watch_travel_mode", "drive") ?: "drive") }
+
     fun navigateToQuery(query: String) {
         screen = WatchScreen.MAP
         watchBannerText = "Searching $query..."
@@ -337,7 +339,7 @@ private fun WearMonoBeamRoot(
 
                 val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                 val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest.second, ttKey, context)
+                val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest.second, ttKey, context, travelMode)
                 recentPlaces = saveWatchRecentPlace(prefs, dest.first, dest.second.latitude, dest.second.longitude)
                 val routeList = pts.ifEmpty { listOf(origin, dest.second) }
                 watchRoutePts = routeList
@@ -445,7 +447,7 @@ private fun WearMonoBeamRoot(
                             watchBannerText = "Routing to $label..."
                             val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                             val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                            val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest, ttKey, context)
+                            val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest, ttKey, context, travelMode)
                             if (pts.size >= 3) watchRoutePts = pts
                             val newSid = java.util.UUID.randomUUID().toString()
                             val estSec = realDurSec.coerceAtLeast(60.0)
@@ -561,6 +563,35 @@ private fun WearMonoBeamRoot(
                         }
                     }
 
+                    // Travel mode selector (drive / bike / walk — works both online & offline!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("drive", "bike", "walk").forEach { m ->
+                            val selected = travelMode == m
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(30.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) Color.White else Color(0xFF1A1D22))
+                                    .clickable {
+                                        travelMode = m
+                                        prefs.edit().putString("watch_travel_mode", m).apply()
+                                    }
+                            ) {
+                                Text(
+                                    m,
+                                    color = if (selected) Color.Black else Color(0xFF9FA6B0),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Light
+                                )
+                            }
+                        }
+                    }
+
                     // Single unified Recents section (zero duplicates, 1-tap delete + auto-syncs to Phone!)
                     Text("Recents", color = Color(0xFF9FA6B0), fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
                     if (recentPlaces.isEmpty() && recents.isEmpty()) {
@@ -573,7 +604,7 @@ private fun WearMonoBeamRoot(
                                         watchBannerText = "Routing to ${rp.first}..."
                                         val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                                         val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                                        val (pts, realDurSec) = routeOnWatchWithEta(http, origin, rp.second, ttKey, context)
+                                        val (pts, realDurSec) = routeOnWatchWithEta(http, origin, rp.second, ttKey, context, travelMode)
                                         if (pts.size >= 3) watchRoutePts = pts
                                         val newSid = java.util.UUID.randomUUID().toString()
                                         val estSec = realDurSec.coerceAtLeast(60.0)
@@ -1859,11 +1890,19 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
 }
 
 
-private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String, context: Context? = null): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
+private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String, context: Context? = null, mode: String = "drive"): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
+    val m = mode.lowercase(Locale.US)
+    val ttMode = when (m) {
+        "walk" -> "pedestrian"
+        "bike" -> "motorcycle"
+        else -> "car"
+    }
+    val osrmProfile = if (m == "walk") "foot" else "driving"
+    val fallbackSpd = if (m == "walk") 1.4 else if (m == "bike") 10.0 else 11.0
     if (tomTomKey.isNotBlank()) {
         val tt = runCatching {
-            val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=car&traffic=true&key=$tomTomKey"
-            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.15").build()).execute().use { it.body?.string().orEmpty() }
+            val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=$ttMode&traffic=true&key=$tomTomKey"
+            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.26").build()).execute().use { it.body?.string().orEmpty() }
             val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
             val durSec = r0.getJSONObject("summary").optDouble("travelTimeInSeconds", 0.0)
             val ptsArr = r0.getJSONArray("legs").getJSONObject(0).getJSONArray("points")
@@ -1877,10 +1916,11 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
         if (tt != null) return@withContext tt
     }
     runCatching {
-        val url = "https://router.project-osrm.org/route/v1/driving/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson"
-        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.15").build()).execute().use { it.body?.string().orEmpty() }
+        val url = "https://router.project-osrm.org/route/v1/$osrmProfile/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson"
+        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.26").build()).execute().use { it.body?.string().orEmpty() }
         val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
-        val durSec = r0.optDouble("duration", (from.distanceTo(to) / 11.0).coerceAtLeast(60.0))
+        val rawDur = r0.optDouble("duration", (from.distanceTo(to) / fallbackSpd).coerceAtLeast(60.0))
+        val durSec = if (m == "bike") rawDur * 1.15 else rawDur
         val coords = r0.getJSONObject("geometry").getJSONArray("coordinates")
         val pts = ArrayList<LatLng>(coords.length())
         for (i in 0 until coords.length()) {
@@ -1889,8 +1929,8 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
         }
         pts to durSec.coerceAtLeast(60.0)
     }.getOrElse {
-        val offline = if (context != null) WearOfflineRouter.tryRouteOffline(context, from, to) else null
-        offline ?: (emptyList<LatLng>() to (from.distanceTo(to) / 11.0).coerceAtLeast(60.0))
+        val offline = if (context != null) WearOfflineRouter.tryRouteOffline(context, from, to, m) else null
+        offline ?: (emptyList<LatLng>() to (from.distanceTo(to) / fallbackSpd).coerceAtLeast(60.0))
     }
 }
 

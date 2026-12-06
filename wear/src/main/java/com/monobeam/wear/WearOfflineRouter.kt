@@ -36,27 +36,28 @@ object WearOfflineRouter {
     fun unzipRouting(zipFile: File, targetDir: File) {
         if (targetDir.exists()) targetDir.deleteRecursively()
         targetDir.mkdirs()
-        ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
+        java.util.zip.ZipFile(zipFile).use { zf ->
+            val entries = zf.entries()
+            while (entries.hasMoreElements()) {
+                val entry = entries.nextElement()
                 val outFile = File(targetDir, entry.name)
-                if (outFile.canonicalPath.startsWith(targetDir.canonicalPath)) {
-                    if (entry.isDirectory) {
-                        outFile.mkdirs()
-                    } else {
-                        outFile.parentFile?.mkdirs()
-                        outFile.outputStream().use { zis.copyTo(it) }
+                if (!outFile.canonicalPath.startsWith(targetDir.canonicalPath)) continue
+                if (entry.isDirectory) {
+                    outFile.mkdirs()
+                } else {
+                    outFile.parentFile?.mkdirs()
+                    zf.getInputStream(entry).use { input ->
+                        outFile.outputStream().use { fos -> input.copyTo(fos, 64 * 1024) }
                     }
                 }
-                zis.closeEntry()
-                entry = zis.nextEntry
             }
         }
     }
 
-    fun tryRouteOffline(context: Context, from: LatLng, to: LatLng): Pair<List<LatLng>, Double>? {
-        // 1. Try GraphHopper 9.1 MMAP first (identical to Android!)
-        tryGraphHopperMmap(context, from, to)?.let { return it }
+    fun tryRouteOffline(context: Context, from: LatLng, to: LatLng, mode: String = "drive"): Pair<List<LatLng>, Double>? {
+        val m = mode.lowercase(Locale.US)
+        // 1. Try GraphHopper 9.1 MMAP first (drive = car, bike = motorized car*1.15, walk = foot!)
+        tryGraphHopperMmap(context, from, to, m)?.let { return it }
 
         // 2. Fallback: Streaming hierarchical A* corridor router
         val dir = WatchOfflineDownloader.packsDir(context)
@@ -72,12 +73,21 @@ object WearOfflineRouter {
 
         for (gf in graphs) {
             val res = runCatching { routeInFile(gf, from, to, cMinLat, cMaxLat, cMinLon, cMaxLon, tripKm) }.getOrNull()
-            if (res != null && res.first.size >= 3) return res
+            if (res != null && res.first.size >= 3) {
+                val adjSec = when (m) {
+                    "walk" -> (res.second * 9.0).coerceAtLeast(60.0)
+                    "bike" -> (res.second * 1.15).coerceAtLeast(60.0)
+                    else -> res.second
+                }
+                return res.first to adjSec
+            }
         }
         return null
     }
 
-    private fun tryGraphHopperMmap(context: Context, from: LatLng, to: LatLng): Pair<List<LatLng>, Double>? {
+    private fun tryGraphHopperMmap(context: Context, from: LatLng, to: LatLng, mode: String = "drive"): Pair<List<LatLng>, Double>? {
+        val profileName = if (mode == "walk") "foot" else "car"
+        val etaScale = if (mode == "bike") 1.15 else 1.0
         val dir = WatchOfflineDownloader.packsDir(context)
         val rDirs = dir.listFiles()?.filter { it.isDirectory && it.name.endsWith("-routing") } ?: return null
         for (rd in rDirs) {
@@ -85,13 +95,13 @@ object WearOfflineRouter {
             else rd.listFiles()?.firstOrNull { it.isDirectory && File(it, "properties").exists() } ?: continue
             val res = runCatching {
                 val gh = getOrOpenHopper(gDir)
-                val rsp = gh.route(GHRequest(from.latitude, from.longitude, to.latitude, to.longitude).setProfile("car").setLocale(Locale.ENGLISH))
+                val rsp = gh.route(GHRequest(from.latitude, from.longitude, to.latitude, to.longitude).setProfile(profileName).setLocale(Locale.ENGLISH))
                 if (rsp.hasErrors()) return@runCatching null
                 val best = rsp.best
                 val pl = best.points
                 val pts = ArrayList<LatLng>(pl.size())
                 for (i in 0 until pl.size()) pts.add(LatLng(pl.getLat(i), pl.getLon(i)))
-                if (pts.size >= 3) pts to (best.time / 1000.0).coerceAtLeast(60.0) else null
+                if (pts.size >= 3) pts to ((best.time / 1000.0) * etaScale).coerceAtLeast(60.0) else null
             }.getOrNull()
             if (res != null) return res
         }
