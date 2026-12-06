@@ -200,7 +200,19 @@ object WatchOfflineDownloader {
                 }
                 if (dest.exists()) dest.delete()
                 tmp.renameTo(dest)
-                // Also grab compact road graph for standalone on-watch offline routing!
+                // Grab GraphHopper 9.1 routing pack for identical Android-grade on-watch offline routing (if storage allows)
+                runCatching {
+                    val rUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-routing.zip"
+                    val rTmp = File(dir, "${pack.slug}-routing.zip.tmp")
+                    if (freeSpaceMb(context) > 450L) {
+                        downloadResumable(rUrl, rTmp, 0L) {}
+                        if (rTmp.exists() && rTmp.length() > 1024L) {
+                            WearOfflineRouter.unzipRouting(rTmp, WearOfflineRouter.routingDir(context, pack.slug))
+                            rTmp.delete()
+                        }
+                    }
+                }
+                // Also grab compact road graph as lightweight backup!
                 runCatching {
                     val gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-w10m-graph.txt"
                     val gTmp = File(dir, "${pack.slug}-graph.tmp")

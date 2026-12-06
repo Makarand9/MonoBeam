@@ -1,38 +1,129 @@
 package com.monobeam.wear
 
 import android.content.Context
+import com.graphhopper.GHRequest
+import com.graphhopper.GraphHopper
+import com.graphhopper.GraphHopperConfig
+import com.graphhopper.config.CHProfile
+import com.graphhopper.config.Profile
+import com.graphhopper.util.GHUtility
 import org.maplibre.android.geometry.LatLng
 import java.io.File
+import java.util.Locale
 import java.util.PriorityQueue
+import java.util.zip.ZipInputStream
 import kotlin.math.*
 
 /**
- * Lightweight, memory-safe standalone offline A* road router for Wear OS.
- * Streams only roads inside a padded corridor around (from -> to) from any downloaded
- * <slug>-graph.txt file in WatchOfflineDownloader.packsDir(context).
+ * Full on-watch offline routing engine for Wear OS:
+ * 1) Primary: GraphHopper 9.1 MMAP (< 15 MB Java heap, identical to Android!) over <slug>-routing/
+ * 2) Fallback: Streaming hierarchical A* corridor router over <slug>-graph.txt
  */
 object WearOfflineRouter {
     private data class Edge(val to: Int, val distM: Double, val costSec: Double)
 
+    @Volatile private var cachedGhDir: String? = null
+    @Volatile private var cachedGh: GraphHopper? = null
+
     fun graphFile(context: Context, slug: String): File =
         File(WatchOfflineDownloader.packsDir(context), "$slug-graph.txt")
 
+    fun routingDir(context: Context, slug: String): File =
+        File(WatchOfflineDownloader.packsDir(context), "$slug-routing")
+
+    fun unzipRouting(zipFile: File, targetDir: File) {
+        if (targetDir.exists()) targetDir.deleteRecursively()
+        targetDir.mkdirs()
+        ZipInputStream(zipFile.inputStream().buffered()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val outFile = File(targetDir, entry.name)
+                if (outFile.canonicalPath.startsWith(targetDir.canonicalPath)) {
+                    if (entry.isDirectory) {
+                        outFile.mkdirs()
+                    } else {
+                        outFile.parentFile?.mkdirs()
+                        outFile.outputStream().use { zis.copyTo(it) }
+                    }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+    }
+
     fun tryRouteOffline(context: Context, from: LatLng, to: LatLng): Pair<List<LatLng>, Double>? {
+        // 1. Try GraphHopper 9.1 MMAP first (identical to Android!)
+        tryGraphHopperMmap(context, from, to)?.let { return it }
+
+        // 2. Fallback: Streaming hierarchical A* corridor router
         val dir = WatchOfflineDownloader.packsDir(context)
         val graphs = dir.listFiles()?.filter { it.name.endsWith("-graph.txt") && it.length() > 512L } ?: return null
         if (graphs.isEmpty()) return null
 
-        val pad = 0.25
+        val tripKm = haversineM(from.latitude, from.longitude, to.latitude, to.longitude) / 1000.0
+        val pad = if (tripKm < 100.0) 0.25 else 0.45
         val cMinLat = min(from.latitude, to.latitude) - pad
         val cMaxLat = max(from.latitude, to.latitude) + pad
         val cMinLon = min(from.longitude, to.longitude) - pad
         val cMaxLon = max(from.longitude, to.longitude) + pad
 
         for (gf in graphs) {
-            val res = runCatching { routeInFile(gf, from, to, cMinLat, cMaxLat, cMinLon, cMaxLon) }.getOrNull()
+            val res = runCatching { routeInFile(gf, from, to, cMinLat, cMaxLat, cMinLon, cMaxLon, tripKm) }.getOrNull()
             if (res != null && res.first.size >= 3) return res
         }
         return null
+    }
+
+    private fun tryGraphHopperMmap(context: Context, from: LatLng, to: LatLng): Pair<List<LatLng>, Double>? {
+        val dir = WatchOfflineDownloader.packsDir(context)
+        val rDirs = dir.listFiles()?.filter { it.isDirectory && it.name.endsWith("-routing") } ?: return null
+        for (rd in rDirs) {
+            val gDir = if (File(rd, "properties").exists()) rd
+            else rd.listFiles()?.firstOrNull { it.isDirectory && File(it, "properties").exists() } ?: continue
+            val res = runCatching {
+                val gh = getOrOpenHopper(gDir)
+                val rsp = gh.route(GHRequest(from.latitude, from.longitude, to.latitude, to.longitude).setProfile("car").setLocale(Locale.ENGLISH))
+                if (rsp.hasErrors()) return@runCatching null
+                val best = rsp.best
+                val pl = best.points
+                val pts = ArrayList<LatLng>(pl.size())
+                for (i in 0 until pl.size()) pts.add(LatLng(pl.getLat(i), pl.getLon(i)))
+                if (pts.size >= 3) pts to (best.time / 1000.0).coerceAtLeast(60.0) else null
+            }.getOrNull()
+            if (res != null) return res
+        }
+        return null
+    }
+
+    @Synchronized
+    private fun getOrOpenHopper(dir: File): GraphHopper {
+        if (cachedGhDir == dir.absolutePath && cachedGh != null) return cachedGh!!
+        cachedGh?.close()
+        val cfg = GraphHopperConfig()
+            .putObject("graph.location", dir.absolutePath)
+            .putObject("graph.dataaccess.default_type", "MMAP")
+            .putObject("import.osm.ignored_highways", "")
+            .putObject(
+                "graph.encoded_values",
+                "car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout"
+            )
+            .setProfiles(
+                listOf(
+                    Profile("car").setCustomModel(GHUtility.loadCustomModelFromJar("car.json")),
+                    Profile("bike").setCustomModel(GHUtility.loadCustomModelFromJar("bike.json")),
+                    Profile("foot").setCustomModel(GHUtility.loadCustomModelFromJar("foot.json"))
+                )
+            )
+            .setCHProfiles(listOf(CHProfile("car"), CHProfile("bike"), CHProfile("foot")))
+        val gh = GraphHopper().apply {
+            init(cfg)
+            setAllowWrites(false)
+            load()
+        }
+        cachedGh = gh
+        cachedGhDir = dir.absolutePath
+        return gh
     }
 
     private fun routeInFile(
@@ -42,7 +133,8 @@ object WearOfflineRouter {
         cMinLat: Double,
         cMaxLat: Double,
         cMinLon: Double,
-        cMaxLon: Double
+        cMaxLon: Double,
+        tripKm: Double
     ): Pair<List<LatLng>, Double>? {
         val nodeIndex = HashMap<Long, Int>(4096)
         val nodeLat = ArrayList<Double>(4096)
@@ -50,7 +142,7 @@ object WearOfflineRouter {
         val adj = ArrayList<MutableList<Edge>>(4096)
 
         fun getOrAdd(lat: Double, lon: Double): Int {
-            val qLat = (lat * 2000.0).roundToLong() // ~55m snap grid keeps watch RAM tiny
+            val qLat = (lat * 2000.0).roundToLong()
             val qLon = (lon * 2000.0).roundToLong()
             val key = (qLat shl 32) xor (qLon and 0xFFFFFFFFL)
             nodeIndex[key]?.let { return it }
@@ -99,12 +191,16 @@ object WearOfflineRouter {
                 }
                 val ptsRaw = p[3].split(';')
                 if (ptsRaw.size < 2) continue
-                // Quick corridor reject on first point
                 val p0 = ptsRaw[0].split(',')
                 if (p0.size < 2) continue
                 val lat0 = p0[0].toDoubleOrNull() ?: continue
                 val lon0 = p0[1].toDoubleOrNull() ?: continue
                 if (lat0 < cMinLat || lat0 > cMaxLat || lon0 < cMinLon || lon0 > cMaxLon) continue
+                if (tripKm > 25.0 && hw == "tertiary") {
+                    val nearStart = abs(lat0 - from.latitude) < 0.14 && abs(lon0 - from.longitude) < 0.14
+                    val nearEnd = abs(lat0 - to.latitude) < 0.14 && abs(lon0 - to.longitude) < 0.14
+                    if (!nearStart && !nearEnd) continue
+                }
 
                 var prevId = getOrAdd(lat0, lon0)
                 var prevLat = lat0
@@ -125,7 +221,6 @@ object WearOfflineRouter {
                         prevLon = lo
                     }
                 }
-                if (nodeLat.size > 45_000) break
             }
         }
         if (!bboxOk || nodeLat.size < 3) return null

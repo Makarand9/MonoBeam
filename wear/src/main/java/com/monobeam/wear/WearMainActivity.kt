@@ -1816,6 +1816,24 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
         val qLow = query.trim().lowercase()
         var foundOffline: Pair<String, LatLng>? = null
         if (qLow.length >= 2) {
+            val majorCities = listOf(
+                "Mumbai" to LatLng(19.0760, 72.8777), "Pune" to LatLng(18.5204, 73.8567),
+                "Nagpur" to LatLng(21.1458, 79.0882), "Nashik" to LatLng(19.9975, 73.7898),
+                "Chhatrapati Sambhajinagar" to LatLng(19.8762, 75.3433), "Aurangabad" to LatLng(19.8762, 75.3433),
+                "Jalgaon" to LatLng(21.0077, 75.5626), "Solapur" to LatLng(17.6599, 75.9064),
+                "Kolhapur" to LatLng(16.7050, 74.2433), "Amravati" to LatLng(20.9320, 77.7523),
+                "Bengaluru" to LatLng(12.9716, 77.5946), "Hyderabad" to LatLng(17.3850, 78.4867),
+                "Chennai" to LatLng(13.0827, 80.2707), "Kolkata" to LatLng(22.5726, 88.3639),
+                "New Delhi" to LatLng(28.6139, 77.2090), "Ahmedabad" to LatLng(23.0225, 72.5714),
+                "Surat" to LatLng(21.1702, 72.8311), "Jaipur" to LatLng(26.9124, 75.7873),
+                "London" to LatLng(51.5074, -0.1278), "New York" to LatLng(40.7128, -74.0060),
+                "Tokyo" to LatLng(35.6762, 139.6503), "Paris" to LatLng(48.8566, 2.3522),
+                "Dubai" to LatLng(25.2048, 55.2708), "Singapore" to LatLng(1.3521, 103.8198),
+                "Sydney" to LatLng(-33.8688, 151.2093), "Berlin" to LatLng(52.5200, 13.4050)
+            )
+            foundOffline = majorCities.firstOrNull { it.first.lowercase() == qLow }
+                ?: majorCities.firstOrNull { it.first.lowercase().startsWith(qLow) }
+                ?: majorCities.firstOrNull { it.first.lowercase().contains(qLow) }
             for (asset in listOf("india_districts.csv", "world_countries.csv")) {
                 if (foundOffline != null) break
                 foundOffline = runCatching {

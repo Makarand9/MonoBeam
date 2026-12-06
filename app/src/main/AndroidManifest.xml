@@ -23,6 +23,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
+        android:largeHeap="true"
         android:name=".MonoBeamApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"

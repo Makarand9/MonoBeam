@@ -2,6 +2,7 @@ package com.monobeam.app.routing
 
 import com.graphhopper.GHRequest
 import com.graphhopper.GraphHopper
+import com.graphhopper.GraphHopperConfig
 import com.graphhopper.config.CHProfile
 import com.graphhopper.config.Profile
 import com.graphhopper.util.GHUtility
@@ -118,45 +119,66 @@ class MonoBeamRouter(
         if (osrm != null) return@withContext osrm to warning
 
         null to if (packManager.hasAnyDownloadedPack()) {
-            "Offline road routing isn't ready for this area yet — open Offline Maps while online once so it finishes grabbing the road graph."
+            (lastOfflineError ?: "Offline road routing isn't ready for this area yet — open Offline Maps while online to download it.")
         } else {
             "Couldn't find a route right now. Download an offline map or check your connection."
         }
     }
 
+    @Volatile
+    private var lastOfflineError: String? = null
+
     private fun tryOfflineGraphHopper(from: LatLon, to: LatLon, mode: TravelMode): NavRoute? {
+        lastOfflineError = null
+        // GraphHopper's built-in "bike" is a 17 km/h bicycle; use motorized "car" graph for Indian two-wheelers!
         val profileName = when (mode) {
             TravelMode.DRIVE -> "car"
-            TravelMode.BIKE -> "bike"
+            TravelMode.BIKE -> "car"
             TravelMode.WALK -> "foot"
         }
-        for (dir in packManager.activeRoutingDirs()) {
-            val graphDir = findGraphDir(dir) ?: continue
-            val route = runCatching {
+        val dirs = packManager.activeRoutingDirs()
+        if (dirs.isEmpty()) {
+            lastOfflineError = "No offline routing graph downloaded yet — open Offline Maps while online and tap Update on your state."
+            return null
+        }
+        for (dir in dirs) {
+            val graphDir = findGraphDir(dir)
+            if (graphDir == null) {
+                lastOfflineError = "Offline routing folder is empty — delete & re-download your state in Offline Maps."
+                continue
+            }
+            val route = try {
                 val hopper = getOrOpenHopper(graphDir)
                 val req = GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile(profileName).setLocale(Locale.ENGLISH)
                 val rsp = hopper.route(req)
-                if (rsp.hasErrors()) return@runCatching null
-                val path = rsp.best
-                val pl = path.points
-                val pts = (0 until pl.size()).map { i -> LatLon(pl.getLat(i), pl.getLon(i)) }
-                val steps = path.instructions.map { inst ->
-                    val firstPt = if (inst.points.size() > 0) LatLon(inst.points.getLat(0), inst.points.getLon(0)) else to
-                    val mType = if (inst.sign == 4) "arrive" else "turn"
-                    val mod = signToModifier(inst.sign)
-                    val road = inst.name.orEmpty()
-                    RouteStep(
-                        instruction = buildHumanInstruction(mType, mod, road),
-                        roadName = road,
-                        maneuverType = mType,
-                        modifier = mod,
-                        distanceMeters = inst.distance,
-                        durationSeconds = inst.time / 1000.0,
-                        location = firstPt
-                    )
+                if (rsp.hasErrors()) {
+                    lastOfflineError = "Offline route error: ${rsp.errors.firstOrNull()?.message ?: "point outside downloaded region"}"
+                    null
+                } else {
+                    val path = rsp.best
+                    val pl = path.points
+                    val pts = (0 until pl.size()).map { i -> LatLon(pl.getLat(i), pl.getLon(i)) }
+                    val steps = path.instructions.map { inst ->
+                        val firstPt = if (inst.points.size() > 0) LatLon(inst.points.getLat(0), inst.points.getLon(0)) else to
+                        val mType = if (inst.sign == 4) "arrive" else "turn"
+                        val mod = signToModifier(inst.sign)
+                        val road = inst.name.orEmpty()
+                        RouteStep(
+                            instruction = buildHumanInstruction(mType, mod, road),
+                            roadName = road,
+                            maneuverType = mType,
+                            modifier = mod,
+                            distanceMeters = inst.distance,
+                            durationSeconds = inst.time / 1000.0,
+                            location = firstPt
+                        )
+                    }
+                    NavRoute(pts, steps, path.distance, (path.time / 1000.0) * (if (mode == TravelMode.BIKE) 1.15 else 1.0), "Offline pack")
                 }
-                NavRoute(pts, steps, path.distance, path.time / 1000.0, "Offline pack")
-            }.getOrNull()
+            } catch (t: Throwable) {
+                lastOfflineError = "Offline engine (${t.javaClass.simpleName}): ${t.message?.take(80) ?: "load failed"}"
+                null
+            }
             if (route != null) return route
         }
         return null
@@ -171,20 +193,27 @@ class MonoBeamRouter(
     private fun getOrOpenHopper(dir: File): GraphHopper {
         if (cachedHopperDir == dir.absolutePath && cachedHopper != null) return cachedHopper!!
         cachedHopper?.close()
-        val gh = GraphHopper().apply {
-            graphHopperLocation = dir.absolutePath
-            setAllowWrites(false)
-            setEncodedValuesString("car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout")
-            setProfiles(
+        val cfg = GraphHopperConfig()
+            .putObject("graph.location", dir.absolutePath)
+            .putObject("graph.dataaccess.default_type", "MMAP")
+            .putObject("import.osm.ignored_highways", "")
+            .putObject(
+                "graph.encoded_values",
+                "car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout"
+            )
+            .setProfiles(
                 listOf(
                     Profile("car").setCustomModel(GHUtility.loadCustomModelFromJar("car.json")),
                     Profile("bike").setCustomModel(GHUtility.loadCustomModelFromJar("bike.json")),
                     Profile("foot").setCustomModel(GHUtility.loadCustomModelFromJar("foot.json"))
                 )
             )
-            chPreparationHandler.setCHProfiles(
+            .setCHProfiles(
                 listOf(CHProfile("car"), CHProfile("bike"), CHProfile("foot"))
             )
+        val gh = GraphHopper().apply {
+            init(cfg)
+            setAllowWrites(false)
             load()
         }
         cachedHopper = gh

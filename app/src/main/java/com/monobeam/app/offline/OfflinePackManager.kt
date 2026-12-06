@@ -125,8 +125,9 @@ class OfflinePackManager(
                 val (rUrl, rSize) = routeMap[slug] ?: (null to 0L)
                 val localTiles = File(packsRoot, "$slug-tiles.pmtiles")
                 val downloaded = localTiles.exists() && localTiles.length() > 1024
+                val hasLocalRouting = File(packsRoot, "$slug-routing").let { it.isDirectory && (File(it, "properties").exists() || it.listFiles()?.any { c -> c.isDirectory && File(c, "properties").exists() } == true) }
                 val savedDate = store.getPackUpdatedAt(slug)
-                val updateAvail = downloaded && savedDate != null && updatedAt.isNotBlank() && savedDate != updatedAt
+                val updateAvail = downloaded && ((!rUrl.isNullOrBlank() && !hasLocalRouting) || (savedDate != null && updatedAt.isNotBlank() && savedDate != updatedAt))
                 val prev = existingBySlug[slug]
                 val isDownloading = activeJobs[slug]?.isActive == true
                 OfflinePack(
