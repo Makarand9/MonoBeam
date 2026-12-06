@@ -17,6 +17,11 @@ on:
           - india-central
           - india-east
           - india-northeast
+      places_only:
+        description: "Build ONLY full OSM places.gz search index (~2-5 min, keeps existing tiles/routing)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -63,6 +68,7 @@ jobs:
           df -h
 
       - name: Set up Java 25 (for Planetiler)
+        if: ${{ !inputs.places_only }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -79,7 +85,6 @@ jobs:
           mkdir -p work out
           curl -fSL --retry 3 -o work/raw.osm.pbf "${{ matrix.pbf }}"
           if [ "${{ matrix.clip }}" = "yes" ]; then
-            # osmium bbox order: minLon,minLat,maxLon,maxLat
             IFS=',' read -r MINLAT MINLON MAXLAT MAXLON <<< "${{ matrix.bbox }}"
             osmium extract --bbox="${MINLON},${MINLAT},${MAXLON},${MAXLAT}" --strategy=complete_ways -o work/region.osm.pbf work/raw.osm.pbf
             rm -f work/raw.osm.pbf
@@ -89,6 +94,7 @@ jobs:
           ls -lh work/region.osm.pbf
 
       - name: Build PMTiles vector map (Android + Wear OS)
+        if: ${{ !inputs.places_only }}
         run: |
           curl -fSL --retry 3 -o work/planetiler.jar "https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar"
           java -Xmx5g -jar work/planetiler.jar \
@@ -102,12 +108,14 @@ jobs:
           ls -lh "out/${{ matrix.slug }}-tiles.pmtiles"
 
       - name: Set up Java 21 (for GraphHopper 9.1)
+        if: ${{ !inputs.places_only }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Build GraphHopper 9.1 offline routing graph (Android)
+        if: ${{ !inputs.places_only }}
         run: |
           curl -fSL --retry 3 -o work/graphhopper-web-9.1.jar \
             "https://github.com/graphhopper/graphhopper/releases/download/9.1/graphhopper-web-9.1.jar"
@@ -139,6 +147,7 @@ jobs:
           ls -lh "out/${{ matrix.slug }}-routing.zip"
 
       - name: Build compact A* road graph (Windows 10 Mobile)
+        if: ${{ !inputs.places_only }}
         run: |
           python3 - << 'PYEOF'
           import osmium
@@ -170,6 +179,115 @@ jobs:
           PYEOF
           ls -lh "out/${{ matrix.slug }}-w10m-graph.txt"
 
+      - name: Build full OSM offline places and POI search index
+        run: |
+          python3 - << 'PLACESEOF'
+          import gzip
+          import osmium
+
+          slug = "${{ matrix.slug }}"
+          PLACE_RANK = {
+              "city": ("City", 1), "town": ("Town", 1), "district": ("District", 1),
+              "municipality": ("Town", 1), "county": ("District", 1),
+              "suburb": ("Suburb", 2), "village": ("Village", 2), "quarter": ("Locality", 2),
+              "neighbourhood": ("Locality", 2), "hamlet": ("Village", 2),
+              "locality": ("Locality", 2), "isolated_dwelling": ("Village", 2)
+          }
+          AMENITY_CAT = {
+              "fuel": "Petrol", "restaurant": "Restaurant", "fast_food": "Restaurant",
+              "cafe": "Coffee", "hospital": "Hospital", "clinic": "Hospital",
+              "pharmacy": "Pharmacy", "atm": "ATM", "bank": "ATM / Bank",
+              "bus_station": "Transit", "parking": "Parking", "toilets": "Restroom",
+              "school": "School", "college": "College", "university": "University",
+              "place_of_worship": "Temple / Worship", "police": "Police", "post_office": "Post Office"
+          }
+          TOURISM_CAT = {
+              "hotel": "Hotel", "guest_house": "Hotel", "motel": "Hotel",
+              "hostel": "Hotel", "resort": "Hotel", "attraction": "Attraction",
+              "viewpoint": "Viewpoint", "museum": "Museum"
+          }
+          SHOP_CAT = {
+              "supermarket": "Groceries", "mall": "Mall", "convenience": "Groceries",
+              "department_store": "Groceries", "general": "Groceries"
+          }
+          HW_KEEP = {"motorway", "trunk", "primary", "secondary", "tertiary"}
+
+          seen = set()
+          rows = []
+
+          def clean(s):
+              return s.replace("|", " ").replace("\n", " ").replace("\r", " ").strip()
+
+          def add_row(tags, lat, lon):
+              name = clean(tags.get("name:en") or tags.get("name") or "")
+              if len(name) < 2:
+                  return
+              cat = None
+              rank = 3
+              pl = tags.get("place")
+              if pl in PLACE_RANK:
+                  cat, rank = PLACE_RANK[pl]
+              elif tags.get("aeroway") in ("aerodrome", "terminal"):
+                  cat, rank = "Airport", 2
+              elif tags.get("railway") in ("station", "halt", "subway_entrance"):
+                  cat, rank = "Transit / Railway", 2
+              elif tags.get("amenity") in AMENITY_CAT:
+                  cat, rank = AMENITY_CAT[tags.get("amenity")], 3
+              elif tags.get("tourism") in TOURISM_CAT:
+                  cat, rank = TOURISM_CAT[tags.get("tourism")], 3
+              elif tags.get("shop") in SHOP_CAT:
+                  cat, rank = SHOP_CAT[tags.get("shop")], 3
+              elif tags.get("leisure") in ("park", "garden", "stadium"):
+                  cat, rank = "Park", 3
+              elif "highway" in tags:
+                  cat, rank = "Road", 4
+              elif "historic" in tags:
+                  cat, rank = "Historic", 2
+              elif "natural" in tags or "waterway" in tags:
+                  cat, rank = "Nature", 3
+              elif "healthcare" in tags:
+                  cat, rank = "Hospital", 3
+              elif "amenity" in tags:
+                  cat, rank = tags.get("amenity", "Place").replace("_", " ").title(), 3
+              elif "tourism" in tags:
+                  cat, rank = tags.get("tourism", "Tourism").replace("_", " ").title(), 3
+              elif "shop" in tags:
+                  cat, rank = tags.get("shop", "Shop").replace("_", " ").title(), 3
+              elif "office" in tags or "craft" in tags:
+                  cat, rank = "Business", 3
+              elif "building" in tags or "landuse" in tags or "man_made" in tags:
+                  cat, rank = "Landmark", 3
+              else:
+                  cat, rank = "Place", 3
+              grid = 100 if rank == 4 else 500
+              key = (name.lower(), cat, int(round(lat * grid)), int(round(lon * grid)))
+              if key in seen:
+                  return
+              seen.add(key)
+              rows.append((rank, name, cat, lat, lon))
+
+          class PlacesHandler(osmium.SimpleHandler):
+              def node(self, n):
+                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags):
+                      add_row(n.tags, n.location.lat, n.location.lon)
+
+              def way(self, w):
+                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags):
+                      return
+                  mid = w.nodes[len(w.nodes) // 2]
+                  if mid.location.valid():
+                      add_row(w.tags, mid.location.lat, mid.location.lon)
+
+          PlacesHandler().apply_file("work/region.osm.pbf", locations=True)
+          rows.sort(key=lambda r: (r[0], r[1].lower()))
+          out_file = f"out/{slug}-places.gz"
+          with gzip.open(out_file, "wt", encoding="utf-8", compresslevel=6) as f:
+              for rank, name, cat, lat, lon in rows:
+                  f.write(f"{name}|{cat}|{lat:.5f}|{lon:.5f}|{rank}\n")
+          print(f"Wrote {out_file} with {len(rows):,} places/POIs/roads")
+          PLACESEOF
+          ls -lh "out/${{ matrix.slug }}-places.gz"
+
       - name: Publish offline pack to map-packs release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -177,10 +295,5 @@ jobs:
           gh release view map-packs --repo "${{ github.repository }}" >/dev/null 2>&1 || \
             gh release create map-packs --repo "${{ github.repository }}" \
               --title "MonoBeam Offline Map & Routing Packs" \
-              --notes "Pre-built PMTiles vector maps, GraphHopper 9.1 offline routing graphs, and Windows 10 Mobile road graphs."
-          gh release upload map-packs \
-            "out/${{ matrix.slug }}-tiles.pmtiles" \
-            "out/${{ matrix.slug }}-routing.zip" \
-            "out/${{ matrix.slug }}-w10m-graph.txt" \
-            --repo "${{ github.repository }}" --clobber
-            
+              --notes "Pre-built PMTiles vector maps, GraphHopper 9.1 offline routing graphs, Windows 10 Mobile road graphs, and full OSM offline place/POI search indexes."
+          gh release upload map-packs out/* --repo "${{ github.repository }}" --clobber
