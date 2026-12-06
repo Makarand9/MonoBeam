@@ -70,9 +70,9 @@ object WatchOfflineDownloader {
             loadingCatalogue.value = true
             try {
                 val req = Request.Builder()
-                    .url("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs")
+                    .url("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs")
                     .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "MonoBeam-Wear/1.3")
+                    .header("User-Agent", "MonoBeam-Wear/11.21")
                     .build()
                 val body = client.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) error("HTTP ${resp.code}")
@@ -101,39 +101,39 @@ object WatchOfflineDownloader {
                 // Expand to explicitly list all 36 Indian States & Union Territories (mapped to their covering pack)
                 val bySlug = list.associateBy { it.slug }
                 val allIndiaMap = linkedMapOf(
-                    "Andaman & Nicobar" to "eastern-zone",
+                    "Andaman & Nicobar" to "india-east",
                     "Andhra Pradesh" to "andhra-pradesh",
-                    "Arunachal Pradesh" to "north-eastern-zone",
+                    "Arunachal Pradesh" to "india-northeast",
                     "Assam" to "assam",
                     "Bihar" to "bihar",
-                    "Chandigarh" to "northern-zone",
+                    "Chandigarh" to "india-north",
                     "Chhattisgarh" to "chhattisgarh",
-                    "Dadra & Daman" to "western-zone",
+                    "Dadra & Daman" to "india-west",
                     "Delhi" to "delhi-ncr",
                     "Goa" to "goa",
                     "Gujarat" to "gujarat",
                     "Haryana" to "haryana",
                     "Himachal Pradesh" to "himachal-pradesh",
-                    "Jammu & Kashmir" to "northern-zone",
+                    "Jammu & Kashmir" to "india-north",
                     "Jharkhand" to "jharkhand",
                     "Karnataka" to "karnataka",
                     "Kerala" to "kerala",
-                    "Ladakh" to "northern-zone",
+                    "Ladakh" to "india-north",
                     "Lakshadweep" to "kerala",
                     "Madhya Pradesh" to "madhya-pradesh",
                     "Maharashtra" to "maharashtra",
-                    "Manipur" to "north-eastern-zone",
-                    "Meghalaya" to "north-eastern-zone",
-                    "Mizoram" to "north-eastern-zone",
-                    "Nagaland" to "north-eastern-zone",
+                    "Manipur" to "india-northeast",
+                    "Meghalaya" to "india-northeast",
+                    "Mizoram" to "india-northeast",
+                    "Nagaland" to "india-northeast",
                     "Odisha" to "odisha",
                     "Puducherry" to "tamil-nadu",
                     "Punjab" to "punjab",
                     "Rajasthan" to "rajasthan",
-                    "Sikkim" to "north-eastern-zone",
+                    "Sikkim" to "india-northeast",
                     "Tamil Nadu" to "tamil-nadu",
                     "Telangana" to "telangana",
-                    "Tripura" to "north-eastern-zone",
+                    "Tripura" to "india-northeast",
                     "Uttar Pradesh" to "uttar-pradesh",
                     "Uttarakhand" to "uttarakhand",
                     "West Bengal" to "west-bengal"
@@ -200,6 +200,17 @@ object WatchOfflineDownloader {
                 }
                 if (dest.exists()) dest.delete()
                 tmp.renameTo(dest)
+                // Also grab compact road graph for standalone on-watch offline routing!
+                runCatching {
+                    val gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-w10m-graph.txt"
+                    val gTmp = File(dir, "${pack.slug}-graph.tmp")
+                    val gDest = WearOfflineRouter.graphFile(context, pack.slug)
+                    downloadResumable(gUrl, gTmp, 0L) {}
+                    if (gTmp.exists() && gTmp.length() > 512L) {
+                        if (gDest.exists()) gDest.delete()
+                        gTmp.renameTo(gDest)
+                    }
+                }
                 context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
                     .edit().putString("watch_pack_date_${pack.slug}", pack.updatedAt).apply()
                 WearNavBus.syncStatus.value = "${pack.name} ready offline!"
@@ -349,6 +360,16 @@ class WearOfflineSyncWorker(
                     }
                     if (dest.exists()) dest.delete()
                     tmp.renameTo(dest)
+                    runCatching {
+                        val gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-w10m-graph.txt"
+                        val gTmp = File(packsDir, "$slug-graph.tmp")
+                        val gDest = WearOfflineRouter.graphFile(applicationContext, slug)
+                        WatchOfflineDownloader.downloadResumable(gUrl, gTmp, 0L) {}
+                        if (gTmp.exists() && gTmp.length() > 512L) {
+                            if (gDest.exists()) gDest.delete()
+                            gTmp.renameTo(gDest)
+                        }
+                    }
                     prefs.edit().putString("watch_pack_date_$slug", updatedAt).apply()
                 }
                 syncedNames.add(name)

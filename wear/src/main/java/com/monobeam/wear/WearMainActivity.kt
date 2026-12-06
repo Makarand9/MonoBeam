@@ -337,7 +337,7 @@ private fun WearMonoBeamRoot(
 
                 val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                 val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest.second, ttKey)
+                val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest.second, ttKey, context)
                 recentPlaces = saveWatchRecentPlace(prefs, dest.first, dest.second.latitude, dest.second.longitude)
                 val routeList = pts.ifEmpty { listOf(origin, dest.second) }
                 watchRoutePts = routeList
@@ -445,7 +445,7 @@ private fun WearMonoBeamRoot(
                             watchBannerText = "Routing to $label..."
                             val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                             val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                            val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest, ttKey)
+                            val (pts, realDurSec) = routeOnWatchWithEta(http, origin, dest, ttKey, context)
                             if (pts.size >= 3) watchRoutePts = pts
                             val newSid = java.util.UUID.randomUUID().toString()
                             val estSec = realDurSec.coerceAtLeast(60.0)
@@ -573,7 +573,7 @@ private fun WearMonoBeamRoot(
                                         watchBannerText = "Routing to ${rp.first}..."
                                         val origin = currentLatLng ?: LatLng(prefs.getFloat("last_gps_lat", 19.8762f).toDouble(), prefs.getFloat("last_gps_lon", 75.3433f).toDouble())
                                         val ttKey = prefs.getString("tomtom_api_key", "") ?: ""
-                                        val (pts, realDurSec) = routeOnWatchWithEta(http, origin, rp.second, ttKey)
+                                        val (pts, realDurSec) = routeOnWatchWithEta(http, origin, rp.second, ttKey, context)
                                         if (pts.size >= 3) watchRoutePts = pts
                                         val newSid = java.util.UUID.randomUUID().toString()
                                         val estSec = realDurSec.coerceAtLeast(60.0)
@@ -1841,7 +1841,7 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
 }
 
 
-private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
+private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String, context: Context? = null): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
     if (tomTomKey.isNotBlank()) {
         val tt = runCatching {
             val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=car&traffic=true&key=$tomTomKey"
@@ -1870,7 +1870,10 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
             pts.add(LatLng(c.getDouble(1), c.getDouble(0)))
         }
         pts to durSec.coerceAtLeast(60.0)
-    }.getOrElse { emptyList<LatLng>() to (from.distanceTo(to) / 11.0).coerceAtLeast(60.0) }
+    }.getOrElse {
+        val offline = if (context != null) WearOfflineRouter.tryRouteOffline(context, from, to) else null
+        offline ?: (emptyList<LatLng>() to (from.distanceTo(to) / 11.0).coerceAtLeast(60.0))
+    }
 }
 
 private suspend fun routeOnWatch(client: OkHttpClient, from: LatLng, to: LatLng): List<LatLng> = withContext(Dispatchers.IO) {
