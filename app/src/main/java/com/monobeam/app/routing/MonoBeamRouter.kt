@@ -2,6 +2,9 @@ package com.monobeam.app.routing
 
 import com.graphhopper.GHRequest
 import com.graphhopper.GraphHopper
+import com.graphhopper.config.CHProfile
+import com.graphhopper.config.Profile
+import com.graphhopper.util.GHUtility
 import com.monobeam.app.data.LatLon
 import com.monobeam.app.data.MonoBeamStore
 import com.monobeam.app.data.NavRoute
@@ -171,6 +174,17 @@ class MonoBeamRouter(
         val gh = GraphHopper().apply {
             graphHopperLocation = dir.absolutePath
             setAllowWrites(false)
+            setEncodedValuesString("car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout")
+            setProfiles(
+                listOf(
+                    Profile("car").setCustomModel(GHUtility.loadCustomModelFromJar("car.json")),
+                    Profile("bike").setCustomModel(GHUtility.loadCustomModelFromJar("bike.json")),
+                    Profile("foot").setCustomModel(GHUtility.loadCustomModelFromJar("foot.json"))
+                )
+            )
+            chPreparationHandler.setCHProfiles(
+                listOf(CHProfile("car"), CHProfile("bike"), CHProfile("foot"))
+            )
             load()
         }
         cachedHopper = gh
