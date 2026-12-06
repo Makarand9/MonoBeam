@@ -516,6 +516,24 @@ namespace MonoBeamW10M.Services
                         }
                     }
                 }
+                // Also grab pre-built offline A* road graph from MonoBeam map-packs (zero Overpass timeouts!)
+                try
+                {
+                    string gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-w10m-graph.txt";
+                    using (HttpResponseMessage gResp = await _http.GetAsync(gUrl, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        if (gResp.IsSuccessStatusCode)
+                        {
+                            string gPath = OfflineRoadRouter.GetGraphPath(item.Slug);
+                            using (Stream gs = await gResp.Content.ReadAsStreamAsync())
+                            using (FileStream fs = File.Create(gPath))
+                            {
+                                await gs.CopyToAsync(fs);
+                            }
+                        }
+                    }
+                }
+                catch { }
                 item.IsDownloaded = true;
                 return true;
             }
