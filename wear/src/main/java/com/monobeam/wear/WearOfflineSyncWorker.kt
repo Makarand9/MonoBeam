@@ -58,6 +58,23 @@ object WatchOfflineDownloader {
         .retryOnConnectionFailure(true)
         .build()
 
+    fun downloadPlacesIndexIfMissing(context: Context, slug: String) {
+        val dir = packsDir(context)
+        val pDest = File(dir, "$slug-places.gz")
+        if (pDest.exists() && pDest.length() > 64L) return
+        runCatching {
+            val pUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-places.gz"
+            val req = Request.Builder().url(pUrl).header("User-Agent", "MonoBeam-Wear/11.28").build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    resp.body?.byteStream()?.use { ins ->
+                        pDest.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
+                    }
+                }
+            }
+        }
+    }
+
     fun packsDir(context: Context): File =
         File(context.filesDir, "monobeam_watch_packs").apply { mkdirs() }
 
@@ -340,7 +357,7 @@ class WearOfflineSyncWorker(
     override suspend fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
         val raw = prefs.getString("offline_manifest_json", "[]") ?: "[]"
-        val packsDir = WatchOfflineDownloader.packsDir(applicationContext)
+        val packsDir = WatchOfflineDownloader.packsDir(applicationContext).also { d -> d.listFiles()?.filter { f -> f.name.endsWith("-tiles.pmtiles") }?.forEach { f -> WatchOfflineDownloader.downloadPlacesIndexIfMissing(applicationContext, f.name.removeSuffix("-tiles.pmtiles")) } }
 
         return runCatching {
             val arr = JSONArray(raw)

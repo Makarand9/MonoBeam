@@ -1848,6 +1848,36 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
         val qLow = query.trim().lowercase()
         var foundOffline: Pair<String, LatLng>? = null
         if (qLow.length >= 2) {
+            val watchPackDir = WatchOfflineDownloader.packsDir(context)
+            val placesFiles = watchPackDir.listFiles()?.filter { it.isFile && it.name.endsWith("-places.gz") && it.length() > 64L }.orEmpty()
+            var bestTier = 99
+            var bestRank = 99
+            var bestDist = Double.MAX_VALUE
+            for (pf in placesFiles) {
+                runCatching {
+                    java.io.BufferedReader(java.io.InputStreamReader(java.util.zip.GZIPInputStream(pf.inputStream().buffered(64 * 1024)), Charsets.UTF_8)).useLines { lines ->
+                        for (line in lines) {
+                            val b1 = line.indexOf('|')
+                            if (b1 <= 0) continue
+                            val nm = line.substring(0, b1)
+                            val nl = nm.lowercase(java.util.Locale.US)
+                            val tier = if (nl == qLow) 0 else if (nl.startsWith(qLow)) 1 else if (nl.contains(qLow)) 2 else continue
+                            val p = line.split('|')
+                            if (p.size < 4) continue
+                            val lat = p[2].toDoubleOrNull() ?: continue
+                            val lon = p[3].toDoubleOrNull() ?: continue
+                            val rank = p.getOrNull(4)?.toIntOrNull() ?: 3
+                            val ll = LatLng(lat, lon)
+                            val d = if (bias != null) bias.distanceTo(ll) else 0.0
+                            if (tier < bestTier || (tier == bestTier && rank < bestRank) || (tier == bestTier && rank == bestRank && d < bestDist)) {
+                                bestTier = tier; bestRank = rank; bestDist = d
+                                foundOffline = nm to ll
+                            }
+                        }
+                    }
+                }
+            }
+            if (foundOffline != null) return@withContext foundOffline
             val majorCities = listOf(
                 "Mumbai" to LatLng(19.0760, 72.8777), "Pune" to LatLng(18.5204, 73.8567),
                 "Nagpur" to LatLng(21.1458, 79.0882), "Nashik" to LatLng(19.9975, 73.7898),

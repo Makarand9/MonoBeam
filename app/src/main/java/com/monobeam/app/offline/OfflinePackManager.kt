@@ -179,10 +179,13 @@ class OfflinePackManager(
                 "Nothing downloaded yet. Pick an area and we'll keep it ready offline."
             }
             pushOfflineManifestToWatch()
-            // Silently backfill offline road routing graph for any already-downloaded map-only pack (e.g. Maharashtra)
+            // Silently backfill full-OSM <slug>-places.gz offline search index for already-downloaded packs (e.g. Maharashtra)
             downloadScope.launch(Dispatchers.IO) {
-                _packs.value.filter { it.downloaded && !WorldOfflineEngine.hasRoadGraphForSlug(context, it.slug) }.forEach { p ->
-                    WorldOfflineEngine.downloadRoadGraphForState(context, p.slug, p.displayName)
+                _packs.value.filter { it.downloaded }.forEach { p ->
+                    downloadPlacesIndexIfMissing(p.slug)
+                    if (!WorldOfflineEngine.hasRoadGraphForSlug(context, p.slug)) {
+                        WorldOfflineEngine.downloadRoadGraphForState(context, p.slug, p.displayName)
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -333,6 +336,8 @@ class OfflinePackManager(
                 tmpZip.delete()
             }
 
+            downloadPlacesIndexIfMissing(pack.slug)
+
             updatePackState(pack.slug) {
                 it.copy(
                     downloaded = true,
@@ -376,6 +381,7 @@ class OfflinePackManager(
         File(packsRoot, "${pack.slug}-tiles.tmp").delete()
         File(packsRoot, "${pack.slug}-routing.zip.tmp").delete()
         File(packsRoot, "${pack.slug}-routing").deleteRecursively()
+        File(packsRoot, "${pack.slug}-places.gz").delete()
         store.setPackUpdatedAt(pack.slug, null)
         updatePackState(pack.slug) {
             it.copy(downloaded = false, updateAvailable = false, downloading = false, progress = 0f, downloadedBytes = 0L, statusNote = "")
@@ -422,6 +428,29 @@ class OfflinePackManager(
             ExistingPeriodicWorkPolicy.KEEP,
             req
         )
+    }
+
+    private fun downloadPlacesIndexIfMissing(slug: String) {
+        val dest = File(packsRoot, "$slug-places.gz")
+        if (dest.exists() && dest.length() > 64L) return
+        val tmp = File(packsRoot, "$slug-places.gz.tmp")
+        val url = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-places.gz"
+        runCatching {
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.21").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching
+                val body = resp.body ?: return@runCatching
+                body.byteStream().use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output, 64 * 1024) }
+                }
+            }
+            if (tmp.exists() && tmp.length() > 64L) {
+                if (dest.exists()) dest.delete()
+                tmp.renameTo(dest)
+            } else {
+                tmp.delete()
+            }
+        }
     }
 
     private fun updatePackState(slug: String, transform: (OfflinePack) -> OfflinePack) {

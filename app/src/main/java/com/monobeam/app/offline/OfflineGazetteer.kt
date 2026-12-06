@@ -4,7 +4,11 @@ import android.content.Context
 import com.monobeam.app.data.LatLon
 import com.monobeam.app.data.SearchResult
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileInputStream
 import java.io.InputStreamReader
+import java.util.Locale
+import java.util.zip.GZIPInputStream
 import kotlin.math.*
 
 /**
@@ -127,19 +131,118 @@ object OfflineGazetteer {
         return list
     }
 
+    private data class RankedHit(
+        val name: String,
+        val subtitle: String,
+        val lat: Double,
+        val lon: Double,
+        val matchTier: Int,
+        val placeRank: Int,
+        val distSq: Double
+    )
+
+    private fun packPlacesFiles(context: Context): List<File> =
+        File(context.filesDir, "monobeam_packs")
+            .listFiles()
+            ?.filter { it.isFile && it.name.endsWith("-places.gz") && it.length() > 64L }
+            .orEmpty()
+
     fun search(context: Context, query: String, bias: LatLon?): List<SearchResult> {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.US)
         if (q.length < 2) return emptyList()
+
+        val hits = ArrayList<RankedHit>(32)
+
+        // 1. Stream EVERY downloaded full-OSM <slug>-places.gz index (every town, village, taluka, POI, road!)
+        for (pf in packPlacesFiles(context)) {
+            runCatching {
+                BufferedReader(InputStreamReader(GZIPInputStream(FileInputStream(pf).buffered(64 * 1024)), Charsets.UTF_8)).useLines { lines ->
+                    for (line in lines) {
+                        val bar1 = line.indexOf('|')
+                        if (bar1 <= 0) continue
+                        val name = line.substring(0, bar1)
+                        val nameLow = name.lowercase(Locale.US)
+                        val tier = when {
+                            nameLow == q -> 0
+                            nameLow.startsWith(q) -> 1
+                            nameLow.contains(q) -> 2
+                            else -> continue
+                        }
+                        val p = line.split('|')
+                        if (p.size < 4) continue
+                        val cat = p[1]
+                        val lat = p[2].toDoubleOrNull() ?: continue
+                        val lon = p[3].toDoubleOrNull() ?: continue
+                        val rank = p.getOrNull(4)?.toIntOrNull() ?: 3
+                        val dSq = if (bias != null) approxDist(bias.lat, bias.lon, lat, lon) else 0.0
+                        hits.add(RankedHit(name, "Offline · $cat", lat, lon, tier, rank, dSq))
+                        if (hits.size >= 400) break
+                    }
+                }
+            }
+        }
+
+        // 2. Also include built-in districts, major cities, and world countries
         val entries = loadAll(context)
-        val matched = entries.filter { it.searchKey.contains(q) }
-        return matched
-            .sortedWith(compareBy<Entry>(
-                { if (it.name.lowercase() == q) 0 else if (it.name.lowercase().startsWith(q)) 1 else 2 },
-                { if (bias != null) approxDist(bias.lat, bias.lon, it.lat, it.lon) else 0.0 }
-            ))
-            .distinctBy { it.name.lowercase() }
-            .take(8)
+        for (e in entries) {
+            if (!e.searchKey.contains(q)) continue
+            val nl = e.name.lowercase(Locale.US)
+            val tier = if (nl == q) 0 else if (nl.startsWith(q)) 1 else 2
+            val dSq = if (bias != null) approxDist(bias.lat, bias.lon, e.lat, e.lon) else 0.0
+            hits.add(RankedHit(e.name, e.subtitle, e.lat, e.lon, tier, 1, dSq))
+        }
+
+        return hits
+            .sortedWith(compareBy<RankedHit>({ it.matchTier }, { it.placeRank }, { it.distSq }))
+            .distinctBy { "${it.name.lowercase(Locale.US)}:${String.format(Locale.US, "%.2f", it.lat)}" }
+            .take(10)
             .map { SearchResult(it.name, it.subtitle, it.lat, it.lon) }
+    }
+
+    fun searchNearbyOffline(context: Context, category: String, origin: LatLon?): List<SearchResult> {
+        val loc = origin ?: return emptyList()
+        val catLow = category.trim().lowercase(Locale.US)
+        val wantTags = when (catLow) {
+            "restaurants", "restaurant" -> setOf("restaurant")
+            "petrol", "fuel", "gas" -> setOf("petrol")
+            "hotels", "hotel" -> setOf("hotel")
+            "groceries", "grocery" -> setOf("groceries", "mall")
+            "coffee", "cafe" -> setOf("coffee")
+            "restrooms", "toilets" -> setOf("restroom")
+            "parking" -> setOf("parking")
+            "parks", "park" -> setOf("park")
+            "atm" -> setOf("atm", "atm / bank")
+            "transit" -> setOf("transit", "transit / railway", "airport")
+            else -> setOf(catLow)
+        }
+        val out = ArrayList<Pair<Double, SearchResult>>(32)
+        for (pf in packPlacesFiles(context)) {
+            runCatching {
+                BufferedReader(InputStreamReader(GZIPInputStream(FileInputStream(pf).buffered(64 * 1024)), Charsets.UTF_8)).useLines { lines ->
+                    for (line in lines) {
+                        val p = line.split('|')
+                        if (p.size < 4) continue
+                        val cat = p[1].lowercase(Locale.US)
+                        if (wantTags.none { cat.contains(it) }) continue
+                        val lat = p[2].toDoubleOrNull() ?: continue
+                        val lon = p[3].toDoubleOrNull() ?: continue
+                        if (abs(lat - loc.lat) > 0.16 || abs(lon - loc.lon) > 0.16) continue
+                        val distM = haversineM(loc.lat, loc.lon, lat, lon)
+                        if (distM > 15_000.0) continue
+                        val distText = if (distM < 1000.0) "${distM.toInt()} m away" else String.format(Locale.US, "%.1f km away", distM / 1000.0)
+                        out.add(distM to SearchResult(p[0], "Offline ${p[1]} · $distText", lat, lon))
+                    }
+                }
+            }
+        }
+        return out.sortedBy { it.first }.distinctBy { it.second.name.lowercase(Locale.US) }.take(8).map { it.second }
+    }
+
+    private fun haversineM(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2).pow(2) + cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2).pow(2)
+        return 2.0 * 6371000.0 * atan2(sqrt(a), sqrt(1.0 - a))
     }
 
     fun findStateOrCountryBbox(context: Context, slugOrName: String): DoubleArray? {

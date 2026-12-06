@@ -492,7 +492,7 @@ class MonoBeamRouter(
             }.getOrDefault(emptyList())
             if (found.isNotEmpty()) return@withContext found
         }
-        emptyList()
+        OfflineGazetteer.searchNearbyOffline(packManager.appContext, category, loc)
     }
 
 
