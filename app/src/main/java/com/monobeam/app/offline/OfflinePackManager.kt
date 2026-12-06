@@ -119,6 +119,12 @@ class OfflinePackManager(
                 }
             }
 
+            if (tilesMap.isEmpty()) {
+                _catalogueStatus.value = "You're offline, and that's fine. Showing maps already on your device."
+                loadLocalOnlyPacks()
+                return@withContext
+            }
+
             val existingBySlug = _packs.value.associateBy { it.slug }
             val built = tilesMap.keys.sorted().map { slug ->
                 val (tUrl, tSize, updatedAt) = tilesMap.getValue(slug)
@@ -170,23 +176,37 @@ class OfflinePackManager(
         }
     }
 
+    init {
+        loadLocalOnlyPacks()
+    }
+
+    private fun dirSizeBytes(dir: File): Long {
+        if (!dir.exists()) return 0L
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
     private fun loadLocalOnlyPacks() {
         val local = packsRoot.listFiles()
             ?.filter { it.name.endsWith("-tiles.pmtiles") && it.length() > 1024 }
+            ?.sortedBy { it.name }
             ?.map { f ->
                 val slug = f.name.removeSuffix("-tiles.pmtiles")
+                val rDir = File(packsRoot, "$slug-routing")
+                val hasLocalRouting = rDir.isDirectory && (File(rDir, "properties").exists() ||
+                    rDir.listFiles()?.any { c -> c.isDirectory && File(c, "properties").exists() } == true)
+                val rSize = if (hasLocalRouting) dirSizeBytes(rDir) else 0L
                 OfflinePack(
                     slug = slug,
                     displayName = slug.split("-").joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } },
                     tilesUrl = "",
                     tilesSizeBytes = f.length(),
-                    routingUrl = null,
-                    routingSizeBytes = 0L,
+                    routingUrl = if (hasLocalRouting) "local" else null,
+                    routingSizeBytes = rSize,
                     updatedAt = store.getPackUpdatedAt(slug) ?: "Saved locally",
                     downloaded = true
                 )
             }.orEmpty()
-        if (local.isNotEmpty()) _packs.value = local
+        _packs.value = local
     }
 
     fun startDownload(pack: OfflinePack, includeRouting: Boolean = true) {
