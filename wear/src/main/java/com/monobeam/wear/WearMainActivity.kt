@@ -33,6 +33,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
@@ -1891,7 +1892,7 @@ private suspend fun searchPlaceOnWatch(client: OkHttpClient, query: String, bias
 
 
 private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: LatLng, tomTomKey: String, context: Context? = null, mode: String = "drive"): Pair<List<LatLng>, Double> = withContext(Dispatchers.IO) {
-    val m = mode.lowercase(Locale.US)
+    val m = mode.lowercase(java.util.Locale.US)
     val ttMode = when (m) {
         "walk" -> "pedestrian"
         "bike" -> "motorcycle"
