@@ -47,6 +47,8 @@ namespace MonoBeamW10M.Services
         public string Slug { get; set; }
         public string DisplayName { get; set; }
         public string DownloadUrl { get; set; }
+        public string GraphUrl { get; set; }
+        public string PlacesUrl { get; set; }
         public long SizeBytes { get; set; }
         public string UpdatedAt { get; set; }
         public bool IsDownloaded { get; set; }
@@ -505,6 +507,45 @@ namespace MonoBeamW10M.Services
         public async Task<List<OfflineRegionItem>> FetchOfflineCatalogueAsync()
         {
             var list = new List<OfflineRegionItem>();
+            // 1. Fetch static world-catalog.json FIRST (zero api.github.com rate limit, all continents & subdivisions!)
+            try
+            {
+                string catRaw = await _http.GetStringAsync("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json");
+                JsonObject catObj;
+                if (JsonObject.TryParse(catRaw, out catObj) && catObj.ContainsKey("packs"))
+                {
+                    JsonArray arr = catObj.GetNamedArray("packs");
+                    for (uint i = 0; i < arr.Count; i++)
+                    {
+                        JsonObject o = arr.GetObjectAt(i);
+                        string slug = o.ContainsKey("slug") ? o.GetNamedString("slug") : "";
+                        if (string.IsNullOrWhiteSpace(slug)) continue;
+                        string gUrl = o.ContainsKey("w10mUrl") ? o.GetNamedString("w10mUrl") : "";
+                        string tUrl = o.ContainsKey("tilesUrl") ? o.GetNamedString("tilesUrl") : "";
+                        string pUrl = o.ContainsKey("placesUrl") ? o.GetNamedString("placesUrl") : "";
+                        if (string.IsNullOrWhiteSpace(gUrl) && string.IsNullOrWhiteSpace(tUrl)) continue;
+                        string nm = o.ContainsKey("name") ? o.GetNamedString("name") : slug;
+                        string country = o.ContainsKey("country") ? o.GetNamedString("country") : "";
+                        string disp = (!string.IsNullOrWhiteSpace(country) && !string.Equals(country, nm, StringComparison.OrdinalIgnoreCase)) ? (country + " — " + nm) : nm;
+                        long sz = o.ContainsKey("w10mSize") ? (long)o.GetNamedNumber("w10mSize") : (o.ContainsKey("tilesSize") ? (long)o.GetNamedNumber("tilesSize") : 0L);
+                        string upd = o.ContainsKey("updatedAt") ? o.GetNamedString("updatedAt") : "";
+                        bool dl = File.Exists(OfflineRoadRouter.GetGraphPath(slug));
+                        list.Add(new OfflineRegionItem
+                        {
+                            Slug = slug,
+                            DisplayName = disp,
+                            DownloadUrl = !string.IsNullOrWhiteSpace(tUrl) ? tUrl : gUrl,
+                            GraphUrl = gUrl,
+                            PlacesUrl = pUrl,
+                            SizeBytes = sz,
+                            UpdatedAt = upd,
+                            IsDownloaded = dl
+                        });
+                    }
+                }
+            }
+            catch { }
+            if (list.Count > 0) return list;
             StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
             try
             {
@@ -590,7 +631,7 @@ namespace MonoBeamW10M.Services
                 // Also grab pre-built offline A* road graph from MonoBeam map-packs (zero Overpass timeouts!)
                 try
                 {
-                    string gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-w10m-graph.txt";
+                    string gUrl = !string.IsNullOrWhiteSpace(item.GraphUrl) ? item.GraphUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-w10m-graph.txt");
                     using (HttpResponseMessage gResp = await _http.GetAsync(gUrl, HttpCompletionOption.ResponseHeadersRead))
                     {
                         if (gResp.IsSuccessStatusCode)
@@ -608,7 +649,7 @@ namespace MonoBeamW10M.Services
                 // Also grab full-OSM <slug>-places.gz offline search index (~2-4 MB)
                 try
                 {
-                    string pUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-places.gz";
+                    string pUrl = !string.IsNullOrWhiteSpace(item.PlacesUrl) ? item.PlacesUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-places.gz");
                     using (HttpResponseMessage pResp = await _http.GetAsync(pUrl, HttpCompletionOption.ResponseHeadersRead))
                     {
                         if (pResp.IsSuccessStatusCode)
