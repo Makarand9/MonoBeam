@@ -116,7 +116,8 @@ class OfflinePackManager(
                 val arr = JSONObject(catBody).optJSONArray("packs") ?: return@runCatching
                 for (i in 0 until arr.length()) {
                     val o = arr.getJSONObject(i)
-                    val slug = o.optString("slug").ifBlank { continue }
+                    val slug = o.optString("slug")
+                    if (slug.isBlank()) continue
                     val tUrl = o.optString("tilesUrl")
                     val tSize = o.optLong("tilesSize", 0L)
                     val rUrl = o.optString("routingUrl")

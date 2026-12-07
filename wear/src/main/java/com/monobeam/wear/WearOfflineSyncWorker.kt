@@ -81,26 +81,27 @@ object WatchOfflineDownloader {
     fun freeSpaceMb(context: Context): Long =
         packsDir(context).usableSpace / (1024L * 1024L)
 
-    private fun fetchWorldCatalogPacks(dir: File): List<WatchOfflinePack> {
-        val out = mutableListOf<WatchOfflinePack>()
+    private fun fetchWorldCatalogPacks(): List<WatchRemotePack> {
+        val out = mutableListOf<WatchRemotePack>()
         runCatching {
             val req = Request.Builder()
                 .url("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json")
                 .header("User-Agent", "MonoBeam-Wear/11.29")
                 .build()
             val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
-            val arr = JSONObject(body).optJSONArray("packs") ?: return out
+            val arr = JSONObject(body).optJSONArray("packs") ?: return@runCatching
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                val slug = o.optString("slug").ifBlank { continue }
+                val slug = o.optString("slug")
+                if (slug.isBlank()) continue
                 val tUrl = o.optString("tilesUrl")
                 if (tUrl.isBlank()) continue
                 val tSize = o.optLong("tilesSize", 0L)
                 val name = o.optString("name", slug.replace("-", " "))
+                val country = o.optString("country", "")
+                val label = if (country.isNotBlank() && !country.equals(name, ignoreCase = true) && country != "India") "$country — $name" else name
                 val upd = o.optString("updatedAt", "").take(10)
-                val local = File(dir, "$slug-tiles.pmtiles")
-                val dl = local.exists() && local.length() > 1024L
-                out.add(WatchOfflinePack(slug, name, tUrl, tSize, upd, dl, false, if (dl) 1f else 0f))
+                out.add(WatchRemotePack(slug, label, tUrl, tSize, upd))
             }
         }
         return out
@@ -192,12 +193,13 @@ object WatchOfflineDownloader {
                         expanded.add(base.copy(name = zoneNote))
                     }
                 }
-                catalogue.value = if (expanded.isNotEmpty()) expanded else list.sortedBy { it.tilesSizeBytes }
-                val worldCat = fetchWorldCatalogPacks(packsDir(appContext))
+                val worldCat = fetchWorldCatalogPacks()
+                val baseList = if (expanded.isNotEmpty()) expanded.toMutableList() else list.sortedBy { it.tilesSizeBytes }.toMutableList()
                 if (worldCat.isNotEmpty()) {
-                    val seen = list.map { it.slug }.toHashSet()
-                    worldCat.forEach { if (seen.add(it.slug)) list.add(it) }
+                    val seen = baseList.map { it.slug }.toHashSet()
+                    worldCat.forEach { if (seen.add(it.slug)) baseList.add(it) }
                 }
+                catalogue.value = baseList
                 if (list.isEmpty()) {
                     WearNavBus.syncStatus.value = "No map packs found online."
                 }
