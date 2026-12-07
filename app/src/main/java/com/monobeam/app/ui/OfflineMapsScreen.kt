@@ -349,15 +349,28 @@ fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                                 }
                             )
                         } else {
-                            val wp = worldByCountry[country]
-                            if (wp != null) {
-                                WorldCountryRowCard(
-                                    pack = wp,
-                                    downloaded = worldSaved.contains(wp.slug),
-                                    busy = worldDl.activeSlug != null,
-                                    onDownload = { WorldOfflineEngine.startCountryDownload(context, wp, includeRouting) },
-                                    onDelete = { WorldOfflineEngine.deleteCountry(context, wp.slug) }
+                            val countryPacks = packs.filter { it.country.equals(country, ignoreCase = true) }
+                            if (countryPacks.isNotEmpty()) {
+                                val dlCount = countryPacks.count { it.downloaded }
+                                HierarchyRowCard(
+                                    title = country,
+                                    subtitle = if (dlCount > 0) "${countryPacks.size} full offline packs ($dlCount saved) · Vector + GraphHopper" else "${countryPacks.size} full offline packs · Vector + GraphHopper",
+                                    onClick = {
+                                        selectedCountry = country
+                                        level = BrowseLevel.COUNTRY
+                                    }
                                 )
+                            } else {
+                                val wp = worldByCountry[country]
+                                if (wp != null) {
+                                    WorldCountryRowCard(
+                                        pack = wp,
+                                        downloaded = worldSaved.contains(wp.slug),
+                                        busy = worldDl.activeSlug != null,
+                                        onDownload = { WorldOfflineEngine.startCountryDownload(context, wp, includeRouting) },
+                                        onDelete = { WorldOfflineEngine.deleteCountry(context, wp.slug) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -365,7 +378,34 @@ fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
             }
 
             BrowseLevel.COUNTRY -> {
-                if (loading && packs.isEmpty()) {
+                if (!selectedCountry.equals("India", ignoreCase = true)) {
+                    val countryPacks = packs.filter { it.country.equals(selectedCountry, ignoreCase = true) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Include offline routing", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            Text(
+                                if (includeRouting) "Vector map + GraphHopper + full place search" else "Map tiles only",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                        }
+                        Switch(checked = includeRouting, onCheckedChange = { includeRouting = it })
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(countryPacks, key = { it.slug }) { pk ->
+                            PackRowCard(
+                                pack = pk,
+                                includeRouting = includeRouting,
+                                onDownload = { app.packManager.startDownload(pk, includeRouting) },
+                                onCancel = { app.packManager.cancelDownload(pk.slug) },
+                                onDelete = { app.packManager.deletePack(pk) }
+                            )
+                        }
+                    }
+                } else if (loading && packs.isEmpty()) {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator()

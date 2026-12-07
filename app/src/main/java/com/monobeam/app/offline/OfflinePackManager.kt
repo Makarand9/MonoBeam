@@ -100,6 +100,38 @@ class OfflinePackManager(
                 "india-east" to ("$baseDl/india-east-routing.zip" to 311854438L),
                 "india-northeast" to ("$baseDl/india-northeast-routing.zip" to 73634829L)
             )
+            val placesMap = mutableMapOf<String, String>()
+            val metaMap = mutableMapOf<String, Triple<String, String, String>>() // slug -> (displayName, country, continent)
+
+            // 1. Fetch static world-catalog.json FIRST (zero api.github.com rate limit, covers ALL continents & subdivisions!)
+            runCatching {
+                val catReq = Request.Builder()
+                    .url("$baseDl/world-catalog.json")
+                    .header("User-Agent", "MonoBeam-Android/6.22")
+                    .build()
+                val catBody = client.newCall(catReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@runCatching
+                    resp.body?.string().orEmpty()
+                }
+                val arr = JSONObject(catBody).optJSONArray("packs") ?: return@runCatching
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val slug = o.optString("slug").ifBlank { continue }
+                    val tUrl = o.optString("tilesUrl")
+                    val tSize = o.optLong("tilesSize", 0L)
+                    val rUrl = o.optString("routingUrl")
+                    val rSize = o.optLong("routingSize", 0L)
+                    val pUrl = o.optString("placesUrl")
+                    val upd = o.optString("updatedAt", "").take(10)
+                    val disp = o.optString("name", slug.replace("-", " "))
+                    val country = o.optString("country", "India")
+                    val cont = o.optString("continent", "Asia")
+                    if (tUrl.isNotBlank()) tilesMap[slug] = Triple(tUrl, tSize, upd)
+                    if (rUrl.isNotBlank()) routeMap[slug] = rUrl to rSize
+                    if (pUrl.isNotBlank()) placesMap[slug] = pUrl
+                    metaMap[slug] = Triple(disp, country, cont)
+                }
+            }
             val releaseUrls = listOf(
                 "https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs",
                 "https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs"
@@ -153,11 +185,17 @@ class OfflinePackManager(
                 val updateAvail = downloaded && ((!rUrl.isNullOrBlank() && !hasLocalRouting) || (savedDate != null && updatedAt.isNotBlank() && savedDate != updatedAt))
                 val prev = existingBySlug[slug]
                 val isDownloading = activeJobs[slug]?.isActive == true
+                val (metaName, metaCountry, metaCont) = metaMap[slug] ?: Triple(
+                    slug.split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } },
+                    "India",
+                    "Asia"
+                )
                 OfflinePack(
                     slug = slug,
-                    displayName = slug.split("-").joinToString(" ") { w ->
-                        w.replaceFirstChar { it.uppercase() }
-                    },
+                    displayName = metaName,
+                    country = metaCountry,
+                    continent = metaCont,
+                    placesUrl = placesMap[slug],
                     tilesUrl = tUrl,
                     tilesSizeBytes = tSize,
                     routingUrl = rUrl,
@@ -182,7 +220,7 @@ class OfflinePackManager(
             // Silently backfill full-OSM <slug>-places.gz offline search index for already-downloaded packs (e.g. Maharashtra)
             downloadScope.launch(Dispatchers.IO) {
                 _packs.value.filter { it.downloaded }.forEach { p ->
-                    downloadPlacesIndexIfMissing(p.slug)
+                    downloadPlacesIndexIfMissing(p.slug, p.placesUrl)
                     if (!WorldOfflineEngine.hasRoadGraphForSlug(context, p.slug)) {
                         WorldOfflineEngine.downloadRoadGraphForState(context, p.slug, p.displayName)
                     }
@@ -336,7 +374,7 @@ class OfflinePackManager(
                 tmpZip.delete()
             }
 
-            downloadPlacesIndexIfMissing(pack.slug)
+            downloadPlacesIndexIfMissing(pack.slug, pack.placesUrl)
 
             updatePackState(pack.slug) {
                 it.copy(
@@ -430,11 +468,11 @@ class OfflinePackManager(
         )
     }
 
-    private fun downloadPlacesIndexIfMissing(slug: String) {
+    private fun downloadPlacesIndexIfMissing(slug: String, customUrl: String? = null) {
         val dest = File(packsRoot, "$slug-places.gz")
         if (dest.exists() && dest.length() > 64L) return
         val tmp = File(packsRoot, "$slug-places.gz.tmp")
-        val url = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-places.gz"
+        val url = customUrl?.takeIf { it.isNotBlank() } ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-places.gz"
         runCatching {
             val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.21").build()
             client.newCall(req).execute().use { resp ->

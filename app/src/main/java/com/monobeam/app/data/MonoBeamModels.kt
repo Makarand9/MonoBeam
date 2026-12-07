@@ -54,6 +54,8 @@ data class OfflinePack(
     val slug: String,
     val displayName: String,
     val country: String = "India",
+    val continent: String = "Asia",
+    val placesUrl: String? = null,
     val tilesUrl: String,
     val tilesSizeBytes: Long,
     val routingUrl: String?,

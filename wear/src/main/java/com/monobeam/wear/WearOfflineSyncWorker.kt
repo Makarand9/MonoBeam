@@ -81,6 +81,31 @@ object WatchOfflineDownloader {
     fun freeSpaceMb(context: Context): Long =
         packsDir(context).usableSpace / (1024L * 1024L)
 
+    private fun fetchWorldCatalogPacks(dir: File): List<WatchOfflinePack> {
+        val out = mutableListOf<WatchOfflinePack>()
+        runCatching {
+            val req = Request.Builder()
+                .url("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json")
+                .header("User-Agent", "MonoBeam-Wear/11.29")
+                .build()
+            val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
+            val arr = JSONObject(body).optJSONArray("packs") ?: return out
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val slug = o.optString("slug").ifBlank { continue }
+                val tUrl = o.optString("tilesUrl")
+                if (tUrl.isBlank()) continue
+                val tSize = o.optLong("tilesSize", 0L)
+                val name = o.optString("name", slug.replace("-", " "))
+                val upd = o.optString("updatedAt", "").take(10)
+                val local = File(dir, "$slug-tiles.pmtiles")
+                val dl = local.exists() && local.length() > 1024L
+                out.add(WatchOfflinePack(slug, name, tUrl, tSize, upd, dl, false, if (dl) 1f else 0f))
+            }
+        }
+        return out
+    }
+
     fun refreshCatalogue() {
         if (loadingCatalogue.value) return
         scope.launch {
@@ -168,6 +193,11 @@ object WatchOfflineDownloader {
                     }
                 }
                 catalogue.value = if (expanded.isNotEmpty()) expanded else list.sortedBy { it.tilesSizeBytes }
+                val worldCat = fetchWorldCatalogPacks(packsDir(appContext))
+                if (worldCat.isNotEmpty()) {
+                    val seen = list.map { it.slug }.toHashSet()
+                    worldCat.forEach { if (seen.add(it.slug)) list.add(it) }
+                }
                 if (list.isEmpty()) {
                     WearNavBus.syncStatus.value = "No map packs found online."
                 }
