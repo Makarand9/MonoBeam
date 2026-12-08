@@ -1802,7 +1802,7 @@ private fun MapTabScreen(
                 border = BorderStroke(1.dp, Color(0xFFFFB000).copy(alpha = 0.25f)),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 14.dp, bottom = if (isLandscape) 18.dp else 72.dp)
+                    .padding(end = 7.dp, bottom = if (isLandscape) 18.dp else 84.dp)
                     .size(46.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
