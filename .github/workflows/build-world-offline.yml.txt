@@ -1,0 +1,477 @@
+name: Build World Offline Packs (Automated Subdivisions + Catalog)
+
+on:
+  schedule:
+    # Runs every 4 hours (~3.5 hr cooldown between batches) until all regions are built
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+    inputs:
+      continent:
+        description: "Continent to build next batch for (or 'all')"
+        required: true
+        default: "all"
+        type: choice
+        options:
+          - all
+          - asia
+          - europe
+          - north-america
+          - americas
+          - africa
+          - oceania
+      batch_size:
+        description: "How many regions to build in this batch (recommended: 4)"
+        required: false
+        default: "4"
+        type: string
+
+concurrency:
+  group: build-world-offline
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_work: ${{ steps.plan.outputs.has_work }}
+    steps:
+      - name: Plan next unbuilt world batch from Geofabrik index
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          WANT_CONT: ${{ github.event.inputs.continent || 'all' }}
+          BATCH_SIZE: ${{ github.event.inputs.batch_size || '4' }}
+        run: |
+          python3 - << 'PLANEOF'
+          import json, os, subprocess, urllib.request
+
+          UA = "MonoBeam-WorldBuilder/1.0 (+https://github.com/Makarand9/MonoBeam)"
+          want_cont = (os.environ.get("WANT_CONT") or "all").strip().lower()
+          batch_size = max(1, min(6, int(os.environ.get("BATCH_SIZE") or "4")))
+          repo = os.environ["REPO"]
+
+          CONT_MAP = {
+              "asia": ("Asia", "map-packs-asia"),
+              "europe": ("Europe", "map-packs-europe"),
+              "north-america": ("North America", "map-packs-north-america"),
+              "central-america": ("Americas", "map-packs-americas"),
+              "south-america": ("Americas", "map-packs-americas"),
+              "africa": ("Africa", "map-packs-africa"),
+              "australia-oceania": ("Oceania", "map-packs-oceania"),
+          }
+          SKIP_IDS = {"antarctica", "russia", "alps", "dach", "britain-and-ireland"}
+
+          # 1. Fetch existing built slugs across all continent releases
+          built_slugs = set()
+          for tag in set(v[1] for v in CONT_MAP.values()) | {"map-packs"}:
+              p = subprocess.run(
+                  ["gh", "release", "view", tag, "--repo", repo, "--json", "assets"],
+                  capture_output=True, text=True
+              )
+              if p.returncode == 0 and p.stdout.strip():
+                  for a in json.loads(p.stdout).get("assets", []):
+                      nm = a.get("name", "")
+                      if nm.endswith("-places.gz"):
+                          built_slugs.add(nm[:-len("-places.gz")])
+
+          # 2. Fetch Geofabrik official world hierarchy
+          req = urllib.request.Request("https://download.geofabrik.de/index-v1-nogeom.json", headers={"User-Agent": UA})
+          data = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf-8"))
+          by_id, children = {}, {}
+          for f in data.get("features", []):
+              props = f.get("properties", {})
+              fid = props.get("id")
+              if not fid: continue
+              by_id[fid] = props
+              par = props.get("parent")
+              if par: children.setdefault(par, []).append(fid)
+
+          def root_cont(fid):
+              cur, seen = fid, set()
+              while cur and cur not in seen:
+                  seen.add(cur)
+                  if cur in CONT_MAP: return cur
+                  cur = by_id.get(cur, {}).get("parent")
+              return None
+
+          candidates = []
+          for fid, props in sorted(by_id.items()):
+              if fid in CONT_MAP or fid in SKIP_IDS or fid.startswith("asia/india"):
+                  continue
+              if children.get(fid):
+                  continue  # Use its official subdivisions instead!
+              pbf = props.get("urls", {}).get("pbf")
+              if not pbf: continue
+              rc = root_cont(fid)
+              if not rc: continue
+              cont_name, rel_tag = CONT_MAP[rc]
+              if want_cont != "all" and cont_name.lower().replace(" ", "-") != want_cont:
+                  continue
+              slug = fid.replace("/", "-").lower()
+              if slug in built_slugs:
+                  continue
+              par_id = props.get("parent")
+              country = by_id.get(par_id, {}).get("name", cont_name) if (par_id and par_id != rc) else props.get("name", slug)
+              sub = props.get("name", "") if (par_id and par_id != rc) else ""
+              candidates.append({
+                  "slug": slug,
+                  "pbf": pbf,
+                  "continent": cont_name,
+                  "country": country,
+                  "subdivision": sub,
+                  "release_tag": rel_tag,
+              })
+
+          # 3. Pick up to batch_size regions whose .osm.pbf is <= 850 MB (safe for 7 GB runner & 2 GB GitHub cap)
+          chosen = []
+          for c in candidates:
+              if len(chosen) >= batch_size:
+                  break
+              try:
+                  hreq = urllib.request.Request(c["pbf"], method="HEAD", headers={"User-Agent": UA})
+                  with urllib.request.urlopen(hreq, timeout=15) as r:
+                      cl = int(r.headers.get("Content-Length") or "0")
+                  if cl > 850 * 1024 * 1024:
+                      print(f"Skipping oversized {c['slug']} ({cl/(1024*1024):.0f} MB > 850 MB)")
+                      continue
+              except Exception:
+                  pass
+              chosen.append(c)
+
+          print(f"Planned {len(chosen)} regions (already built: {len(built_slugs)}, remaining candidates: {len(candidates)})")
+          for c in chosen:
+              print("  ->", c["slug"], "|", c["continent"], "/", c["country"], "/", c["subdivision"], "->", c["release_tag"])
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"has_work={'true' if chosen else 'false'}\n")
+              out.write("matrix=" + json.dumps({"include": chosen}) + "\n")
+          PLANEOF
+
+  build-pack:
+    needs: plan
+    if: needs.plan.outputs.has_work == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Free disk space on runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc || true
+          df -h
+
+      - name: Set up Java 25 (for Planetiler)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install osmium-tool, osmium python package, zip
+        run: |
+          sudo apt-get update -qq || sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends osmium-tool zip curl
+          python3 -m pip install --quiet --break-system-packages osmium
+
+      - name: Download Geofabrik OSM extract (polite pause + retry)
+        run: |
+          sleep 5
+          mkdir -p work out
+          curl -fSL --retry 3 --retry-delay 5 -o work/region.osm.pbf "${{ matrix.pbf }}"
+          ls -lh work/region.osm.pbf
+
+      - name: Build PMTiles vector map (Android + Wear OS)
+        run: |
+          curl -fSL --retry 3 -o work/planetiler.jar "https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar"
+          java -Xmx5g -jar work/planetiler.jar \
+            --osm-path=work/region.osm.pbf \
+            --output="out/${{ matrix.slug }}-tiles.pmtiles" \
+            --download \
+            --nodemap-type=sparsearray \
+            --storage=mmap \
+            --maxzoom=14 \
+            --force
+          ls -lh "out/${{ matrix.slug }}-tiles.pmtiles"
+
+      - name: Set up Java 21 (for GraphHopper 9.1)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Build GraphHopper 9.1 offline routing graph (Android + Wear OS)
+        run: |
+          curl -fSL --retry 3 -o work/graphhopper-web-9.1.jar \
+            "https://github.com/graphhopper/graphhopper/releases/download/9.1/graphhopper-web-9.1.jar"
+          python3 - << 'GHP'
+          cfg = """graphhopper:
+            datareader.file: work/region.osm.pbf
+            graph.location: work/graph-cache
+            graph.encoded_values: car_access,car_average_speed,bike_access,bike_priority,bike_average_speed,foot_access,foot_priority,foot_average_speed,bike_network,foot_network,get_off_bike,road_class,road_class_link,road_environment,max_speed,road_access,surface,smoothness,track_type,mtb_rating,hike_rating,country,roundabout
+            profiles:
+              - name: car
+                custom_model_files: [car.json]
+              - name: bike
+                custom_model_files: [bike.json]
+              - name: foot
+                custom_model_files: [foot.json]
+            profiles_ch:
+              - profile: car
+              - profile: bike
+              - profile: foot
+            import.osm.ignored_highways: ""
+          """
+          open("work/gh-config.yml", "w").write("\n".join(l[10:] if l.startswith("          ") else l for l in cfg.splitlines()) + "\n")
+          GHP
+          java -Xmx5g -jar work/graphhopper-web-9.1.jar import work/gh-config.yml
+          (cd work/graph-cache && zip -r -6 "../../out/${{ matrix.slug }}-routing.zip" .)
+          rm -rf work/graph-cache
+          ls -lh "out/${{ matrix.slug }}-routing.zip"
+
+      - name: Build compact A* road graph (Windows 10 Mobile + Wear fallback)
+        run: |
+          python3 - << 'PYEOF'
+          import osmium
+
+          slug = "${{ matrix.slug }}"
+          keep = {"motorway", "trunk", "primary", "secondary", "tertiary", "motorway_link", "trunk_link", "primary_link", "secondary_link"}
+          min_lat, min_lon, max_lat, max_lon = 90.0, 180.0, -90.0, -180.0
+          ways = []
+
+          class RoadHandler(osmium.SimpleHandler):
+              def way(self, w):
+                  nonlocal min_lat, min_lon, max_lat, max_lon
+                  hw = w.tags.get("highway")
+                  if hw not in keep or len(w.nodes) < 2:
+                      return
+                  pts = []
+                  for n in w.nodes:
+                      if n.location.valid():
+                          la, lo = n.location.lat, n.location.lon
+                          if la < min_lat: min_lat = la
+                          if la > max_lat: max_lat = la
+                          if lo < min_lon: min_lon = lo
+                          if lo > max_lon: max_lon = lo
+                          pts.append(f"{la:.5f},{lo:.5f}")
+                  if len(pts) < 2:
+                      return
+                  name = (w.tags.get("name") or w.tags.get("ref") or "").replace("|", " ").replace("\n", " ").replace("\r", " ")
+                  ways.append(f"W|{name}|{hw}|{';'.join(pts)}")
+
+          RoadHandler().apply_file("work/region.osm.pbf", locations=True)
+          out_file = f"out/{slug}-w10m-graph.txt"
+          with open(out_file, "w", encoding="utf-8") as f:
+              f.write(f"BBOX|{min_lat:.5f}|{min_lon:.5f}|{max_lat:.5f}|{max_lon:.5f}\n")
+              for line in ways:
+                  f.write(line + "\n")
+          print(f"Wrote {out_file} with {len(ways):,} roads")
+          PYEOF
+          ls -lh "out/${{ matrix.slug }}-w10m-graph.txt"
+
+      - name: Build full OSM offline places and POI search index (100% named tags)
+        run: |
+          python3 - << 'PLACESEOF'
+          import gzip
+          import osmium
+
+          slug = "${{ matrix.slug }}"
+          PLACE_RANK = {
+              "city": ("City", 1), "town": ("Town", 1), "district": ("District", 1),
+              "municipality": ("Town", 1), "county": ("District", 1),
+              "suburb": ("Suburb", 2), "village": ("Village", 2), "quarter": ("Locality", 2),
+              "neighbourhood": ("Locality", 2), "hamlet": ("Village", 2),
+              "locality": ("Locality", 2), "isolated_dwelling": ("Village", 2)
+          }
+          AMENITY_CAT = {
+              "fuel": "Petrol", "restaurant": "Restaurant", "fast_food": "Restaurant",
+              "cafe": "Coffee", "hospital": "Hospital", "clinic": "Hospital",
+              "pharmacy": "Pharmacy", "atm": "ATM", "bank": "ATM / Bank",
+              "bus_station": "Transit", "parking": "Parking", "toilets": "Restroom",
+              "school": "School", "college": "College", "university": "University",
+              "place_of_worship": "Temple / Worship", "police": "Police", "post_office": "Post Office"
+          }
+          TOURISM_CAT = {
+              "hotel": "Hotel", "guest_house": "Hotel", "motel": "Hotel",
+              "hostel": "Hotel", "resort": "Hotel", "attraction": "Attraction",
+              "viewpoint": "Viewpoint", "museum": "Museum"
+          }
+          SHOP_CAT = {
+              "supermarket": "Groceries", "mall": "Mall", "convenience": "Groceries",
+              "department_store": "Groceries", "general": "Groceries"
+          }
+
+          seen = set()
+          rows = []
+
+          def clean(s):
+              return s.replace("|", " ").replace("\n", " ").replace("\r", " ").strip()
+
+          def add_row(tags, lat, lon):
+              name = clean(tags.get("name:en") or tags.get("name") or tags.get("brand") or tags.get("operator") or ("ATM" if tags.get("amenity") == "atm" else "Petrol Pump" if tags.get("amenity") == "fuel" else ""))
+              if len(name) < 2:
+                  return
+              pl = tags.get("place")
+              if pl in PLACE_RANK:
+                  cat, rank = PLACE_RANK[pl]
+              elif tags.get("aeroway") in ("aerodrome", "terminal"):
+                  cat, rank = "Airport", 2
+              elif tags.get("railway") in ("station", "halt", "subway_entrance"):
+                  cat, rank = "Transit / Railway", 2
+              elif tags.get("amenity") in AMENITY_CAT:
+                  cat, rank = AMENITY_CAT[tags.get("amenity")], 3
+              elif tags.get("tourism") in TOURISM_CAT:
+                  cat, rank = TOURISM_CAT[tags.get("tourism")], 3
+              elif tags.get("shop") in SHOP_CAT:
+                  cat, rank = SHOP_CAT[tags.get("shop")], 3
+              elif tags.get("leisure") in ("park", "garden", "stadium"):
+                  cat, rank = "Park", 3
+              elif "highway" in tags:
+                  cat, rank = "Road", 4
+              elif "historic" in tags:
+                  cat, rank = "Historic", 2
+              elif "natural" in tags or "waterway" in tags:
+                  cat, rank = "Nature", 3
+              elif "healthcare" in tags:
+                  cat, rank = "Hospital", 3
+              elif "amenity" in tags:
+                  cat, rank = tags.get("amenity", "Place").replace("_", " ").title(), 3
+              elif "tourism" in tags:
+                  cat, rank = tags.get("tourism", "Tourism").replace("_", " ").title(), 3
+              elif "shop" in tags:
+                  cat, rank = tags.get("shop", "Shop").replace("_", " ").title(), 3
+              elif "office" in tags or "craft" in tags:
+                  cat, rank = "Business", 3
+              elif "building" in tags or "landuse" in tags or "man_made" in tags:
+                  cat, rank = "Landmark", 3
+              else:
+                  cat, rank = "Place", 3
+              grid = 100 if rank == 4 else 500
+              key = (name.lower(), cat, int(round(lat * grid)), int(round(lon * grid)))
+              if key in seen:
+                  return
+              seen.add(key)
+              rows.append((rank, name, cat, lat, lon))
+
+          class PlacesHandler(osmium.SimpleHandler):
+              def node(self, n):
+                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags or "brand" in n.tags or "operator" in n.tags or n.tags.get("amenity") in ("atm", "fuel")):
+                      add_row(n.tags, n.location.lat, n.location.lon)
+              def way(self, w):
+                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags or "brand" in w.tags or "operator" in w.tags or w.tags.get("amenity") in ("atm", "fuel")):
+                      return
+                  mid = w.nodes[len(w.nodes) // 2]
+                  if mid.location.valid():
+                      add_row(w.tags, mid.location.lat, mid.location.lon)
+
+          PlacesHandler().apply_file("work/region.osm.pbf", locations=True)
+          rows.sort(key=lambda r: (r[0], r[1].lower()))
+          out_file = f"out/{slug}-places.gz"
+          with gzip.open(out_file, "wt", encoding="utf-8", compresslevel=6) as f:
+              for rank, name, cat, lat, lon in rows:
+                  f.write(f"{name}|{cat}|{lat:.5f}|{lon:.5f}|{rank}\n")
+          print(f"Wrote {out_file} with {len(rows):,} places/POIs/roads")
+          PLACESEOF
+          ls -lh "out/${{ matrix.slug }}-places.gz"
+
+      - name: Publish pack to continent release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ matrix.release_tag }}"
+          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
+            gh release create "$TAG" --repo "${{ github.repository }}" \
+              --title "MonoBeam Offline Packs — ${{ matrix.continent }}" \
+              --notes "Pre-built PMTiles vector maps, GraphHopper 9.1 routing graphs, Windows 10 Mobile road graphs, and full-OSM offline place/POI indexes."
+          gh release upload "$TAG" out/* --repo "${{ github.repository }}" --clobber
+
+  publish-catalog:
+    needs: [plan, build-pack]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild and publish world-catalog.json to map-packs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'CATEOF'
+          import json, os, subprocess, urllib.request
+
+          UA = "MonoBeam-WorldBuilder/1.0"
+          repo = os.environ["REPO"]
+          TAGS = [
+              ("map-packs", "Asia"),
+              ("map-packs-asia", "Asia"),
+              ("map-packs-europe", "Europe"),
+              ("map-packs-north-america", "North America"),
+              ("map-packs-americas", "Americas"),
+              ("map-packs-africa", "Africa"),
+              ("map-packs-oceania", "Oceania"),
+          ]
+
+          # Map slug -> (continent, country, displayName) from Geofabrik index
+          meta = {}
+          try:
+              req = urllib.request.Request("https://download.geofabrik.de/index-v1-nogeom.json", headers={"User-Agent": UA})
+              data = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf-8"))
+              by_id = {f["properties"]["id"]: f["properties"] for f in data.get("features", []) if f.get("properties", {}).get("id")}
+              CONT_NAMES = {"asia": "Asia", "europe": "Europe", "north-america": "North America", "central-america": "Americas", "south-america": "Americas", "africa": "Africa", "australia-oceania": "Oceania"}
+              for fid, p in by_id.items():
+                  slug = fid.replace("/", "-").lower()
+                  par_id = p.get("parent")
+                  cur, rc = fid, None
+                  while cur:
+                      if cur in CONT_NAMES: rc = cur; break
+                      cur = by_id.get(cur, {}).get("parent")
+                  cont = CONT_NAMES.get(rc, "World")
+                  country = by_id.get(par_id, {}).get("name", p.get("name", slug)) if (par_id and par_id != rc) else p.get("name", slug)
+                  disp = p.get("name", slug)
+                  meta[slug] = (cont, country, disp)
+          except Exception as e:
+              print("Geofabrik metadata fallback:", e)
+
+          packs = {}
+          for tag, default_cont in TAGS:
+              p = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], capture_output=True, text=True)
+              if p.returncode != 0 or not p.stdout.strip():
+                  continue
+              for a in json.loads(p.stdout).get("assets", []):
+                  nm = a.get("name", "")
+                  url = a.get("url", "")
+                  sz = a.get("size", 0)
+                  upd = (a.get("updatedAt") or "")[:10]
+                  for suffix, field in (
+                      ("-tiles.pmtiles", "tiles"),
+                      ("-routing.zip", "routing"),
+                      ("-w10m-graph.txt", "w10m"),
+                      ("-places.gz", "places"),
+                  ):
+                      if nm.endswith(suffix):
+                          slug = nm[:-len(suffix)]
+                          entry = packs.setdefault(slug, {
+                              "slug": slug,
+                              "releaseTag": tag,
+                              "continent": default_cont,
+                              "country": "India" if (slug == "maharashtra" or slug.startswith("india-")) else meta.get(slug, (default_cont, slug.title(), slug.title()))[1],
+                              "name": slug.replace("-", " ").title() if (slug == "maharashtra" or slug.startswith("india-")) else meta.get(slug, (default_cont, slug.title(), slug.title()))[2],
+                              "updatedAt": upd,
+                          })
+                          if slug in meta and not (slug == "maharashtra" or slug.startswith("india-")):
+                              entry["continent"] = meta[slug][0]
+                          entry[f"{field}Url"] = url
+                          entry[f"{field}Size"] = sz
+                          if upd and upd > entry.get("updatedAt", ""):
+                              entry["updatedAt"] = upd
+
+          items = [v for v in sorted(packs.values(), key=lambda x: (x["continent"], x["country"], x["name"])) if v.get("tilesUrl") or v.get("w10mUrl")]
+          catalog = {"version": 1, "count": len(items), "packs": items}
+          open("world-catalog.json", "w", encoding="utf-8").write(json.dumps(catalog, separators=(",", ":")))
+          print(f"Built world-catalog.json with {len(items)} packs ({os.path.getsize('world-catalog.json'):,} bytes)")
+          CATEOF
+          gh release upload map-packs world-catalog.json --repo "${{ github.repository }}" --clobber
