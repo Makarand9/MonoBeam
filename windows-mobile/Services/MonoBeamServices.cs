@@ -1,7 +1,9 @@
 using System;
 using System.Globalization;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
+using System.IO.Compression;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Windows.Data.Json;
@@ -45,6 +47,8 @@ namespace MonoBeamW10M.Services
         public string Slug { get; set; }
         public string DisplayName { get; set; }
         public string DownloadUrl { get; set; }
+        public string GraphUrl { get; set; }
+        public string PlacesUrl { get; set; }
         public long SizeBytes { get; set; }
         public string UpdatedAt { get; set; }
         public bool IsDownloaded { get; set; }
@@ -202,6 +206,131 @@ namespace MonoBeamW10M.Services
             }
             catch { }
 
+            if (results.Count == 0 && !string.IsNullOrWhiteSpace(query) && query.Trim().Length >= 2)
+            {
+                string qLow = query.Trim().ToLowerInvariant();
+                var majorCities = new List<PlaceItem>
+                {
+                    new PlaceItem { Name = "Mumbai", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.0760, Lon = 72.8777 },
+                    new PlaceItem { Name = "Pune", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 18.5204, Lon = 73.8567 },
+                    new PlaceItem { Name = "Nagpur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 21.1458, Lon = 79.0882 },
+                    new PlaceItem { Name = "Nashik", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.9975, Lon = 73.7898 },
+                    new PlaceItem { Name = "Chhatrapati Sambhajinagar", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.8762, Lon = 75.3433 },
+                    new PlaceItem { Name = "Aurangabad", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.8762, Lon = 75.3433 },
+                    new PlaceItem { Name = "Jalgaon", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 21.0077, Lon = 75.5626 },
+                    new PlaceItem { Name = "Solapur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 17.6599, Lon = 75.9064 },
+                    new PlaceItem { Name = "Kolhapur", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 16.7050, Lon = 74.2433 },
+                    new PlaceItem { Name = "Amravati", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 20.9320, Lon = 77.7523 },
+                    new PlaceItem { Name = "Bengaluru", Subtitle = "Offline \u00B7 Karnataka, India", Lat = 12.9716, Lon = 77.5946 },
+                    new PlaceItem { Name = "Hyderabad", Subtitle = "Offline \u00B7 Telangana, India", Lat = 17.3850, Lon = 78.4867 },
+                    new PlaceItem { Name = "Chennai", Subtitle = "Offline \u00B7 Tamil Nadu, India", Lat = 13.0827, Lon = 80.2707 },
+                    new PlaceItem { Name = "Kolkata", Subtitle = "Offline \u00B7 West Bengal, India", Lat = 22.5726, Lon = 88.3639 },
+                    new PlaceItem { Name = "New Delhi", Subtitle = "Offline \u00B7 Delhi, India", Lat = 28.6139, Lon = 77.2090 },
+                    new PlaceItem { Name = "Ahmedabad", Subtitle = "Offline \u00B7 Gujarat, India", Lat = 23.0225, Lon = 72.5714 },
+                    new PlaceItem { Name = "Surat", Subtitle = "Offline \u00B7 Gujarat, India", Lat = 21.1702, Lon = 72.8311 },
+                    new PlaceItem { Name = "Jaipur", Subtitle = "Offline \u00B7 Rajasthan, India", Lat = 26.9124, Lon = 75.7873 },
+                    new PlaceItem { Name = "Indore", Subtitle = "Offline \u00B7 Madhya Pradesh, India", Lat = 22.7196, Lon = 75.8577 },
+                    new PlaceItem { Name = "London", Subtitle = "Offline \u00B7 United Kingdom", Lat = 51.5074, Lon = -0.1278 },
+                    new PlaceItem { Name = "New York", Subtitle = "Offline \u00B7 United States", Lat = 40.7128, Lon = -74.0060 },
+                    new PlaceItem { Name = "Tokyo", Subtitle = "Offline \u00B7 Japan", Lat = 35.6762, Lon = 139.6503 },
+                    new PlaceItem { Name = "Paris", Subtitle = "Offline \u00B7 France", Lat = 48.8566, Lon = 2.3522 },
+                    new PlaceItem { Name = "Dubai", Subtitle = "Offline \u00B7 United Arab Emirates", Lat = 25.2048, Lon = 55.2708 },
+                    new PlaceItem { Name = "Singapore", Subtitle = "Offline \u00B7 Singapore", Lat = 1.3521, Lon = 103.8198 },
+                    new PlaceItem { Name = "Sydney", Subtitle = "Offline \u00B7 Australia", Lat = -33.8688, Lon = 151.2093 },
+                    new PlaceItem { Name = "Berlin", Subtitle = "Offline \u00B7 Germany", Lat = 52.5200, Lon = 13.4050 }
+                };
+                foreach (var mc in majorCities.Where(c => c.Name.ToLowerInvariant().Contains(qLow)).OrderBy(c => c.Name.ToLowerInvariant().StartsWith(qLow) ? 0 : 1))
+                {
+                    if (results.Count < 8) results.Add(mc);
+                }
+                try
+                {
+                    // 1. Stream EVERY downloaded full-OSM <slug>-places.gz (every town, village, taluka, POI, road!)
+                    try
+                    {
+                        string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                        if (Directory.Exists(pDir))
+                        {
+                            foreach (string gzFile in Directory.GetFiles(pDir, "*-places.gz"))
+                            {
+                                if (results.Count >= 10) break;
+                                using (FileStream fs = File.OpenRead(gzFile))
+                                using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+                                using (StreamReader sr = new StreamReader(gz))
+                                {
+                                    string line;
+                                    while ((line = sr.ReadLine()) != null)
+                                    {
+                                        if (results.Count >= 10) break;
+                                        int b1 = line.IndexOf('|');
+                                        if (b1 <= 0) continue;
+                                        string nm = line.Substring(0, b1);
+                                        if (nm.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                        string[] p = line.Split('|');
+                                        if (p.Length < 4) continue;
+                                        double plat, plon;
+                                        if (double.TryParse(p[2], NumberStyles.Any, CultureInfo.InvariantCulture, out plat) &&
+                                            double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out plon))
+                                        {
+                                            if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                                results.Add(new PlaceItem { Name = nm, Subtitle = "Offline · " + p[1], Lat = plat, Lon = plon });
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    catch { }
+                    string assetsDir = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledLocation.Path, "Assets");
+                    string indPath = Path.Combine(assetsDir, "india_districts.csv");
+                    if (File.Exists(indPath))
+                    {
+                        foreach (string line in File.ReadLines(indPath))
+                        {
+                            if (results.Count >= 8) break;
+                            if (line.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            string[] p = line.Split('|');
+                            if (p.Length >= 7)
+                            {
+                                double a, b, c, d;
+                                if (double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out a) &&
+                                    double.TryParse(p[4], NumberStyles.Any, CultureInfo.InvariantCulture, out b) &&
+                                    double.TryParse(p[5], NumberStyles.Any, CultureInfo.InvariantCulture, out c) &&
+                                    double.TryParse(p[6], NumberStyles.Any, CultureInfo.InvariantCulture, out d))
+                                {
+                                    string nm = p[1].Trim();
+                                    if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                        results.Add(new PlaceItem { Name = nm, Subtitle = "Offline \u00B7 " + p[2].Trim() + ", India", Lat = (a + c) * 0.5, Lon = (b + d) * 0.5 });
+                                }
+                            }
+                        }
+                    }
+                    string worldPath = Path.Combine(assetsDir, "world_countries.csv");
+                    if (results.Count < 8 && File.Exists(worldPath))
+                    {
+                        foreach (string line in File.ReadLines(worldPath))
+                        {
+                            if (results.Count >= 8) break;
+                            if (line.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                            string[] p = line.Split('|');
+                            if (p.Length >= 9)
+                            {
+                                double a, b, c, d;
+                                if (double.TryParse(p[5], NumberStyles.Any, CultureInfo.InvariantCulture, out a) &&
+                                    double.TryParse(p[6], NumberStyles.Any, CultureInfo.InvariantCulture, out b) &&
+                                    double.TryParse(p[7], NumberStyles.Any, CultureInfo.InvariantCulture, out c) &&
+                                    double.TryParse(p[8], NumberStyles.Any, CultureInfo.InvariantCulture, out d))
+                                {
+                                    string nm = string.IsNullOrWhiteSpace(p[4]) ? p[3].Trim() : p[4].Trim();
+                                    if (!results.Any(x => string.Equals(x.Name, nm, StringComparison.OrdinalIgnoreCase)))
+                                        results.Add(new PlaceItem { Name = nm, Subtitle = "Offline \u00B7 " + p[3].Trim() + " (" + p[2].Trim() + ")", Lat = (a + c) * 0.5, Lon = (b + d) * 0.5 });
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
             return results;
         }
 
@@ -217,7 +346,7 @@ namespace MonoBeamW10M.Services
             {
                 try
                 {
-                    string ttMode = mode == "Walk" ? "pedestrian" : (mode == "Motorcycle" ? "motorcycle" : (mode == "Bike" ? "bicycle" : "car"));
+                    string ttMode = mode == "Walk" ? "pedestrian" : ((mode == "Motorcycle" || mode == "Bike") ? "motorcycle" : "car");
                     string trafficParam = (ttMode == "car" || ttMode == "motorcycle") ? "&traffic=true" : "";
                     string url = string.Format(
                         CultureInfo.InvariantCulture,
@@ -378,10 +507,52 @@ namespace MonoBeamW10M.Services
         public async Task<List<OfflineRegionItem>> FetchOfflineCatalogueAsync()
         {
             var list = new List<OfflineRegionItem>();
+            // 1. Fetch static world-catalog.json FIRST (zero api.github.com rate limit, all continents & subdivisions!)
+            try
+            {
+                string catRaw = await _http.GetStringAsync("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json");
+                JsonObject catObj;
+                if (JsonObject.TryParse(catRaw, out catObj) && catObj.ContainsKey("packs"))
+                {
+                    JsonArray arr = catObj.GetNamedArray("packs");
+                    for (uint i = 0; i < arr.Count; i++)
+                    {
+                        JsonObject o = arr.GetObjectAt(i);
+                        string slug = o.ContainsKey("slug") ? o.GetNamedString("slug") : "";
+                        if (string.IsNullOrWhiteSpace(slug)) continue;
+                        string gUrl = o.ContainsKey("w10mUrl") ? o.GetNamedString("w10mUrl") : "";
+                        string tUrl = o.ContainsKey("tilesUrl") ? o.GetNamedString("tilesUrl") : "";
+                        string pUrl = o.ContainsKey("placesUrl") ? o.GetNamedString("placesUrl") : "";
+                        if (string.IsNullOrWhiteSpace(gUrl) && string.IsNullOrWhiteSpace(tUrl)) continue;
+                        string nm = o.ContainsKey("name") ? o.GetNamedString("name") : slug;
+                        string country = o.ContainsKey("country") ? o.GetNamedString("country") : "";
+                        string disp = (!string.IsNullOrWhiteSpace(country) && !string.Equals(country, nm, StringComparison.OrdinalIgnoreCase)) ? (country + " — " + nm) : nm;
+                        long sz = o.ContainsKey("w10mSize") ? (long)o.GetNamedNumber("w10mSize") : (o.ContainsKey("tilesSize") ? (long)o.GetNamedNumber("tilesSize") : 0L);
+                        string upd = o.ContainsKey("updatedAt") ? o.GetNamedString("updatedAt") : "";
+                        bool dl = File.Exists(OfflineRoadRouter.GetGraphPath(slug));
+                        list.Add(new OfflineRegionItem
+                        {
+                            Slug = slug,
+                            DisplayName = disp,
+                            DownloadUrl = !string.IsNullOrWhiteSpace(tUrl) ? tUrl : gUrl,
+                            GraphUrl = gUrl,
+                            PlacesUrl = pUrl,
+                            SizeBytes = sz,
+                            UpdatedAt = upd,
+                            IsDownloaded = dl
+                        });
+                    }
+                }
+            }
+            catch { }
+            if (list.Count > 0) return list;
             StorageFolder folder = await ApplicationData.Current.LocalFolder.CreateFolderAsync("OfflineMaps", CreationCollisionOption.OpenIfExists);
             try
             {
-                string raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
+                string raw = null;
+                try { raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs"); } catch { }
+                if (string.IsNullOrWhiteSpace(raw))
+                    raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
                 JsonObject root = JsonObject.Parse(raw);
                 JsonArray assets = root.GetNamedArray("assets");
                 for (uint i = 0; i < assets.Count; i++)
@@ -457,10 +628,198 @@ namespace MonoBeamW10M.Services
                         }
                     }
                 }
+                // Also grab pre-built offline A* road graph from MonoBeam map-packs (zero Overpass timeouts!)
+                try
+                {
+                    string gUrl = !string.IsNullOrWhiteSpace(item.GraphUrl) ? item.GraphUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-w10m-graph.txt");
+                    using (HttpResponseMessage gResp = await _http.GetAsync(gUrl, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        if (gResp.IsSuccessStatusCode)
+                        {
+                            string gPath = OfflineRoadRouter.GetGraphPath(item.Slug);
+                            using (Stream gs = await gResp.Content.ReadAsStreamAsync())
+                            using (FileStream fs = File.Create(gPath))
+                            {
+                                await gs.CopyToAsync(fs);
+                            }
+                        }
+                    }
+                }
+                catch { }
+                // Also grab full-OSM <slug>-places.gz offline search index (~2-4 MB)
+                try
+                {
+                    string pUrl = !string.IsNullOrWhiteSpace(item.PlacesUrl) ? item.PlacesUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-places.gz");
+                    using (HttpResponseMessage pResp = await _http.GetAsync(pUrl, HttpCompletionOption.ResponseHeadersRead))
+                    {
+                        if (pResp.IsSuccessStatusCode)
+                        {
+                            string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                            Directory.CreateDirectory(pDir);
+                            string pPath = Path.Combine(pDir, item.Slug + "-places.gz");
+                            using (Stream ps = await pResp.Content.ReadAsStreamAsync())
+                            using (FileStream fs = File.Create(pPath))
+                            {
+                                await ps.CopyToAsync(fs);
+                            }
+                        }
+                    }
+                }
+                catch { }
                 item.IsDownloaded = true;
                 return true;
             }
             catch { return false; }
         }
-    }
+
+        public async Task<List<PlaceItem>> SearchNearbyTomTomAsync(string category, double lat, double lon, string tomTomKey)
+        {
+            var results = new List<PlaceItem>();
+            if (!string.IsNullOrWhiteSpace(tomTomKey))
+            try
+            {
+                string cat = (category ?? "restaurants").Trim().ToLowerInvariant();
+                string q = cat;
+                if (cat == "restaurants" || cat == "restaurant") q = "restaurant";
+                else if (cat == "petrol" || cat == "fuel" || cat == "gas") q = "petrol pump";
+                else if (cat == "hotels" || cat == "hotel") q = "hotel";
+                else if (cat == "groceries" || cat == "grocery") q = "supermarket";
+                else if (cat == "coffee" || cat == "cafe") q = "cafe";
+                else if (cat == "restrooms" || cat == "toilets") q = "public toilet";
+                else if (cat == "transit") q = "bus station";
+
+                string url = string.Format(
+                    CultureInfo.InvariantCulture,
+                    (cat == "atm" ? "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat={1}&lon={2}&radius=15000&limit=12&categorySet=7397,7328&key={3}" : "https://api.tomtom.com/search/2/search/{0}.json?lat={1}&lon={2}&radius=15000&limit=10&key={3}"),
+                    Uri.EscapeDataString(q),
+                    lat.ToString(CultureInfo.InvariantCulture),
+                    lon.ToString(CultureInfo.InvariantCulture),
+                    Uri.EscapeDataString(tomTomKey.Trim()));
+                string body = await _http.GetStringAsync(url);
+                JsonObject root;
+                if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("results")) return results;
+                JsonArray arr = root.GetNamedArray("results");
+                for (uint i = 0; i < arr.Count; i++)
+                {
+                    JsonObject r = arr.GetObjectAt(i);
+                    if (!r.ContainsKey("position")) continue;
+                    JsonObject pos = r.GetNamedObject("position");
+                    double plat = pos.GetNamedNumber("lat");
+                    double plon = pos.GetNamedNumber("lon");
+                    string name = category;
+                    if (r.ContainsKey("poi") && r.GetNamedObject("poi").ContainsKey("name"))
+                        name = r.GetNamedObject("poi").GetNamedString("name");
+                    else if (r.ContainsKey("address") && r.GetNamedObject("address").ContainsKey("freeformAddress"))
+                        name = r.GetNamedObject("address").GetNamedString("freeformAddress");
+                    double distM = 0;
+                    if (r.ContainsKey("dist")) distM = r.GetNamedNumber("dist");
+                    string distText = distM < 1000 ? string.Format("{0:0} m away", distM) : string.Format(CultureInfo.InvariantCulture, "{0:0.0} km away", distM / 1000.0);
+                    if (!results.Any(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
+                        results.Add(new PlaceItem { Name = name, Subtitle = category + " \u00B7 " + distText, Lat = plat, Lon = plon });
+                }
+            }
+            catch { }
+            if (results.Count == 0)
+            {
+                try
+                {
+                    string catLow = (category ?? "restaurants").Trim().ToLowerInvariant();
+                    string[] wants;
+                    if (catLow == "restaurants" || catLow == "restaurant") wants = new[] { "restaurant" };
+                    else if (catLow == "petrol" || catLow == "fuel" || catLow == "gas") wants = new[] { "petrol" };
+                    else if (catLow == "hotels" || catLow == "hotel") wants = new[] { "hotel" };
+                    else if (catLow == "groceries" || catLow == "grocery") wants = new[] { "groceries", "mall" };
+                    else if (catLow == "coffee" || catLow == "cafe") wants = new[] { "coffee" };
+                    else if (catLow == "restrooms" || catLow == "toilets") wants = new[] { "restroom" };
+                    else if (catLow == "parking") wants = new[] { "parking" };
+                    else if (catLow == "parks" || catLow == "park") wants = new[] { "park" };
+                    else if (catLow == "atm") wants = new[] { "atm" };
+                    else if (catLow == "transit") wants = new[] { "transit", "airport" };
+                    else wants = new[] { catLow };
+
+                    string pDir = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                    if (Directory.Exists(pDir))
+                    {
+                        var found = new List<Tuple<double, PlaceItem>>();
+                        foreach (string gzFile in Directory.GetFiles(pDir, "*-places.gz"))
+                        {
+                            using (FileStream fs = File.OpenRead(gzFile))
+                            using (GZipStream gz = new GZipStream(fs, CompressionMode.Decompress))
+                            using (StreamReader sr = new StreamReader(gz))
+                            {
+                                string line;
+                                while ((line = sr.ReadLine()) != null)
+                                {
+                                    string[] p = line.Split('|');
+                                    if (p.Length < 4) continue;
+                                    string c = p[1].ToLowerInvariant();
+                                    bool ok = false;
+                                    for (int wi = 0; wi < wants.Length; wi++) { if (c.IndexOf(wants[wi], StringComparison.OrdinalIgnoreCase) >= 0) { ok = true; break; } }
+                                    if (!ok) continue;
+                                    double plat, plon;
+                                    if (!double.TryParse(p[2], NumberStyles.Any, CultureInfo.InvariantCulture, out plat)) continue;
+                                    if (!double.TryParse(p[3], NumberStyles.Any, CultureInfo.InvariantCulture, out plon)) continue;
+                                    if (Math.Abs(plat - lat) > 0.16 || Math.Abs(plon - lon) > 0.16) continue;
+                                    double dM = HaversineMeters(lat, lon, plat, plon);
+                                    if (dM > 15000.0) continue;
+                                    string dTxt = dM < 1000.0 ? ((int)dM + " m away") : ((dM / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " km away");
+                                    found.Add(Tuple.Create(dM, new PlaceItem { Name = p[0], Subtitle = "Offline " + p[1] + " · " + dTxt, Lat = plat, Lon = plon }));
+                                }
+                            }
+                        }
+                        foreach (var item in found.OrderBy(t => t.Item1).Take(8))
+                        {
+                            if (!results.Any(x => string.Equals(x.Name, item.Item2.Name, StringComparison.OrdinalIgnoreCase)))
+                                results.Add(item.Item2);
+                        }
+                    }
+                }
+                catch { }
+            }
+            return results;
+        }
+
+        public async Task<int> FetchPostedSpeedLimitKmhAsync(double lat, double lon, string tomTomKey)
+        {
+            if (string.IsNullOrWhiteSpace(tomTomKey)) return 0;
+            try
+            {
+                string fields = Uri.EscapeDataString("{route{properties{speedLimits{value,unit}}}}");
+                string url = string.Format(
+                    CultureInfo.InvariantCulture,
+                    "https://api.tomtom.com/snap-to-roads/1/snap-to-roads?points={0},{1}&fields={2}&key={3}",
+                    lon.ToString(CultureInfo.InvariantCulture),
+                    lat.ToString(CultureInfo.InvariantCulture),
+                    fields,
+                    Uri.EscapeDataString(tomTomKey.Trim()));
+                string body = await _http.GetStringAsync(url);
+                JsonObject root;
+                if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("route")) return 0;
+                JsonArray routeArr = root.GetNamedArray("route");
+                if (routeArr.Count == 0) return 0;
+                JsonObject r0 = routeArr.GetObjectAt(0);
+                if (!r0.ContainsKey("properties")) return 0;
+                JsonObject props = r0.GetNamedObject("properties");
+                if (!props.ContainsKey("speedLimits")) return 0;
+                JsonObject sl = props.GetNamedObject("speedLimits");
+                if (!sl.ContainsKey("value")) return 0;
+                double v = sl.GetNamedNumber("value");
+                string unit = sl.ContainsKey("unit") ? sl.GetNamedString("unit").ToUpperInvariant() : "KMPH";
+                int kmh = (unit.Contains("MPH") && !unit.Contains("KMPH")) ? (int)Math.Round(v * 1.60934) : (int)Math.Round(v);
+                if (kmh >= 20 && kmh <= 140) return kmh;
+            }
+            catch { }
+            return 0;
+        }
+    
+        private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
+        {
+            double dLat = (lat2 - lat1) * Math.PI / 180.0;
+            double dLon = (lon2 - lon1) * Math.PI / 180.0;
+            double a = Math.Sin(dLat / 2.0) * Math.Sin(dLat / 2.0) +
+                       Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
+                       Math.Sin(dLon / 2.0) * Math.Sin(dLon / 2.0);
+            return 2.0 * 6371000.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
+        }
+}
 }

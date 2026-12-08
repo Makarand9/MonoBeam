@@ -39,6 +39,8 @@ namespace MonoBeamW10M.Services
     public class OfflineTileEngine
     {
         private readonly HttpClient _http;
+        public string TomTomApiKey { get; set; }
+        private bool _tomTomQuotaExhausted = false;
         private readonly string _tilesRootPath;
         private readonly string _manifestsRootPath;
 
@@ -321,6 +323,31 @@ namespace MonoBeamW10M.Services
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
                     return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                }
+                catch { }
+            }
+
+            if (!string.IsNullOrWhiteSpace(TomTomApiKey) && !_tomTomQuotaExhausted)
+            {
+                try
+                {
+                    string ttStyle = darkMode ? "night" : "main";
+                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
+                    var ttResp = await _http.GetAsync(ttUrl);
+                    if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
+                    byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
+                    if (ttBytes != null && ttBytes.Length > 100)
+                    {
+                        byte[] monoTt = await ConvertPngToMonochromeAsync(ttBytes, false);
+                        string dirTt = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
+                        Directory.CreateDirectory(dirTt);
+                        string destTt = Path.Combine(dirTt, y.ToString() + ".png");
+                        string tmpTt = destTt + ".tmp";
+                        File.WriteAllBytes(tmpTt, monoTt);
+                        if (File.Exists(destTt)) File.Delete(destTt);
+                        File.Move(tmpTt, destTt);
+                        return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                    }
                 }
                 catch { }
             }
