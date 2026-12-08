@@ -24,6 +24,11 @@ on:
         required: false
         default: "4"
         type: string
+      dem_only:
+        description: "Fast backfill (~15s/region): build ONLY offline Topography DEM (-dem.pmtiles) for already-built world packs"
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: build-world-offline
@@ -46,13 +51,15 @@ jobs:
           REPO: ${{ github.repository }}
           WANT_CONT: ${{ github.event.inputs.continent || 'all' }}
           BATCH_SIZE: ${{ github.event.inputs.batch_size || '4' }}
+          DEM_ONLY: ${{ github.event.inputs.dem_only || 'false' }}
         run: |
           python3 - << 'PLANEOF'
           import json, os, subprocess, urllib.request
 
           UA = "MonoBeam-WorldBuilder/1.0 (+https://github.com/Makarand9/MonoBeam)"
           want_cont = (os.environ.get("WANT_CONT") or "all").strip().lower()
-          batch_size = max(1, min(6, int(os.environ.get("BATCH_SIZE") or "4")))
+          dem_only = (os.environ.get("DEM_ONLY") or "false").strip().lower() == "true"
+          batch_size = max(1, min(12 if dem_only else 6, int(os.environ.get("BATCH_SIZE") or "4")))
           repo = os.environ["REPO"]
 
           CONT_MAP = {
@@ -66,8 +73,10 @@ jobs:
           }
           SKIP_IDS = {"antarctica", "russia", "alps", "dach", "britain-and-ireland"}
 
-          # 1. Fetch existing built slugs across all continent releases
+          # 1. Fetch existing built slugs & DEM slugs across all continent releases
           built_slugs = set()
+          dem_slugs = set()
+          w10m_urls = {}
           for tag in set(v[1] for v in CONT_MAP.values()) | {"map-packs"}:
               p = subprocess.run(
                   ["gh", "release", "view", tag, "--repo", repo, "--json", "assets"],
@@ -78,6 +87,10 @@ jobs:
                       nm = a.get("name", "")
                       if nm.endswith("-places.gz"):
                           built_slugs.add(nm[:-len("-places.gz")])
+                      elif nm.endswith("-dem.pmtiles"):
+                          dem_slugs.add(nm[:-len("-dem.pmtiles")])
+                      elif nm.endswith("-w10m-graph.txt"):
+                          w10m_urls[nm[:-len("-w10m-graph.txt")]] = a.get("url", "")
 
           # 2. Fetch Geofabrik official world hierarchy
           req = urllib.request.Request("https://download.geofabrik.de/index-v1-nogeom.json", headers={"User-Agent": UA})
@@ -113,8 +126,12 @@ jobs:
               if want_cont != "all" and cont_name.lower().replace(" ", "-") != want_cont:
                   continue
               slug = fid.replace("/", "-").lower()
-              if slug in built_slugs:
-                  continue
+              if dem_only:
+                  if slug not in built_slugs or slug in dem_slugs or slug not in w10m_urls:
+                      continue
+              else:
+                  if slug in built_slugs:
+                      continue
               par_id = props.get("parent")
               country = by_id.get(par_id, {}).get("name", cont_name) if (par_id and par_id != rc) else props.get("name", slug)
               sub = props.get("name", "") if (par_id and par_id != rc) else ""
@@ -125,6 +142,7 @@ jobs:
                   "country": country,
                   "subdivision": sub,
                   "release_tag": rel_tag,
+                  "w10m_url": w10m_urls.get(slug, ""),
               })
 
           # 3. Pick up to batch_size regions whose .osm.pbf is <= 850 MB (safe for 7 GB runner & 2 GB GitHub cap)
@@ -132,15 +150,16 @@ jobs:
           for c in candidates:
               if len(chosen) >= batch_size:
                   break
-              try:
-                  hreq = urllib.request.Request(c["pbf"], method="HEAD", headers={"User-Agent": UA})
-                  with urllib.request.urlopen(hreq, timeout=15) as r:
-                      cl = int(r.headers.get("Content-Length") or "0")
-                  if cl > 850 * 1024 * 1024:
-                      print(f"Skipping oversized {c['slug']} ({cl/(1024*1024):.0f} MB > 850 MB)")
-                      continue
-              except Exception:
-                  pass
+              if not dem_only:
+                  try:
+                      hreq = urllib.request.Request(c["pbf"], method="HEAD", headers={"User-Agent": UA})
+                      with urllib.request.urlopen(hreq, timeout=15) as r:
+                          cl = int(r.headers.get("Content-Length") or "0")
+                      if cl > 850 * 1024 * 1024:
+                          print(f"Skipping oversized {c['slug']} ({cl/(1024*1024):.0f} MB > 850 MB)")
+                          continue
+                  except Exception:
+                      pass
               chosen.append(c)
 
           print(f"Planned {len(chosen)} regions (already built: {len(built_slugs)}, remaining candidates: {len(candidates)})")
@@ -168,18 +187,21 @@ jobs:
           df -h
 
       - name: Set up Java 25 (for Planetiler)
+        if: ${{ !inputs.dem_only }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "25"
 
       - name: Install osmium-tool, osmium python package, zip
+        if: ${{ !inputs.dem_only }}
         run: |
           sudo apt-get update -qq || sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends osmium-tool zip curl
           python3 -m pip install --quiet --break-system-packages osmium
 
       - name: Download Geofabrik OSM extract (polite pause + retry)
+        if: ${{ !inputs.dem_only }}
         run: |
           sleep 5
           mkdir -p work out
@@ -187,6 +209,7 @@ jobs:
           ls -lh work/region.osm.pbf
 
       - name: Build PMTiles vector map (Android + Wear OS)
+        if: ${{ !inputs.dem_only }}
         run: |
           curl -fSL --retry 3 -o work/planetiler.jar "https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar"
           java -Xmx5g -jar work/planetiler.jar \
@@ -200,12 +223,14 @@ jobs:
           ls -lh "out/${{ matrix.slug }}-tiles.pmtiles"
 
       - name: Set up Java 21 (for GraphHopper 9.1)
+        if: ${{ !inputs.dem_only }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Build GraphHopper 9.1 offline routing graph (Android + Wear OS)
+        if: ${{ !inputs.dem_only }}
         run: |
           curl -fSL --retry 3 -o work/graphhopper-web-9.1.jar \
             "https://github.com/graphhopper/graphhopper/releases/download/9.1/graphhopper-web-9.1.jar"
@@ -235,6 +260,7 @@ jobs:
           ls -lh "out/${{ matrix.slug }}-routing.zip"
 
       - name: Build compact A* road graph (Windows 10 Mobile + Wear fallback)
+        if: ${{ !inputs.dem_only }}
         run: |
           python3 - << 'PYEOF'
           import osmium
@@ -275,6 +301,7 @@ jobs:
           ls -lh "out/${{ matrix.slug }}-w10m-graph.txt"
 
       - name: Build full OSM offline places and POI search index (100% named tags)
+        if: ${{ !inputs.dem_only }}
         run: |
           python3 - << 'PLACESEOF'
           import gzip
@@ -379,63 +406,33 @@ jobs:
           PLACESEOF
           ls -lh "out/${{ matrix.slug }}-places.gz"
 
-      - name: Publish pack to continent release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build offline Topography DEM (PMTiles v3 Terrarium)
         run: |
-          TAG="${{ matrix.release_tag }}"
-          gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "${{ github.repository }}" \
-              --title "MonoBeam Offline Packs — ${{ matrix.continent }}" \
-              --notes "Pre-built PMTiles vector maps, GraphHopper 9.1 routing graphs, Windows 10 Mobile road graphs, and full-OSM offline place/POI indexes."
-          gh release upload "$TAG" out/* --repo "${{ github.repository }}" --clobber
+          mkdir -p out
+          python3 -m pip install --quiet --break-system-packages pmtiles
+          python3 - << 'DEMEOF'
+          import concurrent.futures, math, os, urllib.request
+          from pmtiles.tile import zxy_to_tileid, TileType, Compression
+          from pmtiles.writer import Writer
 
-  publish-catalog:
-    needs: [plan, build-pack]
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Rebuild and publish world-catalog.json to map-packs
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          python3 - << 'CATEOF'
-          import json, os, subprocess, urllib.request
+          slug = "${{ matrix.slug }}"
+          w10m_url = "${{ matrix.w10m_url }}"
+          UA = "MonoBeam-DemBuilder/1.0 (+https://github.com/Makarand9/MonoBeam)"
 
-          UA = "MonoBeam-WorldBuilder/1.0"
-          repo = os.environ["REPO"]
-          TAGS = [
-              ("map-packs", "Asia"),
-              ("map-packs-asia", "Asia"),
-              ("map-packs-europe", "Europe"),
-              ("map-packs-north-america", "North America"),
-              ("map-packs-americas", "Americas"),
-              ("map-packs-africa", "Africa"),
-              ("map-packs-oceania", "Oceania"),
-          ]
+          # Read exact region BBOX from freshly built w10m graph or remote Range request (dem_only)
+          bbox_line = ""
+          local_graph = f"out/{slug}-w10m-graph.txt"
+          if os.path.exists(local_graph):
+              with open(local_graph, "r", encoding="utf-8") as gf:
+                  bbox_line = gf.readline().strip()
+          elif w10m_url:
+              req = urllib.request.Request(w10m_url, headers={"User-Agent": UA, "Range": "bytes=0-192"})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  bbox_line = resp.read().decode("utf-8", errors="ignore").splitlines()[0].strip()
 
-          # Map slug -> (continent, country, displayName) from Geofabrik index
-          meta = {}
-          try:
-              req = urllib.request.Request("https://download.geofabrik.de/index-v1-nogeom.json", headers={"User-Agent": UA})
-              data = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf-8"))
-              by_id = {f["properties"]["id"]: f["properties"] for f in data.get("features", []) if f.get("properties", {}).get("id")}
-              CONT_NAMES = {"asia": "Asia", "europe": "Europe", "north-america": "North America", "central-america": "Americas", "south-america": "Americas", "africa": "Africa", "australia-oceania": "Oceania"}
-              for fid, p in by_id.items():
-                  slug = fid.replace("/", "-").lower()
-                  par_id = p.get("parent")
-                  cur, rc = fid, None
-                  while cur:
-                      if cur in CONT_NAMES: rc = cur; break
-                      cur = by_id.get(cur, {}).get("parent")
-                  cont = CONT_NAMES.get(rc, "World")
-                  country = by_id.get(par_id, {}).get("name", p.get("name", slug)) if (par_id and par_id != rc) else p.get("name", slug)
-                  disp = p.get("name", slug)
-                  meta[slug] = (cont, country, disp)
-          except Exception as e:
-              print("Geofabrik metadata fallback:", e)
-
-          packs = {}
-          for tag, default_cont in TAGS:
-      
+          if not bbox_line.startswith("BBOX|"):
+              raise SystemExit(f"Could not determine BBOX for {slug} (got: {bbox_line!r})")
+          _, s_min_lat, s_min_lon, s_max_lat, s_max_lon = bbox_line.split("|")
+          min_lat, min_lon, max_lat, max_lon = float(s_min_lat), float(s_min_lon), float(s_max_lat), float(s_max_lon)
+          if min_lat > max_lat or min_lon > max_lon:
+              raise S
