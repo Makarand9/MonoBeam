@@ -46,6 +46,8 @@ class NavigationController(
 
     private var lastAnnouncedStep = -1
     private var navStartedAtMs = 0L
+    private var actualNavDistMeters = 0.0
+    private var lastNavTrackLoc: LatLon? = null
     private var navStartDistKm = 0.0
     private var lastSnapToRoadMs = 0L
     private var lastSnapLoc: LatLon? = null
@@ -241,6 +243,8 @@ class NavigationController(
         activeSessionId = existingSessionId?.takeIf { it.isNotBlank() } ?: java.util.UUID.randomUUID().toString()
         lastAnnouncedStep = -1
         navStartedAtMs = System.currentTimeMillis()
+        actualNavDistMeters = 0.0
+        lastNavTrackLoc = _state.value.currentLocation
         navStartDistKm = route.totalDistanceMeters / 1000.0
         offRouteStreak = 0
         reroutingInFlight = false
@@ -317,21 +321,27 @@ class NavigationController(
         val dest = st.selectedPlace
         if (st.navigating && dest != null && navStartedAtMs > 0L) {
             val endMs = System.currentTimeMillis()
-            val durMin = ((endMs - navStartedAtMs) / 60000L).toInt().coerceAtLeast(1)
-            val app = context.applicationContext as? com.monobeam.app.MonoBeamApp
-            app?.timeline?.recordTrip(
-                placeName = dest.name,
-                subtitle = dest.subtitle,
-                lat = dest.lat,
-                lon = dest.lon,
-                distanceKm = navStartDistKm.coerceAtLeast(0.1),
-                durationMin = durMin,
-                mode = st.travelMode,
-                startMs = navStartedAtMs,
-                endMs = endMs,
-                oledMinutes = durMin / 2
-            )
+            val elapsedMs = endMs - navStartedAtMs
+            val durMin = (elapsedMs / 60000L).toInt().coerceAtLeast(1)
+            if (actualNavDistMeters >= 150.0 || elapsedMs >= 120_000L) {
+                val movedKm = (actualNavDistMeters / 1000.0).coerceAtLeast(0.1)
+                val app = context.applicationContext as? com.monobeam.app.MonoBeamApp
+                app?.timeline?.recordTrip(
+                    placeName = dest.name,
+                    subtitle = dest.subtitle,
+                    lat = dest.lat,
+                    lon = dest.lon,
+                    distanceKm = movedKm,
+                    durationMin = durMin,
+                    mode = st.travelMode,
+                    startMs = navStartedAtMs,
+                    endMs = endMs,
+                    oledMinutes = durMin / 2
+                )
+            }
             navStartedAtMs = 0L
+            actualNavDistMeters = 0.0
+            lastNavTrackLoc = null
         }
         activeSessionId = ""
         offRouteStreak = 0
@@ -347,6 +357,14 @@ class NavigationController(
 
     override fun onLocationChanged(location: Location) {
         val raw = LatLon(location.latitude, location.longitude)
+        if (_state.value.navigating) {
+            val prevTrack = lastNavTrackLoc
+            if (prevTrack != null) {
+                val stepM = haversineMeters(prevTrack, raw)
+                if (stepM in 3.0..2500.0) actualNavDistMeters += stepM
+            }
+            lastNavTrackLoc = raw
+        }
         val prev = _state.value.currentLocation
         val acc = location.accuracy
         // 1. Reject noisy indoor/multipath spikes once we already have a GPS lock

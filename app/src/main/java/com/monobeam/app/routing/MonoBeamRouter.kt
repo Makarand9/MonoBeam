@@ -424,7 +424,18 @@ class MonoBeamRouter(
             }
             val ttRes = runCatching {
                 val enc = URLEncoder.encode(ttQuery, "UTF-8")
-                val url = "https://api.tomtom.com/search/2/search/$enc.json?lat=${loc.lat}&lon=${loc.lon}&radius=15000&limit=10&key=$ttKey"
+                val catSetParam = when (catLower) {
+                    "atm" -> "&categorySet=7397,7328"
+                    "petrol", "fuel", "gas" -> "&categorySet=7311"
+                    "restaurants", "restaurant" -> "&categorySet=7315"
+                    "hotels", "hotel" -> "&categorySet=7314"
+                    else -> ""
+                }
+                val url = if (catLower == "atm") {
+                    "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat=${loc.lat}&lon=${loc.lon}&radius=15000&limit=12$catSetParam&key=$ttKey"
+                } else {
+                    "https://api.tomtom.com/search/2/search/$enc.json?lat=${loc.lat}&lon=${loc.lon}&radius=15000&limit=10$catSetParam&key=$ttKey"
+                }
                 val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.0").build()
                 val body = client.newCall(req).execute().use { it.body?.string().orEmpty() }
                 val arr = JSONObject(body).optJSONArray("results") ?: return@runCatching emptyList()
@@ -484,6 +495,8 @@ class MonoBeamRouter(
                     val tags = el.optJSONObject("tags")
                     val name = tags?.optString("name:en")?.ifBlank { null }
                         ?: tags?.optString("name")?.ifBlank { null }
+                        ?: tags?.optString("brand")?.ifBlank { null }
+                        ?: tags?.optString("operator")?.ifBlank { null }
                         ?: category
                     val distText = if (dist < 1000.0) "${dist.toInt()} m away" else String.format(java.util.Locale.US, "%.1f km away", dist / 1000.0)
                     out += dist to SearchResult(name, "$category · $distText", lat, lon)

@@ -23,7 +23,8 @@ object MonoBeamStyles {
         tomTomApiKey: String = "",
         showLiveTraffic: Boolean = false,
         isOnline: Boolean = isDeviceOnline(context),
-        tomTomQuotaOk: Boolean = true
+        tomTomQuotaOk: Boolean = true,
+        topoEnabled: Boolean = false
     ): String {
         val isDark = theme == MapTheme.DARK_MONO
         val bg = if (isDark) "#000000" else "#F7F7F5"
@@ -250,11 +251,35 @@ object MonoBeamStyles {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }$tomTomVectorSources$trafficSourcesBlock
+    }$tomTomVectorSources$trafficSourcesBlock${if (topoEnabled) """,
+    "monobeam-dem": {
+      "type": "raster-dem",
+      "tiles": ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+      "tileSize": 256,
+      "encoding": "terrarium",
+      "maxzoom": 13
+    }""" else ""}
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
-    { "id": "background", "type": "background", "paint": { "background-color": "$bg" } },
+    { "id": "background", "type": "background", "paint": { "background-color": "$bg" } },${if (topoEnabled) {
+        val sh = if (theme == MapTheme.DARK_MONO) "#000000" else "#B4B4B4"
+        val hi = if (theme == MapTheme.DARK_MONO) "#464646" else "#FFFFFF"
+        val ac = if (theme == MapTheme.DARK_MONO) "#1C1C1C" else "#D8D8D8"
+        val ex = if (theme == MapTheme.DARK_MONO) "0.55" else "0.45"
+        """
+    {
+      "id": "monobeam-hillshade",
+      "type": "hillshade",
+      "source": "monobeam-dem",
+      "paint": {
+        "hillshade-shadow-color": "$sh",
+        "hillshade-highlight-color": "$hi",
+        "hillshade-accent-color": "$ac",
+        "hillshade-exaggeration": $ex
+      }
+    },"""
+    } else ""}
     { "id": "landuse-park", "type": "fill", "source": "openmaptiles", "source-layer": "park", "paint": { "fill-color": "$park" } },
     { "id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": { "fill-color": "$water" } },
     {

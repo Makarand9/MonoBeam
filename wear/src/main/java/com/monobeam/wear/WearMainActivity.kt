@@ -92,7 +92,7 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 
 private enum class WatchScreen { HUB, MAP, OFFLINE, SETTINGS }
-private enum class WatchMapMode(val label: String) { DARK("Dark"), LIGHT("Light"), OLED("OLED") }
+private enum class WatchMapMode(val label: String) { DARK("Dark"), LIGHT("Light"), OLED("") }
 
 class WearMainActivity : ComponentActivity(), LocationListener {
 
@@ -975,7 +975,7 @@ private fun WearMonoBeamRoot(
                     }
 
                     val voiceLabel = when (voiceMode) { 1 -> "Audio: Chimes only"; 2 -> "Audio: Muted"; else -> "Audio: Chime + Voice" }
-                    HubActionRow(Icons.Default.VolumeUp, voiceLabel) {
+                    if (nav.navigating) HubActionRow(Icons.Default.VolumeUp, voiceLabel) {
                         voiceMode = (voiceMode + 1) % 3
                         prefs.edit().putInt("watch_voice_mode", voiceMode).apply()
                         wearAudio.speakWithChime("MonoBeam is ready.", voiceMode, isRouteStart = true)
@@ -1409,7 +1409,7 @@ private fun WatchMapScreen(
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = cardBg,
-                border = if (isOled) BorderStroke(1.dp, cardBorder) else null,
+                border = null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 24.dp, vertical = 14.dp)

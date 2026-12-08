@@ -206,7 +206,7 @@ class OledNavActivity : ComponentActivity() {
                     Surface(
                         color = Color(0xFF0E0E0E),
                         shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, Color(0xFF262626)),
+                        border = null,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -247,7 +247,7 @@ class OledNavActivity : ComponentActivity() {
                         Surface(
                             color = Color(0xFF141414),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0xFF262626))
+                            border = null
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -298,7 +298,7 @@ class OledNavActivity : ComponentActivity() {
                         Surface(
                             color = Color(0xFF1A1A1A),
                             shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, Color(0xFF2B2B2B))
+                            border = null
                         ) {
                             Text(
                                 text = curRoad,
@@ -364,7 +364,7 @@ class OledNavActivity : ComponentActivity() {
                             )
                         } else {
                             Text(
-                                text = "OLED",
+                                text = "",
                                 color = Color.White.copy(alpha = 0.35f),
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium

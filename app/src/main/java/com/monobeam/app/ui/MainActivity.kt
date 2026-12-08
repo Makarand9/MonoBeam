@@ -537,6 +537,7 @@ private fun MapTabScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     var tilted by remember { mutableStateOf(false) }
+    var topoEnabled by remember { mutableStateOf(false) }
     val compass = remember { com.monobeam.app.nav.CompassManager(context) }
     val compassHeading by compass.azimuthDegrees.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
@@ -647,9 +648,9 @@ private fun MapTabScreen(
         }
     }
 
-    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk) {
+    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk, topoEnabled) {
         MonoBeamStyles.buildNormalStyleUri(
-            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk
+            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk, topoEnabled = topoEnabled
         )
     }
 
@@ -877,7 +878,11 @@ private fun MapTabScreen(
             WearSyncManager.sendMapMode(context, nextMode)
         }
         val toggleTilt: () -> Unit = {
-            tilted = !tilted
+            when {
+                !topoEnabled && !tilted -> { topoEnabled = true; tilted = false }
+                topoEnabled && !tilted -> { topoEnabled = true; tilted = true }
+                else -> { topoEnabled = false; tilted = false }
+            }
             val m = mapRef
             if (m != null) {
                 m.animateCamera(
@@ -885,6 +890,16 @@ private fun MapTabScreen(
                         CameraPosition.Builder(m.cameraPosition).tilt(if (tilted) 45.0 else 0.0).build()
                     ), 300
                 )
+            }
+        }
+        val cycleThemeAndOled: () -> Unit = {
+            if (mapTheme == MapTheme.DARK_MONO) {
+                app.store.toggleMapTheme()
+                WearSyncManager.sendMapMode(context, "LIGHT")
+            } else {
+                app.store.toggleMapTheme()
+                WearSyncManager.sendMapMode(context, "DARK")
+                openOled()
             }
         }
         val resetNorth: () -> Unit = {
@@ -1715,20 +1730,27 @@ private fun MapTabScreen(
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        OledRailButton(onClick = openOled)
+                        if (mapTheme == MapTheme.LIGHT_MONO) {
+                            OledRailButton(onClick = cycleThemeAndOled)
+                        } else {
+                            MetroCircleButton(
+                                icon = Icons.Default.LightMode,
+                                label = "Switch to Light mode",
+                                onClick = cycleThemeAndOled
+                            )
+                        }
                         MetroCircleButton(
-                            icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            label = "Switch monochrome theme",
-                            onClick = toggleTheme
+                            icon = Icons.Default.ViewInAr,
+                            label = if (topoEnabled && tilted) "3D Topo" else if (topoEnabled) "2D Topo" else "2D Flat",
+                            onClick = toggleTilt,
+                            activeTint = topoEnabled || tilted
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        MetroCircleButton(icon = Icons.Default.ViewInAr, label = "Toggle tilt", onClick = toggleTilt)
-                        MonoCompassBadge(headingDegrees = activeHeading, onClick = resetNorth)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / Compass heading", onClick = recenterMap)
-                        MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+                        MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / North-up", onClick = recenterMap)
+                        if (state.navigating) {
+                            MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+                        }
                     }
                     MetroCircleButton(icon = Icons.Default.Close, label = "Collapse controls", onClick = { landscapeRightFanOpen = false })
                 }
@@ -1741,39 +1763,51 @@ private fun MapTabScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                OledRailButton(onClick = openOled)
+                if (mapTheme == MapTheme.LIGHT_MONO) {
+                    OledRailButton(onClick = cycleThemeAndOled)
+                } else {
+                    MetroCircleButton(
+                        icon = Icons.Default.LightMode,
+                        label = "Switch to Light mode",
+                        onClick = cycleThemeAndOled
+                    )
+                }
                 MetroCircleButton(
-                    icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    label = "Switch monochrome theme",
-                    onClick = toggleTheme
+                    icon = Icons.Default.ViewInAr,
+                    label = if (topoEnabled && tilted) "3D Topo" else if (topoEnabled) "2D Topo" else "2D Flat",
+                    onClick = toggleTilt,
+                    activeTint = topoEnabled || tilted
                 )
-                MetroCircleButton(icon = Icons.Default.ViewInAr, label = "Toggle tilt", onClick = toggleTilt)
-                MonoCompassBadge(headingDegrees = activeHeading, onClick = resetNorth)
-                MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / Compass heading", onClick = recenterMap)
-                MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+                MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / North-up", onClick = recenterMap)
+                if (state.navigating) {
+                    MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+                }
             }
         }
 
 
         // Floating Borderless Monochrome Directions (↱) Toggle (Origin -> Destination online + offline)
         if (!state.navigating && state.selectedPlace == null && !showNearbyPopup && !showDirectionsPlanner) {
-            Box(
-                contentAlignment = Alignment.Center,
+            Surface(
+                onClick = {
+                    originQuery = ""
+                    destQuery = ""
+                    selectedOrigin = null
+                    selectedPlannerDest = null
+                    plannerResults = emptyList()
+                    showDirectionsPlanner = true
+                },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.86f),
+                border = BorderStroke(1.dp, Color(0xFFFFB000).copy(alpha = 0.25f)),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 14.dp, bottom = if (isLandscape) 18.dp else 72.dp)
                     .size(46.dp)
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(10.dp))
-                    .clickable {
-                        originQuery = ""
-                        destQuery = ""
-                        selectedOrigin = null
-                        selectedPlannerDest = null
-                        plannerResults = emptyList()
-                        showDirectionsPlanner = true
-                    }
             ) {
-                Icon(Icons.Default.Directions, "Directions", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(22.dp))
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Directions, "Directions", tint = Color(0xFFFFB000).copy(alpha = 0.90f), modifier = Modifier.size(22.dp))
+                }
             }
         }
 
@@ -1978,15 +2012,15 @@ private fun OledRailButton(onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = Color.Black,
-        contentColor = Color.White,
-        border = BorderStroke(1.5.dp, Color(0xFFFFB000)),
+        color = Color.Black.copy(alpha = 0.85f),
+        contentColor = Color(0xFFFFB000),
+        border = BorderStroke(1.dp, Color(0xFFFFB000).copy(alpha = 0.25f)),
         modifier = Modifier.size(40.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Canvas(Modifier.size(17.dp)) {
-                drawCircle(color = Color.White, style = Stroke(width = 1.5.dp.toPx()))
-                drawArc(color = Color.White, startAngle = -90f, sweepAngle = 180f, useCenter = true)
+                drawCircle(color = Color(0xFFFFB000), style = Stroke(width = 1.5.dp.toPx()))
+                drawArc(color = Color(0xFFFFB000), startAngle = -90f, sweepAngle = 180f, useCenter = true)
             }
         }
     }
@@ -1998,18 +2032,25 @@ private fun MetroCircleButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)? = null
+    onLongClick: (() -> Unit)? = null,
+    activeTint: Boolean = false
 ) {
     Surface(
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
         contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, Color(0xFFFFB000).copy(alpha = if (activeTint) 0.40f else 0.22f)),
         modifier = Modifier
             .size(40.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(19.dp))
+            Icon(
+                icon,
+                label,
+                tint = if (activeTint) Color(0xFFFFB000) else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+            )
         }
     }
 }
