@@ -219,7 +219,7 @@ jobs:
               return s.replace("|", " ").replace("\n", " ").replace("\r", " ").strip()
 
           def add_row(tags, lat, lon):
-              name = clean(tags.get("name:en") or tags.get("name") or "")
+              name = clean(tags.get("name:en") or tags.get("name") or tags.get("brand") or tags.get("operator") or ("ATM" if tags.get("amenity") == "atm" else "Petrol Pump" if tags.get("amenity") == "fuel" else ""))
               if len(name) < 2:
                   return
               cat = None
@@ -268,11 +268,11 @@ jobs:
 
           class PlacesHandler(osmium.SimpleHandler):
               def node(self, n):
-                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags):
+                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags or "brand" in n.tags or "operator" in n.tags or n.tags.get("amenity") in ("atm", "fuel")):
                       add_row(n.tags, n.location.lat, n.location.lon)
 
               def way(self, w):
-                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags):
+                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags or "brand" in w.tags or "operator" in w.tags or w.tags.get("amenity") in ("atm", "fuel")):
                       return
                   mid = w.nodes[len(w.nodes) // 2]
                   if mid.location.valid():
@@ -297,3 +297,4 @@ jobs:
               --title "MonoBeam Offline Map & Routing Packs" \
               --notes "Pre-built PMTiles vector maps, GraphHopper 9.1 offline routing graphs, Windows 10 Mobile road graphs, and full OSM offline place/POI search indexes."
           gh release upload map-packs out/* --repo "${{ github.repository }}" --clobber
+          
