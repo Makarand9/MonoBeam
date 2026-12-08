@@ -303,12 +303,10 @@ namespace MonoBeamW10M.Services
                 string[] files = Directory.GetFiles(folder, "graph_*.txt");
                 if (files == null || files.Length == 0) return null;
 
-                double tripKm = HaversineMeters(fLat, fLon, tLat, tLon) / 1000.0;
-                double pad = tripKm < 100.0 ? 0.25 : 0.45;
-                double minQlat = Math.Min(fLat, tLat) - pad;
-                double maxQlat = Math.Max(fLat, tLat) + pad;
-                double minQlon = Math.Min(fLon, tLon) - pad;
-                double maxQlon = Math.Max(fLon, tLon) + pad;
+                double minQlat = Math.Min(fLat, tLat) - 0.15;
+                double maxQlat = Math.Max(fLat, tLat) + 0.15;
+                double minQlon = Math.Min(fLon, tLon) - 0.15;
+                double maxQlon = Math.Max(fLon, tLon) + 0.15;
 
                 var nodeKeyToId = new Dictionary<long, int>(4096);
                 var nodeLat = new List<double>(4096);
@@ -317,51 +315,33 @@ namespace MonoBeamW10M.Services
 
                 foreach (string file in files)
                 {
-                    bool firstLine = true;
-                    bool skipFile = false;
-                    foreach (string line in File.ReadLines(file))
+                    string[] lines = File.ReadAllLines(file);
+                    if (lines.Length < 2) continue;
+
+                    if (lines[0].StartsWith("BBOX|"))
                     {
-                        if (firstLine)
+                        string[] b = lines[0].Split('|');
+                        if (b.Length >= 5)
                         {
-                            firstLine = false;
-                            if (line.StartsWith("BBOX|"))
-                            {
-                                string[] b = line.Split('|');
-                                if (b.Length >= 5)
-                                {
-                                    double bMinLat = double.Parse(b[1], CultureInfo.InvariantCulture);
-                                    double bMinLon = double.Parse(b[2], CultureInfo.InvariantCulture);
-                                    double bMaxLat = double.Parse(b[3], CultureInfo.InvariantCulture);
-                                    double bMaxLon = double.Parse(b[4], CultureInfo.InvariantCulture);
-                                    if (bMaxLat < minQlat || bMinLat > maxQlat || bMaxLon < minQlon || bMinLon > maxQlon)
-                                    {
-                                        skipFile = true;
-                                        break;
-                                    }
-                                }
+                            double bMinLat = double.Parse(b[1], CultureInfo.InvariantCulture);
+                            double bMinLon = double.Parse(b[2], CultureInfo.InvariantCulture);
+                            double bMaxLat = double.Parse(b[3], CultureInfo.InvariantCulture);
+                            double bMaxLon = double.Parse(b[4], CultureInfo.InvariantCulture);
+                            if (bMaxLat < minQlat || bMinLat > maxQlat || bMaxLon < minQlon || bMinLon > maxQlon)
                                 continue;
-                            }
                         }
-                        if (skipFile) break;
+                    }
+
+                    for (int li = 1; li < lines.Length; li++)
+                    {
+                        string line = lines[li];
                         if (!line.StartsWith("W|")) continue;
                         string[] parts = line.Split('|');
                         if (parts.Length < 4) continue;
                         string roadName = parts[1];
                         string hw = parts[2];
-                        string[] coordPairs = parts[3].Split(';');
-                        if (coordPairs.Length < 2) continue;
-                        string[] firstPair = coordPairs[0].Split(',');
-                        if (firstPair.Length != 2) continue;
-                        double lat0 = double.Parse(firstPair[0], CultureInfo.InvariantCulture);
-                        double lon0 = double.Parse(firstPair[1], CultureInfo.InvariantCulture);
-                        if (lat0 < minQlat || lat0 > maxQlat || lon0 < minQlon || lon0 > maxQlon) continue;
-                        if (tripKm > 25.0 && hw == "tertiary")
-                        {
-                            bool nearStart = Math.Abs(lat0 - fLat) < 0.14 && Math.Abs(lon0 - fLon) < 0.14;
-                            bool nearEnd = Math.Abs(lat0 - tLat) < 0.14 && Math.Abs(lon0 - tLon) < 0.14;
-                            if (!nearStart && !nearEnd) continue;
-                        }
                         double speedWeight = GetSpeedWeight(hw, mode);
+                        string[] coordPairs = parts[3].Split(';');
 
                         int prevId = -1;
                         for (int ci = 0; ci < coordPairs.Length; ci++)
@@ -371,8 +351,8 @@ namespace MonoBeamW10M.Services
                             double lat = double.Parse(ll[0], CultureInfo.InvariantCulture);
                             double lon = double.Parse(ll[1], CultureInfo.InvariantCulture);
 
-                            long qLat = (long)Math.Round(lat * 2000.0);
-                            long qLon = (long)Math.Round(lon * 2000.0);
+                            long qLat = (long)Math.Round(lat * 10000.0);
+                            long qLon = (long)Math.Round(lon * 10000.0);
                             long key = (qLat << 24) ^ (qLon & 0xFFFFFFL);
 
                             int nid;
