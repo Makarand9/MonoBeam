@@ -246,7 +246,7 @@ jobs:
 
           class RoadHandler(osmium.SimpleHandler):
               def way(self, w):
-                  nonlocal min_lat, min_lon, max_lat, max_lon
+                  global min_lat, min_lon, max_lat, max_lon
                   hw = w.tags.get("highway")
                   if hw not in keep or len(w.nodes) < 2:
                       return
@@ -313,7 +313,7 @@ jobs:
               return s.replace("|", " ").replace("\n", " ").replace("\r", " ").strip()
 
           def add_row(tags, lat, lon):
-              name = clean(tags.get("name:en") or tags.get("name") or "")
+              name = clean(tags.get("name:en") or tags.get("name") or tags.get("brand") or tags.get("operator") or ("ATM" if tags.get("amenity") == "atm" else "Petrol Pump" if tags.get("amenity") == "fuel" else ""))
               if len(name) < 2:
                   return
               pl = tags.get("place")
@@ -360,10 +360,10 @@ jobs:
 
           class PlacesHandler(osmium.SimpleHandler):
               def node(self, n):
-                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags):
+                  if n.location.valid() and ("name" in n.tags or "name:en" in n.tags or "brand" in n.tags or "operator" in n.tags or n.tags.get("amenity") in ("atm", "fuel")):
                       add_row(n.tags, n.location.lat, n.location.lon)
               def way(self, w):
-                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags):
+                  if len(w.nodes) < 2 or not ("name" in w.tags or "name:en" in w.tags or "brand" in w.tags or "operator" in w.tags or w.tags.get("amenity") in ("atm", "fuel")):
                       return
                   mid = w.nodes[len(w.nodes) // 2]
                   if mid.location.valid():
@@ -438,40 +438,4 @@ jobs:
 
           packs = {}
           for tag, default_cont in TAGS:
-              p = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "assets"], capture_output=True, text=True)
-              if p.returncode != 0 or not p.stdout.strip():
-                  continue
-              for a in json.loads(p.stdout).get("assets", []):
-                  nm = a.get("name", "")
-                  url = a.get("url", "")
-                  sz = a.get("size", 0)
-                  upd = (a.get("updatedAt") or "")[:10]
-                  for suffix, field in (
-                      ("-tiles.pmtiles", "tiles"),
-                      ("-routing.zip", "routing"),
-                      ("-w10m-graph.txt", "w10m"),
-                      ("-places.gz", "places"),
-                  ):
-                      if nm.endswith(suffix):
-                          slug = nm[:-len(suffix)]
-                          entry = packs.setdefault(slug, {
-                              "slug": slug,
-                              "releaseTag": tag,
-                              "continent": default_cont,
-                              "country": "India" if (slug == "maharashtra" or slug.startswith("india-")) else meta.get(slug, (default_cont, slug.title(), slug.title()))[1],
-                              "name": slug.replace("-", " ").title() if (slug == "maharashtra" or slug.startswith("india-")) else meta.get(slug, (default_cont, slug.title(), slug.title()))[2],
-                              "updatedAt": upd,
-                          })
-                          if slug in meta and not (slug == "maharashtra" or slug.startswith("india-")):
-                              entry["continent"] = meta[slug][0]
-                          entry[f"{field}Url"] = url
-                          entry[f"{field}Size"] = sz
-                          if upd and upd > entry.get("updatedAt", ""):
-                              entry["updatedAt"] = upd
-
-          items = [v for v in sorted(packs.values(), key=lambda x: (x["continent"], x["country"], x["name"])) if v.get("tilesUrl") or v.get("w10mUrl")]
-          catalog = {"version": 1, "count": len(items), "packs": items}
-          open("world-catalog.json", "w", encoding="utf-8").write(json.dumps(catalog, separators=(",", ":")))
-          print(f"Built world-catalog.json with {len(items)} packs ({os.path.getsize('world-catalog.json'):,} bytes)")
-          CATEOF
-          gh release upload map-packs world-catalog.json --repo "${{ github.repository }}" --clobber
+      
