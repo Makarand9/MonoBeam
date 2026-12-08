@@ -690,7 +690,7 @@ namespace MonoBeamW10M.Services
 
                 string url = string.Format(
                     CultureInfo.InvariantCulture,
-                    "https://api.tomtom.com/search/2/search/{0}.json?lat={1}&lon={2}&radius=15000&limit=10&key={3}",
+                    (cat == "atm" ? "https://api.tomtom.com/search/2/categorySearch/cash%20dispenser.json?lat={1}&lon={2}&radius=15000&limit=12&categorySet=7397,7328&key={3}" : "https://api.tomtom.com/search/2/search/{0}.json?lat={1}&lon={2}&radius=15000&limit=10&key={3}"),
                     Uri.EscapeDataString(q),
                     lat.ToString(CultureInfo.InvariantCulture),
                     lon.ToString(CultureInfo.InvariantCulture),
