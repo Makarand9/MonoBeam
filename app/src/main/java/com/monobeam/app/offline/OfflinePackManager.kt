@@ -72,6 +72,15 @@ class OfflinePackManager(
     fun activePmtilesFile(): File? =
         packsRoot.listFiles()?.firstOrNull { it.name.endsWith("-tiles.pmtiles") && it.length() > 1024 }
 
+    fun activeDemPmtilesFile(): File? {
+        val activeSlug = activePmtilesFile()?.name?.removeSuffix("-tiles.pmtiles")
+        if (activeSlug != null) {
+            val matched = File(packsRoot, "$activeSlug-dem.pmtiles")
+            if (matched.exists() && matched.length() > 1024) return matched
+        }
+        return packsRoot.listFiles()?.firstOrNull { it.name.endsWith("-dem.pmtiles") && it.length() > 1024 }
+    }
+
     fun activeRoutingDirs(): List<File> =
         packsRoot.listFiles()?.filter { it.isDirectory && it.name.endsWith("-routing") } ?: emptyList()
 
@@ -222,6 +231,7 @@ class OfflinePackManager(
             downloadScope.launch(Dispatchers.IO) {
                 _packs.value.filter { it.downloaded }.forEach { p ->
                     downloadPlacesIndexIfMissing(p.slug, p.placesUrl)
+                    downloadDemIfMissing(p.slug, p.tilesUrl)
                     if (!WorldOfflineEngine.hasRoadGraphForSlug(context, p.slug)) {
                         WorldOfflineEngine.downloadRoadGraphForState(context, p.slug, p.displayName)
                     }
@@ -376,6 +386,7 @@ class OfflinePackManager(
             }
 
             downloadPlacesIndexIfMissing(pack.slug, pack.placesUrl)
+            downloadDemIfMissing(pack.slug, pack.tilesUrl)
 
             updatePackState(pack.slug) {
                 it.copy(
@@ -421,6 +432,7 @@ class OfflinePackManager(
         File(packsRoot, "${pack.slug}-routing.zip.tmp").delete()
         File(packsRoot, "${pack.slug}-routing").deleteRecursively()
         File(packsRoot, "${pack.slug}-places.gz").delete()
+        File(packsRoot, "${pack.slug}-dem.pmtiles").delete()
         store.setPackUpdatedAt(pack.slug, null)
         updatePackState(pack.slug) {
             it.copy(downloaded = false, updateAvailable = false, downloading = false, progress = 0f, downloadedBytes = 0L, statusNote = "")
@@ -467,6 +479,31 @@ class OfflinePackManager(
             ExistingPeriodicWorkPolicy.KEEP,
             req
         )
+    }
+
+    private fun downloadDemIfMissing(slug: String, tilesUrl: String? = null) {
+        val dest = File(packsRoot, "$slug-dem.pmtiles")
+        if (dest.exists() && dest.length() > 1024L) return
+        val tmp = File(packsRoot, "$slug-dem.pmtiles.tmp")
+        val url = tilesUrl?.takeIf { it.endsWith("-tiles.pmtiles") }
+            ?.replace("-tiles.pmtiles", "-dem.pmtiles")
+            ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-dem.pmtiles"
+        runCatching {
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/6.27").build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching
+                val body = resp.body ?: return@runCatching
+                body.byteStream().use { input ->
+                    FileOutputStream(tmp).use { output -> input.copyTo(output, 64 * 1024) }
+                }
+            }
+            if (tmp.exists() && tmp.length() > 1024L) {
+                if (dest.exists()) dest.delete()
+                tmp.renameTo(dest)
+            } else {
+                tmp.delete()
+            }
+        }
     }
 
     private fun downloadPlacesIndexIfMissing(slug: String, customUrl: String? = null) {

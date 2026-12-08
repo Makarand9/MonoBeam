@@ -402,6 +402,7 @@ class NavigationController(
                 speedKmh = speedKmh,
                 headingDegrees = bearing,
                 gpsAccuracyMeters = acc,
+                altitudeMeters = if (location.hasAltitude()) location.altitude.roundToInt() else it.altitudeMeters,
                 gpsReady = true,
                 statusMessage = if (it.navigating) it.statusMessage else "Ready"
             )

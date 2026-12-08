@@ -185,7 +185,7 @@ class OledNavActivity : ComponentActivity() {
                         .fillMaxSize()
                         .clickable {
                             app.navController.startLocationUpdates(powerSaving = false)
-                            startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                            startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                             finish()
                         }
                 )
@@ -332,7 +332,7 @@ class OledNavActivity : ComponentActivity() {
                             .clip(CircleShape)
                             .clickable {
                                 app.navController.startLocationUpdates(powerSaving = false)
-                                startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                                startActivity(Intent(this@OledNavActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
                                 finish()
                             },
                         contentAlignment = Alignment.Center

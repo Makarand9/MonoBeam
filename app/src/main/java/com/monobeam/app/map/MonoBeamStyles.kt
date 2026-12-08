@@ -24,7 +24,8 @@ object MonoBeamStyles {
         showLiveTraffic: Boolean = false,
         isOnline: Boolean = isDeviceOnline(context),
         tomTomQuotaOk: Boolean = true,
-        topoEnabled: Boolean = false
+        topoEnabled: Boolean = false,
+        offlineDemFile: File? = null
     ): String {
         val isDark = theme == MapTheme.DARK_MONO
         val bg = if (isDark) "#000000" else "#F7F7F5"
@@ -243,6 +244,43 @@ object MonoBeamStyles {
     }"""
         } else ""
 
+        val mountainPeakLayer = if (topoEnabled) """,
+    {
+      "id": "monobeam-mountain-peaks",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "mountain_peak",
+      "minzoom": 8,
+      "layout": {
+        "text-field": [
+          "case",
+          ["has", "ele"],
+          [
+            "concat",
+            "▲ ",
+            ["coalesce", ["get", "name:en"], ["get", "name"], ""],
+            ["case", ["any", ["has", "name:en"], ["has", "name"]], "\n", ""],
+            ["to-string", ["round", ["get", "ele"]]],
+            " m"
+          ],
+          ["concat", "▲ ", ["coalesce", ["get", "name:en"], ["get", "name"], ""]]
+        ],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": ["interpolate", ["linear"], ["zoom"], 8, 9.5, 13, 12],
+        "text-optional": true
+      },
+      "paint": { "text-color": "$labelColor", "text-halo-color": "$labelHalo", "text-halo-width": 1.5 }
+    }""" else ""
+
+        val demSourceProp = if (offlineDemFile != null && offlineDemFile.exists()) {
+            "\"url\": \"pmtiles://file://${offlineDemFile.absolutePath}\""
+        } else {
+            "\"tiles\": [\"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png\"]"
+        }
+        val demSourceBlock = if (topoEnabled) {
+            ",\n    \"monobeam-dem\": {\n      \"type\": \"raster-dem\",\n      $demSourceProp,\n      \"tileSize\": 256,\n      \"encoding\": \"terrarium\",\n      \"maxzoom\": 13\n    }"
+        } else ""
+
         val json = """
 {
   "version": 8,
@@ -251,22 +289,15 @@ object MonoBeamStyles {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }$tomTomVectorSources$trafficSourcesBlock${if (topoEnabled) """,
-    "monobeam-dem": {
-      "type": "raster-dem",
-      "tiles": ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
-      "tileSize": 256,
-      "encoding": "terrarium",
-      "maxzoom": 13
-    }""" else ""}
+    }$tomTomVectorSources$trafficSourcesBlock$demSourceBlock
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
     { "id": "background", "type": "background", "paint": { "background-color": "$bg" } },${if (topoEnabled) {
-        val sh = if (theme == MapTheme.DARK_MONO) "#000000" else "#B4B4B4"
-        val hi = if (theme == MapTheme.DARK_MONO) "#464646" else "#FFFFFF"
-        val ac = if (theme == MapTheme.DARK_MONO) "#1C1C1C" else "#D8D8D8"
-        val ex = if (theme == MapTheme.DARK_MONO) "0.55" else "0.45"
+        val sh = if (theme == MapTheme.DARK_MONO) "#000000" else "#7C7C7C"
+        val hi = if (theme == MapTheme.DARK_MONO) "#666666" else "#FFFFFF"
+        val ac = if (theme == MapTheme.DARK_MONO) "#2A2A2A" else "#BDBDBD"
+        val ex = if (theme == MapTheme.DARK_MONO) "0.72" else "0.62"
         """
     {
       "id": "monobeam-hillshade",
@@ -447,14 +478,15 @@ object MonoBeamStyles {
         "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 15, 13]
       },
       "paint": { "text-color": "$mutedLabel", "text-halo-color": "$labelHalo", "text-halo-width": 1.4 }
-    }
+    }$mountainPeakLayer
   ]
 }
         """.trimIndent()
         val modeTag = if (useOffline) "offline" else "online"
         val trTag = if (hasTraffic) "tr" else "notr"
         val ttTag = if (useTomTomPrimary) "tt" else "ofm"
-        val file = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}_${modeTag}_${trTag}_${ttTag}.json")
+        val topoTag = if (topoEnabled) "topo" else "flat"
+        val file = File(context.cacheDir, "monobeam_style_${theme.name.lowercase()}_${modeTag}_${trTag}_${ttTag}_${topoTag}.json")
         file.writeText(json)
         return "file://${file.absolutePath}"
     }

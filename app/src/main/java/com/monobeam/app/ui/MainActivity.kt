@@ -650,7 +650,7 @@ private fun MapTabScreen(
 
     val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk, topoEnabled) {
         MonoBeamStyles.buildNormalStyleUri(
-            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk, topoEnabled = topoEnabled
+            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk, topoEnabled = topoEnabled, offlineDemFile = app.packManager.activeDemPmtilesFile()
         )
     }
 
@@ -1730,15 +1730,11 @@ private fun MapTabScreen(
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        if (mapTheme == MapTheme.LIGHT_MONO) {
-                            OledRailButton(onClick = cycleThemeAndOled)
-                        } else {
-                            MetroCircleButton(
-                                icon = Icons.Default.LightMode,
-                                label = "Switch to Light mode",
-                                onClick = cycleThemeAndOled
-                            )
-                        }
+                        MetroCircleButton(
+                            icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            label = if (mapTheme == MapTheme.DARK_MONO) "Switch to Light mode" else "Switch to Dark mode",
+                            onClick = toggleTheme
+                        )
                         MetroCircleButton(
                             icon = Icons.Default.ViewInAr,
                             label = if (topoEnabled && tilted) "3D Topo" else if (topoEnabled) "2D Topo" else "2D Flat",
@@ -1750,6 +1746,7 @@ private fun MapTabScreen(
                         MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / North-up", onClick = recenterMap)
                         if (state.navigating) {
                             MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
+                            OledRailButton(onClick = openOled)
                         }
                     }
                     MetroCircleButton(icon = Icons.Default.Close, label = "Collapse controls", onClick = { landscapeRightFanOpen = false })
@@ -1763,15 +1760,11 @@ private fun MapTabScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                if (mapTheme == MapTheme.LIGHT_MONO) {
-                    OledRailButton(onClick = cycleThemeAndOled)
-                } else {
-                    MetroCircleButton(
-                        icon = Icons.Default.LightMode,
-                        label = "Switch to Light mode",
-                        onClick = cycleThemeAndOled
-                    )
-                }
+                MetroCircleButton(
+                    icon = if (mapTheme == MapTheme.DARK_MONO) Icons.Default.LightMode else Icons.Default.DarkMode,
+                    label = if (mapTheme == MapTheme.DARK_MONO) "Switch to Light mode" else "Switch to Dark mode",
+                    onClick = toggleTheme
+                )
                 MetroCircleButton(
                     icon = Icons.Default.ViewInAr,
                     label = if (topoEnabled && tilted) "3D Topo" else if (topoEnabled) "2D Topo" else "2D Flat",
@@ -1780,6 +1773,7 @@ private fun MapTabScreen(
                 )
                 MetroCircleButton(icon = if (compassHeadingMode) Icons.Default.Navigation else Icons.Default.MyLocation, label = "My location / North-up", onClick = recenterMap)
                 if (state.navigating) {
+                    OledRailButton(onClick = openOled)
                     MetroCircleButton(icon = voiceIcon, label = "Voice guidance mode", onClick = cycleVoice)
                 }
             }
@@ -1808,6 +1802,26 @@ private fun MapTabScreen(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Directions, "Directions", tint = Color(0xFFFFB000).copy(alpha = 0.90f), modifier = Modifier.size(22.dp))
                 }
+            }
+        }
+
+        if (topoEnabled && !state.navigating && state.selectedPlace == null && !showDirectionsPlanner) {
+            val altText = state.altitudeMeters?.let { "▲ $it m" } ?: "▲ topo"
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, bottom = if (isLandscape) 18.dp else 88.dp)
+            ) {
+                Text(
+                    text = altText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.4.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
         }
 

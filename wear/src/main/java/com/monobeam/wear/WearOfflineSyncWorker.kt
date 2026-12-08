@@ -58,6 +58,27 @@ object WatchOfflineDownloader {
         .retryOnConnectionFailure(true)
         .build()
 
+    fun downloadDemIfMissing(context: Context, slug: String, tilesUrl: String? = null) {
+        val dir = packsDir(context)
+        val dDest = File(dir, "$slug-dem.pmtiles")
+        if (dDest.exists() && dDest.length() > 1024L) return
+        runCatching {
+            val dUrl = tilesUrl?.takeIf { it.endsWith("-tiles.pmtiles") }
+                ?.replace("-tiles.pmtiles", "-dem.pmtiles")
+                ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-dem.pmtiles"
+            val req = Request.Builder().url(dUrl).header("User-Agent", "MonoBeam-Wear/11.33").build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val tmp = File(dir, "$slug-dem.pmtiles.tmp")
+                    resp.body?.byteStream()?.use { ins ->
+                        tmp.outputStream().use { outs -> ins.copyTo(outs, 64 * 1024) }
+                    }
+                    if (tmp.exists() && tmp.length() > 1024L) tmp.renameTo(dDest) else tmp.delete()
+                }
+            }
+        }
+    }
+
     fun downloadPlacesIndexIfMissing(context: Context, slug: String) {
         val dir = packsDir(context)
         val pDest = File(dir, "$slug-places.gz")

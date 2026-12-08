@@ -98,6 +98,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
 
     private var activeMap: MapLibreMap? = null
     private val locationState = mutableStateOf<LatLng?>(null)
+    private val altitudeMetersState = mutableStateOf<Int?>(null)
     private lateinit var locationManager: LocationManager
     private lateinit var wearAudio: WearAudio
 
@@ -116,6 +117,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
                         wearAudio = wearAudio,
                         initialScreen = if (startOnMap) WatchScreen.MAP else WatchScreen.HUB,
                         currentLatLng = locationState.value,
+                        currentAltitudeMeters = altitudeMetersState.value,
                         onMapReady = { m -> activeMap = m },
                         onRequestGps = { requestWatchLocation() }
                     )
@@ -173,7 +175,10 @@ class WearMainActivity : ComponentActivity(), LocationListener {
                 }
                 val last = locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)
                     ?: locationManager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
-                if (last != null) locationState.value = LatLng(last.latitude, last.longitude)
+                if (last != null) {
+                    locationState.value = LatLng(last.latitude, last.longitude)
+                    if (last.hasAltitude()) altitudeMetersState.value = last.altitude.toInt()
+                }
             }
         }
     }
@@ -182,6 +187,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         val raw = LatLng(location.latitude, location.longitude)
         val prev = locationState.value
         val acc = location.accuracy
+        if (location.hasAltitude()) altitudeMetersState.value = location.altitude.toInt()
         if (prev != null && acc > 45f) return
         val movedM = prev?.distanceTo(raw) ?: 999.0
         val moving = location.hasSpeed() && location.speed >= 1.2f
@@ -203,6 +209,7 @@ private fun WearMonoBeamRoot(
     wearAudio: WearAudio,
     initialScreen: WatchScreen,
     currentLatLng: LatLng?,
+    currentAltitudeMeters: Int? = null,
     onMapReady: (MapLibreMap?) -> Unit,
     onRequestGps: () -> Unit
 ) {
@@ -707,7 +714,11 @@ private fun WearMonoBeamRoot(
                     onMapReady = onMapReady,
                     onCloseToHub = { screen = WatchScreen.HUB },
                     onCycleMode = {
-                        val next = WatchMapMode.entries[(mapMode.ordinal + 1) % WatchMapMode.entries.size]
+                        val next = if (nav.navigating) {
+                            if (mapMode == WatchMapMode.OLED) WatchMapMode.DARK else WatchMapMode.OLED
+                        } else {
+                            if (mapMode == WatchMapMode.DARK) WatchMapMode.LIGHT else WatchMapMode.DARK
+                        }
                         mapMode = next
                         prefs.edit().putString("watch_map_mode", next.name).apply()
                         if (next == WatchMapMode.OLED) wearAudio.playOledChime(voiceMode)
@@ -981,10 +992,23 @@ private fun WearMonoBeamRoot(
                         wearAudio.speakWithChime("MonoBeam is ready.", voiceMode, isRouteStart = true)
                     }
 
-                    HubActionRow(Icons.Default.Contrast, "Map: ${mapMode.label}") {
-                        val next = WatchMapMode.entries[(mapMode.ordinal + 1) % WatchMapMode.entries.size]
+                    HubActionRow(Icons.Default.Contrast, "Theme: ${if (mapMode == WatchMapMode.LIGHT) "Light" else "Dark"}") {
+                        val next = if (mapMode == WatchMapMode.LIGHT) WatchMapMode.DARK else WatchMapMode.LIGHT
                         mapMode = next
                         prefs.edit().putString("watch_map_mode", next.name).apply()
+                    }
+                    if (nav.navigating) {
+                        HubActionRow(Icons.Default.Contrast, if (mapMode == WatchMapMode.OLED) "Exit OLED Power Save" else "OLED Power Save") {
+                            val next = if (mapMode == WatchMapMode.OLED) WatchMapMode.DARK else WatchMapMode.OLED
+                            mapMode = next
+                            prefs.edit().putString("watch_map_mode", next.name).apply()
+                            if (next == WatchMapMode.OLED) wearAudio.playOledChime(voiceMode)
+                        }
+                    }
+                    var watchTopo by remember { mutableStateOf(prefs.getBoolean("watch_topo", false)) }
+                    HubActionRow(Icons.Default.Terrain, if (watchTopo) "Topography: ON" else "Topography: OFF") {
+                        watchTopo = !watchTopo
+                        prefs.edit().putBoolean("watch_topo", watchTopo).apply()
                     }
 
                     HubActionRow(
@@ -1623,6 +1647,18 @@ private fun WatchMapScreen(
             }
         }
 
+        val watchTopoActive = mode != WatchMapMode.OLED && context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getBoolean("watch_topo", false)
+        if (watchTopoActive && !nav.navigating && bannerOverride == null) {
+            val altLbl = currentAltitudeMeters?.let { "▲ $it m" } ?: "▲ topo"
+            Surface(
+                color = Color(0x99000000),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+            ) {
+                Text(altLbl, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp))
+            }
+        }
+
         // Google Maps Wear OS Left "X" button (browse mode only)
         if (!nav.navigating) Surface(
             onClick = onCloseToHub,
@@ -1691,6 +1727,8 @@ private fun SmallWatchCircleBtn(icon: androidx.compose.ui.graphics.vector.ImageV
 private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     val packsDir = File(context.filesDir, "monobeam_watch_packs")
     val localTiles = packsDir.listFiles()?.firstOrNull { it.name.endsWith("-tiles.pmtiles") && it.length() > 1024 }
+    val topoOn = mode != WatchMapMode.OLED && context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getBoolean("watch_topo", false)
+    val localDem = packsDir.listFiles()?.firstOrNull { it.name.endsWith("-dem.pmtiles") && it.length() > 1024 }
     val vectorSource = if (localTiles != null) {
         "\"url\": \"pmtiles://file://${localTiles.absolutePath}\""
     } else {
@@ -1727,7 +1765,7 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
         "text-size": 10
       },
       "paint": { "text-color": "$textCol", "text-halo-color": "$haloCol", "text-halo-width": 1.2 }
-    },
+    }${if (topoOn) ",\n    {\n      \"id\": \"watch-peaks\",\n      \"type\": \"symbol\",\n      \"source\": \"openmaptiles\",\n      \"source-layer\": \"mountain_peak\",\n      \"minzoom\": 8,\n      \"layout\": {\n        \"text-field\": [\"case\", [\"has\", \"ele\"], [\"concat\", \"▲ \", [\"coalesce\", [\"get\", \"name:en\"], [\"get\", \"name\"], \"\"], \" \", [\"to-string\", [\"round\", [\"get\", \"ele\"]]], \" m\"], [\"concat\", \"▲ \", [\"coalesce\", [\"get\", \"name:en\"], [\"get\", \"name\"], \"\"]]],\n        \"text-font\": [\"Noto Sans Regular\"],\n        \"text-size\": 10,\n        \"text-optional\": true\n      },\n      \"paint\": { \"text-color\": \"$textCol\", \"text-halo-color\": \"$haloCol\", \"text-halo-width\": 1.2 }\n    }" else ""},
     {
       "id": "watch-place-labels",
       "type": "symbol",
@@ -1750,11 +1788,20 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }$trafficSourceBlock
+    }$trafficSourceBlock${if (topoOn) {
+        val demProp = if (localDem != null) "\"url\": \"pmtiles://file://${localDem.absolutePath}\"" else "\"tiles\": [\"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png\"]"
+        ",\n    \"monobeam-dem\": {\n      \"type\": \"raster-dem\",\n      $demProp,\n      \"tileSize\": 256,\n      \"encoding\": \"terrarium\",\n      \"maxzoom\": 13\n    }"
+    } else ""}
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
-    { "id": "bg", "type": "background", "paint": { "background-color": "$bg" } },
+    { "id": "bg", "type": "background", "paint": { "background-color": "$bg" } },${if (topoOn) {
+        val sh = if (mode == WatchMapMode.LIGHT) "#7C7C7C" else "#000000"
+        val hi = if (mode == WatchMapMode.LIGHT) "#FFFFFF" else "#666666"
+        val ac = if (mode == WatchMapMode.LIGHT) "#BDBDBD" else "#2A2A2A"
+        val ex = if (mode == WatchMapMode.LIGHT) "0.62" else "0.72"
+        "\n    { \"id\": \"watch-hillshade\", \"type\": \"hillshade\", \"source\": \"monobeam-dem\", \"paint\": { \"hillshade-shadow-color\": \"$sh\", \"hillshade-highlight-color\": \"$hi\", \"hillshade-accent-color\": \"$ac\", \"hillshade-exaggeration\": $ex } },"
+    } else ""}
     { "id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": { "fill-color": "$water" } },
     {
       "id": "watch-roads-minor",

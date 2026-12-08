@@ -75,6 +75,7 @@ data class NavUiState(
     val headingDegrees: Float = 0f,
     val speedKmh: Int = 0,
     val gpsAccuracyMeters: Float = 0f,
+    val altitudeMeters: Int? = null,
     val gpsReady: Boolean = false,
     val statusMessage: String = "Finding where you are — just a moment",
     val selectedPlace: SearchResult? = null,
