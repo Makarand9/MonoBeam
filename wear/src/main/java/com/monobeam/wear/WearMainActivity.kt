@@ -708,6 +708,7 @@ private fun WearMonoBeamRoot(
                     context = context,
                     mode = mapMode,
                     currentLatLng = currentLatLng,
+                    currentAltitudeMeters = currentAltitudeMeters,
                     nav = nav,
                     routePts = watchRoutePts,
                     bannerOverride = watchBannerText,
@@ -1165,6 +1166,7 @@ private fun WatchMapScreen(
     context: Context,
     mode: WatchMapMode,
     currentLatLng: LatLng?,
+    currentAltitudeMeters: Int? = null,
     nav: WearNavState,
     routePts: List<LatLng>,
     bannerOverride: String?,
@@ -1176,7 +1178,8 @@ private fun WatchMapScreen(
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val syncedTtKey by WearNavBus.tomTomKey.collectAsState()
-    val styleUri = remember(mode, syncedTtKey) { buildWatchStyleUri(context, mode) }
+    val watchTopoPref = mode != WatchMapMode.OLED && context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getBoolean("watch_topo", false)
+    val styleUri = remember(mode, syncedTtKey, watchTopoPref) { buildWatchStyleUri(context, mode) }
     var phoneConnected by remember { mutableStateOf(true) }
     LaunchedEffect(nav.navigating) {
         while (nav.navigating) {
@@ -1822,7 +1825,8 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
   ]
 }
     """.trimIndent()
-    val f = File(context.cacheDir, "monobeam_watch_${mode.name.lowercase()}.json")
+    val topoTag = if (topoOn) "topo" else "flat"
+    val f = File(context.cacheDir, "monobeam_watch_${mode.name.lowercase()}_${topoTag}.json")
     f.writeText(json)
     return "file://${f.absolutePath}"
 }
