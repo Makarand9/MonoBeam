@@ -95,6 +95,9 @@ namespace MonoBeamW10M
         private readonly Dictionary<string, Image> _activeTileImages = new Dictionary<string, Image>();
         private string _lastTileKeyPrefix = "";
         private readonly Dictionary<string, Image> _activeTrafficImages = new Dictionary<string, Image>();
+        private readonly Dictionary<string, Image> _activeTopoImages = new Dictionary<string, Image>();
+        private readonly HashSet<string> _inFlightTopo = new HashSet<string>();
+        private int _lastTopoZoom = -1;
         private readonly HashSet<string> _inFlightTraffic = new HashSet<string>();
         private int _lastTrafficZoom = -1;
         private CancellationTokenSource _downloadCts;
@@ -303,6 +306,77 @@ namespace MonoBeamW10M
                     _activeTileImages.Remove(k);
                 }
 
+                
+                // Monochrome Topography Hillshade Overlay (online + offline DEM, scales cleanly past z13!)
+                if (!_topoEnabled || _oledActive)
+                {
+                    TopoLayerCanvas.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    TopoLayerCanvas.Visibility = Visibility.Visible;
+                    if (_lastTopoZoom != _zoom)
+                    {
+                        TopoLayerCanvas.Children.Clear();
+                        _activeTopoImages.Clear();
+                        _lastTopoZoom = _zoom;
+                    }
+                    int tz = Math.Min(_zoom, 13);
+                    int zShift = _zoom - tz;
+                    int tilePx = 256 << zShift;
+                    int tMax = 1 << tz;
+                    int tx0 = (int)Math.Floor(ox / tilePx);
+                    int ty0 = (int)Math.Floor(oy / tilePx);
+                    int tx1 = (int)Math.Floor((ox + w) / tilePx);
+                    int ty1 = (int)Math.Floor((oy + h) / tilePx);
+                    var neededTopo = new HashSet<string>();
+                    for (int tx = tx0; tx <= tx1; tx++)
+                    {
+                        for (int ty = ty0; ty <= ty1; ty++)
+                        {
+                            if (ty < 0 || ty >= tMax) continue;
+                            int wtx = ((tx % tMax) + tMax) % tMax;
+                            double left = Math.Round(tx * (double)tilePx - ox);
+                            double top = Math.Round(ty * (double)tilePx - oy);
+                            string tpKey = _zoom + "_" + tx + "_" + ty;
+                            neededTopo.Add(tpKey);
+                            Image tpImg;
+                            if (_activeTopoImages.TryGetValue(tpKey, out tpImg))
+                            {
+                                Canvas.SetLeft(tpImg, left);
+                                Canvas.SetTop(tpImg, top);
+                            }
+                            else
+                            {
+                                string localHill = _tiles.GetCachedHillshadeTileUri(tz, wtx, ty);
+                                if (localHill != null)
+                                {
+                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) };
+                                    Canvas.SetLeft(tpImg, left);
+                                    Canvas.SetTop(tpImg, top);
+                                    TopoLayerCanvas.Children.Add(tpImg);
+                                    _activeTopoImages[tpKey] = tpImg;
+                                }
+                                else
+                                {
+                                    string fKey = tz + "_" + wtx + "_" + ty;
+                                    if (!_inFlightTopo.Contains(fKey))
+                                    {
+                                        _inFlightTopo.Add(fKey);
+                                        FetchTopoTileAndShowAsync(tz, wtx, ty, _zoom, tpKey, fKey, tx, tilePx);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    var staleTp = _activeTopoImages.Keys.Where(k => !neededTopo.Contains(k)).ToList();
+                    foreach (var k in staleTp)
+                    {
+                        TopoLayerCanvas.Children.Remove(_activeTopoImages[k]);
+                        _activeTopoImages.Remove(k);
+                    }
+                }
+
                 // Live Amber Traffic Overlay (matching Android MonoBeam!)
                 string ttKey = GetTomTomKey();
                 bool showTraffic = !_oledActive && TrafficToggle.IsOn && !string.IsNullOrWhiteSpace(ttKey) && _zoom >= 8;
@@ -460,6 +534,36 @@ namespace MonoBeamW10M
             finally
             {
                 _inFlightTiles.Remove(key);
+            }
+        }
+
+
+        private async void FetchTopoTileAndShowAsync(int tz, int wtx, int ty, int viewZoom, string tileKey, string fetchKey, int gridX, int tilePx)
+        {
+            try
+            {
+                string uri = await _tiles.FetchHillshadeTileAsync(tz, wtx, ty);
+                if (uri != null && viewZoom == _zoom && _topoEnabled && !_oledActive)
+                {
+                    await Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+                    {
+                        if (_activeTopoImages.ContainsKey(tileKey) || viewZoom != _zoom || !_topoEnabled || _oledActive) return;
+                        double w = NativeMapHost.ActualWidth > 0 ? NativeMapHost.ActualWidth : 360.0;
+                        double h = NativeMapHost.ActualHeight > 0 ? NativeMapHost.ActualHeight : 600.0;
+                        double ox = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - w / 2.0;
+                        double oy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - h / 2.0;
+                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) };
+                        Canvas.SetLeft(img, Math.Round(gridX * (double)tilePx - ox));
+                        Canvas.SetTop(img, Math.Round(ty * (double)tilePx - oy));
+                        TopoLayerCanvas.Children.Add(img);
+                        _activeTopoImages[tileKey] = img;
+                    });
+                }
+            }
+            catch { }
+            finally
+            {
+                _inFlightTopo.Remove(fetchKey);
             }
         }
 

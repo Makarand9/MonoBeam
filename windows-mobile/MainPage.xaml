@@ -22,6 +22,7 @@
                     <RotateTransform x:Name="MapCompassTransform" Angle="0" />
                 </Grid.RenderTransform>
                 <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
+                <Canvas x:Name="TopoLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" Visibility="Collapsed" />
             <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
                 <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
                 <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
