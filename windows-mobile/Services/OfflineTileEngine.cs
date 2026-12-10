@@ -39,8 +39,6 @@ namespace MonoBeamW10M.Services
     public class OfflineTileEngine
     {
         private readonly HttpClient _http;
-        public string TomTomApiKey { get; set; }
-        private bool _tomTomQuotaExhausted = false;
         private readonly string _tilesRootPath;
         private readonly string _manifestsRootPath;
 
@@ -327,31 +325,6 @@ namespace MonoBeamW10M.Services
                 catch { }
             }
 
-            if (!string.IsNullOrWhiteSpace(TomTomApiKey) && !_tomTomQuotaExhausted)
-            {
-                try
-                {
-                    string ttStyle = darkMode ? "night" : "main";
-                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
-                    var ttResp = await _http.GetAsync(ttUrl);
-                    if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
-                    byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
-                    if (ttBytes != null && ttBytes.Length > 100)
-                    {
-                        byte[] monoTt = await ConvertPngToMonochromeAsync(ttBytes, false);
-                        string dirTt = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
-                        Directory.CreateDirectory(dirTt);
-                        string destTt = Path.Combine(dirTt, y.ToString() + ".png");
-                        string tmpTt = destTt + ".tmp";
-                        File.WriteAllBytes(tmpTt, monoTt);
-                        if (File.Exists(destTt)) File.Delete(destTt);
-                        File.Move(tmpTt, destTt);
-                        return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
-                    }
-                }
-                catch { }
-            }
-
             string url = string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
 
             try
@@ -462,29 +435,6 @@ namespace MonoBeamW10M.Services
             lines.AddRange(savedPaths);
             File.WriteAllLines(manifestPath, lines);
 
-            // Pre-cache offline monochrome hillshade DEM tiles (z6..z9) for 100% offline Topography!
-            try
-            {
-                int hz0 = Math.Max(6, Math.Min(9, region.MinZoom));
-                int hz1 = Math.Min(9, Math.Max(hz0, region.MaxZoom));
-                for (int hz = hz0; hz <= hz1; hz++)
-                {
-                    int hmax = (int)Math.Pow(2, hz);
-                    int hx0 = Math.Max(0, (int)Math.Floor(LonToTileXDouble(region.MinLon, hz)));
-                    int hx1 = Math.Min(hmax - 1, (int)Math.Floor(LonToTileXDouble(region.MaxLon, hz)));
-                    int hy0 = Math.Max(0, (int)Math.Floor(LatToTileYDouble(region.MaxLat, hz)));
-                    int hy1 = Math.Min(hmax - 1, (int)Math.Floor(LatToTileYDouble(region.MinLat, hz)));
-                    for (int hx = hx0; hx <= hx1; hx++)
-                        for (int hy = hy0; hy <= hy1; hy++)
-                        {
-                            if (ct.IsCancellationRequested) break;
-                            if (GetCachedHillshadeTileUri(hz, hx, hy) == null)
-                                await FetchHillshadeTileAsync(hz, hx, hy, ct);
-                        }
-                }
-            }
-            catch { }
-
             // Also download the compact offline road network for turn-by-turn offline routing (W10M 1511+)
             try
             {
@@ -582,133 +532,6 @@ namespace MonoBeamW10M.Services
             {
                 return pngBytes;
             }
-        }
-
-
-        public string GetCachedHillshadeTileUri(int z, int x, int y)
-        {
-            string p = Path.Combine(_tilesRootPath, "hillshade", z.ToString(), x.ToString(), y.ToString() + ".png");
-            if (File.Exists(p) && new FileInfo(p).Length > 80)
-                return new Uri(p).AbsoluteUri;
-            return null;
-        }
-
-        private async Task<byte[]> RenderTerrariumHillshadeAsync(byte[] terrariumPng, int z, int y)
-        {
-            try
-            {
-                using (var inStream = new InMemoryRandomAccessStream())
-                {
-                    await inStream.WriteAsync(terrariumPng.AsBuffer());
-                    inStream.Seek(0);
-                    BitmapDecoder decoder = await BitmapDecoder.CreateAsync(inStream);
-                    uint w = decoder.PixelWidth;
-                    uint h = decoder.PixelHeight;
-                    if (w < 4 || h < 4) return null;
-                    PixelDataProvider pdp = await decoder.GetPixelDataAsync(
-                        BitmapPixelFormat.Bgra8,
-                        BitmapAlphaMode.Straight,
-                        new BitmapTransform(),
-                        ExifOrientationMode.IgnoreExifOrientation,
-                        ColorManagementMode.DoNotColorManage);
-                    byte[] src = pdp.DetachPixelData();
-                    int iw = (int)w;
-                    int ih = (int)h;
-                    double[] elev = new double[iw * ih];
-                    for (int i = 0, p = 0; i < elev.Length; i++, p += 4)
-                    {
-                        double b = src[p];
-                        double g = src[p + 1];
-                        double r = src[p + 2];
-                        elev[i] = (r * 256.0 + g + b / 256.0) - 32768.0;
-                    }
-
-                    double n = Math.PI - 2.0 * Math.PI * (y + 0.5) / Math.Pow(2.0, z);
-                    double latRad = Math.Atan(0.5 * (Math.Exp(n) - Math.Exp(-n)));
-                    double cellMeters = Math.Max(4.0, 156543.03 * Math.Cos(latRad) / Math.Pow(2.0, z));
-                    double zFactor = 2.4;
-                    double zenith = Math.PI / 4.0;      // 45 deg sun altitude
-                    double azimuth = 315.0 * Math.PI / 180.0; // NW illumination
-                    double cosZen = Math.Cos(zenith);
-                    double sinZen = Math.Sin(zenith);
-
-                    byte[] dst = new byte[iw * ih * 4];
-                    for (int py = 0; py < ih; py++)
-                    {
-                        int y0 = py > 0 ? py - 1 : 0;
-                        int y1 = py < ih - 1 ? py + 1 : ih - 1;
-                        for (int px = 0; px < iw; px++)
-                        {
-                            int x0 = px > 0 ? px - 1 : 0;
-                            int x1 = px < iw - 1 ? px + 1 : iw - 1;
-                            double dzdx = ((elev[py * iw + x1] - elev[py * iw + x0]) * zFactor) / ((x1 - x0) * cellMeters);
-                            double dzdy = ((elev[y1 * iw + px] - elev[y0 * iw + px]) * zFactor) / ((y1 - y0) * cellMeters);
-                            double slope = Math.Atan(Math.Sqrt(dzdx * dzdx + dzdy * dzdy));
-                            double aspect = (dzdx != 0.0 || dzdy != 0.0) ? Math.Atan2(dzdy, -dzdx) : 0.0;
-                            double shade = cosZen * Math.Cos(slope) + sinZen * Math.Sin(slope) * Math.Cos(azimuth - aspect);
-                            double diff = shade - 0.7071;
-
-                            int idx = (py * iw + px) * 4;
-                            if (Math.Abs(diff) < 0.025)
-                            {
-                                dst[idx] = 0; dst[idx + 1] = 0; dst[idx + 2] = 0; dst[idx + 3] = 0;
-                            }
-                            else if (diff > 0)
-                            {
-                                byte a = (byte)Math.Min(92, (int)(diff * 260.0));
-                                dst[idx] = 255; dst[idx + 1] = 255; dst[idx + 2] = 255; dst[idx + 3] = a;
-                            }
-                            else
-                            {
-                                byte a = (byte)Math.Min(138, (int)((-diff) * 320.0));
-                                dst[idx] = 0; dst[idx + 1] = 0; dst[idx + 2] = 0; dst[idx + 3] = a;
-                            }
-                        }
-                    }
-
-                    using (var outStream = new InMemoryRandomAccessStream())
-                    {
-                        BitmapEncoder encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, outStream);
-                        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, w, h, 96, 96, dst);
-                        await encoder.FlushAsync();
-                        outStream.Seek(0);
-                        byte[] result = new byte[outStream.Size];
-                        await outStream.ReadAsync(result.AsBuffer(), (uint)result.Length, InputStreamOptions.None);
-                        return result;
-                    }
-                }
-            }
-            catch
-            {
-                return null;
-            }
-        }
-
-        public async Task<string> FetchHillshadeTileAsync(int z, int x, int y, CancellationToken ct = default(CancellationToken))
-        {
-            string cached = GetCachedHillshadeTileUri(z, x, y);
-            if (cached != null) return cached;
-            string url = string.Format("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{0}/{1}/{2}.png", z, x, y);
-            try
-            {
-                var resp = await _http.GetAsync(url, ct);
-                if (!resp.IsSuccessStatusCode) return null;
-                byte[] raw = await resp.Content.ReadAsByteArrayAsync();
-                if (raw != null && raw.Length > 100)
-                {
-                    byte[] shaded = await RenderTerrariumHillshadeAsync(raw, z, y);
-                    if (shaded != null && shaded.Length > 80)
-                    {
-                        string dir = Path.Combine(_tilesRootPath, "hillshade", z.ToString(), x.ToString());
-                        Directory.CreateDirectory(dir);
-                        string p = Path.Combine(dir, y.ToString() + ".png");
-                        File.WriteAllBytes(p, shaded);
-                        return new Uri(p).AbsoluteUri;
-                    }
-                }
-            }
-            catch { }
-            return null;
         }
 
         public async Task<string> FetchAmberTrafficTileAsync(string tomTomKey, int z, int x, int y)

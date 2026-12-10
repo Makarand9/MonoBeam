@@ -45,7 +45,6 @@
     <Compile Include="Services\OfflineTileEngine.cs" />
     <Compile Include="Services\OfflineRoadRouter.cs" />
     <Compile Include="Services\LiveTileService.cs" />
-    <Compile Include="Services\TimelineService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
