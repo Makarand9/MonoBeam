@@ -345,6 +345,7 @@ class MonoBeamWearListenerService : WearableListenerService() {
 
                     val nav = o.optBoolean("navigating", false)
                     val wasNav = cur.navigating
+                    val prevSid = cur.sessionId
                     val instruction = o.optString("instruction", "Continue")
                     val distance = o.optString("distance", "")
                     val remaining = o.optString("remaining", "")
@@ -392,7 +393,8 @@ class MonoBeamWearListenerService : WearableListenerService() {
                     }
 
                     val autoLaunch = prefs.getBoolean("auto_launch", true)
-                    if (nav && !wasNav && autoLaunch) {
+                    val isNewSession = sid.isNotBlank() && sid != prevSid
+                    if (nav && (!wasNav || isNewSession) && autoLaunch) {
                         WearNavBus.openMapSignal.value++
                         wakeWatchForNavigation(distance, instruction, mode.ifBlank { prefs.getString("synced_map_mode", "DARK") ?: "DARK" })
                     }
@@ -438,6 +440,15 @@ class MonoBeamWearListenerService : WearableListenerService() {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
+        runCatching {
+            val pm = getSystemService(android.os.PowerManager::class.java)
+            @Suppress("DEPRECATION")
+            val wl = pm.newWakeLock(
+                android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "monobeam:wear_nav_wake"
+            )
+            wl.acquire(4000L)
+        }
         runCatching { nm.notify(1001, notif) }
         runCatching { startActivity(launchIntent) }
     }

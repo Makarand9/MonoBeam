@@ -107,13 +107,32 @@ object WearSyncManager {
         sendMessageToAllNodes(context, PATH_OFFLINE_MANIFEST, arr.toString().toByteArray(Charsets.UTF_8))
     }
 
-    private fun sendMessageToAllNodes(context: Context, path: String, payload: ByteArray) {
+    private fun sendMessageToAllNodes(context: Context, path: String, payload: ByteArray, retryLeft: Int = 1) {
+        val appCtx = context.applicationContext
         runCatching {
-            val nodeClient = Wearable.getNodeClient(context)
-            val msgClient = Wearable.getMessageClient(context)
+            val nodeClient = Wearable.getNodeClient(appCtx)
+            val msgClient = Wearable.getMessageClient(appCtx)
             nodeClient.connectedNodes.addOnSuccessListener { nodes ->
+                if (nodes.isEmpty() && retryLeft > 0) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        sendMessageToAllNodes(appCtx, path, payload, retryLeft - 1)
+                    }, 1200L)
+                    return@addOnSuccessListener
+                }
                 nodes.forEach { node ->
-                    msgClient.sendMessage(node.id, path, payload)
+                    msgClient.sendMessage(node.id, path, payload).addOnFailureListener {
+                        if (retryLeft > 0) {
+                            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                                sendMessageToAllNodes(appCtx, path, payload, retryLeft - 1)
+                            }, 1200L)
+                        }
+                    }
+                }
+            }.addOnFailureListener {
+                if (retryLeft > 0) {
+                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                        sendMessageToAllNodes(appCtx, path, payload, retryLeft - 1)
+                    }, 1200L)
                 }
             }
         }

@@ -55,8 +55,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.compose.ui.unit.IntOffset
+import androidx.wear.ambient.AmbientLifecycleObserver
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -454,42 +459,12 @@ private fun WearMonoBeamRoot(
     }
 
     if (isAmbient && nav.navigating) {
-        val shiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
-        val (dx, dy) = shiftOffsets[ambientTick % shiftOffsets.size]
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-                .padding(18.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                modifier = Modifier.offset { IntOffset(dx, dy) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    nav.distance.ifBlank { nav.remainingDist.ifBlank { "--" } },
-                    color = Color.White,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Light,
-                    maxLines = 1
-                )
-                Text(
-                    nav.instruction.ifBlank { nav.destination },
-                    color = Color(0xFFB8C0CC),
-                    fontSize = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    nav.etaClock.ifBlank { nav.remaining.ifBlank { "Navigating" } },
-                    color = Color(0xFF8A929E),
-                    fontSize = 12.sp,
-                    maxLines = 1
-                )
-            }
-        }
+        WearAmbientOledRouteScreen(
+            nav = nav,
+            routePts = watchRoutePts,
+            currentLatLng = currentLatLng,
+            ambientTick = ambientTick
+        )
         return
     }
 
@@ -2348,4 +2323,198 @@ private fun executeWatchCallWithRetry(client: OkHttpClient, req: Request, maxAtt
         }
     }
     return ""
+}
+
+
+@Composable
+private fun WearAmbientOledRouteScreen(
+    nav: WearNavState,
+    routePts: List<LatLng>,
+    currentLatLng: LatLng?,
+    ambientTick: Int
+) {
+    // 8-point +/-2px AMOLED burn-in pixel shift updated on each 60-second ambient tick
+    val shiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
+    val (dx, dy) = shiftOffsets[ambientTick % shiftOffsets.size]
+
+    val turnIcon = when {
+        nav.modifier.contains("left", ignoreCase = true) -> Icons.Default.TurnLeft
+        nav.modifier.contains("right", ignoreCase = true) -> Icons.Default.TurnRight
+        else -> Icons.Default.Straight
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
+        // 1 Hz Zero-OpenGL / Zero-GPU-tile-decoding 2D Compose Canvas OLED route projection
+        // Pure #000000 black + #FFFFFF white monochrome ONLY (zero color)
+        androidx.compose.foundation.Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .offset { IntOffset(dx, dy) }
+        ) {
+            val w = size.width
+            val h = size.height
+            val cx = w * 0.5f
+            val cy = h * 0.64f
+            val minDim = minOf(w, h)
+
+            if (routePts.size >= 2) {
+                val anchor = currentLatLng ?: routePts.first()
+                // Find closest vertex on route
+                var nearestIdx = 0
+                var bestD2 = Double.MAX_VALUE
+                for (i in routePts.indices) {
+                    val dLat = routePts[i].latitude - anchor.latitude
+                    val dLon = routePts[i].longitude - anchor.longitude
+                    val d2 = dLat * dLat + dLon * dLon
+                    if (d2 < bestD2) {
+                        bestD2 = d2
+                        nearestIdx = i
+                    }
+                }
+                val origin = currentLatLng ?: routePts[nearestIdx]
+                val mPerDegLat = 111320.0
+                val mPerDegLon = 111320.0 * kotlin.math.cos(Math.toRadians(origin.latitude)).coerceAtLeast(0.1)
+
+                // Compute heading-up rotation from origin toward ~80m ahead on the route
+                var lookIdx = (nearestIdx + 1).coerceAtMost(routePts.lastIndex)
+                for (i in (nearestIdx + 1)..routePts.lastIndex) {
+                    val east = (routePts[i].longitude - origin.longitude) * mPerDegLon
+                    val north = (routePts[i].latitude - origin.latitude) * mPerDegLat
+                    lookIdx = i
+                    if (kotlin.math.hypot(east, north) >= 75.0) break
+                }
+                val lookEast = (routePts[lookIdx].longitude - origin.longitude) * mPerDegLon
+                val lookNorth = (routePts[lookIdx].latitude - origin.latitude) * mPerDegLat
+                val headingRad = if (kotlin.math.hypot(lookEast, lookNorth) > 1.0) {
+                    kotlin.math.atan2(lookEast, lookNorth)
+                } else {
+                    0.0
+                }
+                val cosH = kotlin.math.cos(headingRad)
+                val sinH = kotlin.math.sin(headingRad)
+
+                // Scale so ~360 meters ahead fits comfortably in the upper viewport
+                val pxPerMeter = (minDim * 0.44f) / 360f
+
+                fun project(pt: LatLng): Offset {
+                    val east = (pt.longitude - origin.longitude) * mPerDegLon
+                    val north = (pt.latitude - origin.latitude) * mPerDegLat
+                    val rx = (east * cosH - north * sinH).toFloat()
+                    val ry = (east * sinH + north * cosH).toFloat()
+                    return Offset(cx + rx * pxPerMeter, cy - ry * pxPerMeter)
+                }
+
+                // Subtle dim passed tail behind current position (pure monochrome #404040)
+                val startTail = (nearestIdx - 12).coerceAtLeast(0)
+                if (nearestIdx > startTail) {
+                    val tailPath = Path()
+                    val p0 = project(routePts[startTail])
+                    tailPath.moveTo(p0.x, p0.y)
+                    for (i in (startTail + 1)..nearestIdx) {
+                        val p = project(routePts[i])
+                        tailPath.lineTo(p.x, p.y)
+                    }
+                    drawPath(
+                        path = tailPath,
+                        color = Color(0xFF404040),
+                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+
+                // Crisp pure #FFFFFF white upcoming route line (up to ~120 vertices ahead)
+                val endHead = (nearestIdx + 120).coerceAtMost(routePts.lastIndex)
+                if (endHead > nearestIdx) {
+                    val aheadPath = Path()
+                    val p0 = project(routePts[nearestIdx])
+                    aheadPath.moveTo(p0.x, p0.y)
+                    for (i in (nearestIdx + 1)..endHead) {
+                        val p = project(routePts[i])
+                        aheadPath.lineTo(p.x, p.y)
+                    }
+                    drawPath(
+                        path = aheadPath,
+                        color = Color.White,
+                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    )
+                }
+            } else {
+                // Minimal pure-white straight guide line when route polyline is still syncing
+                drawLine(
+                    color = Color(0xFF555555),
+                    start = Offset(cx, cy),
+                    end = Offset(cx, h * 0.34f),
+                    strokeWidth = 2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+            }
+
+            // Hollow pure-white navigation chevron at live position (matches Android OLED mode)
+            val arrowR = 9.dp.toPx()
+            val chevron = Path().apply {
+                moveTo(cx, cy - arrowR * 1.15f)
+                lineTo(cx + arrowR * 0.85f, cy + arrowR * 0.85f)
+                lineTo(cx, cy + arrowR * 0.42f)
+                lineTo(cx - arrowR * 0.85f, cy + arrowR * 0.85f)
+                close()
+            }
+            drawPath(path = chevron, color = Color.Black)
+            drawPath(
+                path = chevron,
+                color = Color.White,
+                style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round)
+            )
+        }
+
+        // Top pure-monochrome turn HUD (pure #000000 backdrop, zero color)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset { IntOffset(dx, dy) }
+                .padding(top = 14.dp, start = 22.dp, end = 22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = turnIcon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = nav.distance.ifBlank { nav.remainingDist.ifBlank { "--" } },
+                    color = Color.White,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 1
+                )
+            }
+            Text(
+                text = nav.instruction.ifBlank { nav.destination },
+                color = Color(0xFFCCCCCC),
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        // Bottom pure-monochrome ETA (zero color)
+        val etaLine = listOf(nav.etaClock, nav.remainingDist).filter { it.isNotBlank() }.joinToString(" · ")
+        Text(
+            text = etaLine.ifBlank { nav.remaining.ifBlank { "Navigating" } },
+            color = Color(0xFF9E9E9E),
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset { IntOffset(dx, dy) }
+                .padding(bottom = 12.dp)
+        )
+    }
 }

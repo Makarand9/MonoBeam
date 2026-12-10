@@ -12,11 +12,20 @@ android {
         applicationId = "com.monobeam.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 200200
-        versionName = "0.0.2"
+        versionCode = 200300
+        versionName = "0.0.3"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("signing/monobeam-shared.keystore")
+            storePassword = "monobeam2026"
+            keyAlias = "monobeam"
+            keyPassword = "monobeam2026"
         }
     }
 
