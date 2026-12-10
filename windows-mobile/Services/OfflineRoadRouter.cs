@@ -303,10 +303,12 @@ namespace MonoBeamW10M.Services
                 string[] files = Directory.GetFiles(folder, "graph_*.txt");
                 if (files == null || files.Length == 0) return null;
 
-                double minQlat = Math.Min(fLat, tLat) - 0.15;
-                double maxQlat = Math.Max(fLat, tLat) + 0.15;
-                double minQlon = Math.Min(fLon, tLon) - 0.15;
-                double maxQlon = Math.Max(fLon, tLon) + 0.15;
+                double tripKm = HaversineMeters(fLat, fLon, tLat, tLon) / 1000.0;
+                double pad = tripKm < 100.0 ? 0.25 : 0.45;
+                double minQlat = Math.Min(fLat, tLat) - pad;
+                double maxQlat = Math.Max(fLat, tLat) + pad;
+                double minQlon = Math.Min(fLon, tLon) - pad;
+                double maxQlon = Math.Max(fLon, tLon) + pad;
 
                 var nodeKeyToId = new Dictionary<long, int>(4096);
                 var nodeLat = new List<double>(4096);
@@ -315,33 +317,51 @@ namespace MonoBeamW10M.Services
 
                 foreach (string file in files)
                 {
-                    string[] lines = File.ReadAllLines(file);
-                    if (lines.Length < 2) continue;
-
-                    if (lines[0].StartsWith("BBOX|"))
+                    bool firstLine = true;
+                    bool skipFile = false;
+                    foreach (string line in File.ReadLines(file))
                     {
-                        string[] b = lines[0].Split('|');
-                        if (b.Length >= 5)
+                        if (firstLine)
                         {
-                            double bMinLat = double.Parse(b[1], CultureInfo.InvariantCulture);
-                            double bMinLon = double.Parse(b[2], CultureInfo.InvariantCulture);
-                            double bMaxLat = double.Parse(b[3], CultureInfo.InvariantCulture);
-                            double bMaxLon = double.Parse(b[4], CultureInfo.InvariantCulture);
-                            if (bMaxLat < minQlat || bMinLat > maxQlat || bMaxLon < minQlon || bMinLon > maxQlon)
+                            firstLine = false;
+                            if (line.StartsWith("BBOX|"))
+                            {
+                                string[] b = line.Split('|');
+                                if (b.Length >= 5)
+                                {
+                                    double bMinLat = double.Parse(b[1], CultureInfo.InvariantCulture);
+                                    double bMinLon = double.Parse(b[2], CultureInfo.InvariantCulture);
+                                    double bMaxLat = double.Parse(b[3], CultureInfo.InvariantCulture);
+                                    double bMaxLon = double.Parse(b[4], CultureInfo.InvariantCulture);
+                                    if (bMaxLat < minQlat || bMinLat > maxQlat || bMaxLon < minQlon || bMinLon > maxQlon)
+                                    {
+                                        skipFile = true;
+                                        break;
+                                    }
+                                }
                                 continue;
+                            }
                         }
-                    }
-
-                    for (int li = 1; li < lines.Length; li++)
-                    {
-                        string line = lines[li];
+                        if (skipFile) break;
                         if (!line.StartsWith("W|")) continue;
                         string[] parts = line.Split('|');
                         if (parts.Length < 4) continue;
                         string roadName = parts[1];
                         string hw = parts[2];
-                        double speedWeight = GetSpeedWeight(hw, mode);
                         string[] coordPairs = parts[3].Split(';');
+                        if (coordPairs.Length < 2) continue;
+                        string[] firstPair = coordPairs[0].Split(',');
+                        if (firstPair.Length != 2) continue;
+                        double lat0 = double.Parse(firstPair[0], CultureInfo.InvariantCulture);
+                        double lon0 = double.Parse(firstPair[1], CultureInfo.InvariantCulture);
+                        if (lat0 < minQlat || lat0 > maxQlat || lon0 < minQlon || lon0 > maxQlon) continue;
+                        if (tripKm > 25.0 && hw == "tertiary")
+                        {
+                            bool nearStart = Math.Abs(lat0 - fLat) < 0.14 && Math.Abs(lon0 - fLon) < 0.14;
+                            bool nearEnd = Math.Abs(lat0 - tLat) < 0.14 && Math.Abs(lon0 - tLon) < 0.14;
+                            if (!nearStart && !nearEnd) continue;
+                        }
+                        double speedWeight = GetSpeedWeight(hw, mode);
 
                         int prevId = -1;
                         for (int ci = 0; ci < coordPairs.Length; ci++)
@@ -351,8 +371,8 @@ namespace MonoBeamW10M.Services
                             double lat = double.Parse(ll[0], CultureInfo.InvariantCulture);
                             double lon = double.Parse(ll[1], CultureInfo.InvariantCulture);
 
-                            long qLat = (long)Math.Round(lat * 10000.0);
-                            long qLon = (long)Math.Round(lon * 10000.0);
+                            long qLat = (long)Math.Round(lat * 2000.0);
+                            long qLon = (long)Math.Round(lon * 2000.0);
                             long key = (qLat << 24) ^ (qLon & 0xFFFFFFL);
 
                             int nid;
@@ -463,7 +483,7 @@ namespace MonoBeamW10M.Services
                     Points = pts,
                     Steps = BuildStepsFromPolyline(pts, pathRoads),
                     TotalDistanceMeters = totalDist,
-                    TotalDurationSeconds = Math.Max(60.0, totalDist / avgSpeed),
+                    TotalDurationSeconds = DrivingDynamicsService.CalibrateRouteDurationSeconds(totalDist, Math.Max(60.0, totalDist / avgSpeed), mode, steps.Count, false),
                     SourceLabel = "Offline road map"
                 };
             }
@@ -504,7 +524,7 @@ namespace MonoBeamW10M.Services
                 if (Math.Abs(delta) >= 38.0 || (roadChanged && accumDist >= 180.0))
                 {
                     string mod = delta <= -38.0 ? "left" : (delta >= 38.0 ? "right" : "straight");
-                    string txt = mod == "left" ? "Turn left" : (mod == "right" ? "Turn right" : "Continue");
+                    string txt = LocalizationService.FormatManeuver("turn", mod, "");
                     if (!string.IsNullOrEmpty(curRoad)) txt += " onto " + curRoad;
                     steps.Add(new RouteStepItem
                     {
@@ -524,7 +544,7 @@ namespace MonoBeamW10M.Services
             var endPt = pts[pts.Count - 1];
             steps.Add(new RouteStepItem
             {
-                Instruction = "Arrive at destination",
+                Instruction = LocalizationService.T("arrived"),
                 Road = "",
                 Modifier = "straight",
                 DistanceMeters = Math.Max(30.0, accumDist),
