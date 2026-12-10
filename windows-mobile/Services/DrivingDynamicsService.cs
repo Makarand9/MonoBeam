@@ -455,10 +455,7 @@ namespace MonoBeamW10M.Services
                 : string.Format(CultureInfo.InvariantCulture, "learned ({0} trips)", CompletedTrips);
             return string.Format(
                 CultureInfo.InvariantCulture,
-                "Status: {0}
-Car pace: day {1:0.00}x · night {2:0.00}x
-Bike pace: day {3:0.00}x · night {4:0.00}x
-Stop pressure: {5}% · Climbed ▲ {6} m",
+                "Status: {0}\nCar pace: day {1:0.00}x · night {2:0.00}x\nBike pace: day {3:0.00}x · night {4:0.00}x\nStop pressure: {5}% · Climbed ▲ {6} m",
                 status, carDay, carNight, bikeDay, bikeNight, stopPct, TotalElevationGainM);
         }
     }

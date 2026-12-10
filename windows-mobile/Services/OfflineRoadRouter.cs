@@ -478,12 +478,13 @@ namespace MonoBeamW10M.Services
                 pts.Add(new BasicGeoposition { Latitude = tLat, Longitude = tLon });
 
                 double avgSpeed = mode == "Walk" ? 1.35 : (mode == "Motorcycle" ? 11.5 : 10.5);
+                var routeSteps = BuildStepsFromPolyline(pts, pathRoads);
                 return new NavRouteResult
                 {
                     Points = pts,
-                    Steps = BuildStepsFromPolyline(pts, pathRoads),
+                    Steps = routeSteps,
                     TotalDistanceMeters = totalDist,
-                    TotalDurationSeconds = DrivingDynamicsService.CalibrateRouteDurationSeconds(totalDist, Math.Max(60.0, totalDist / avgSpeed), mode, steps.Count, false),
+                    TotalDurationSeconds = DrivingDynamicsService.CalibrateRouteDurationSeconds(totalDist, Math.Max(60.0, totalDist / avgSpeed), mode, routeSteps.Count, false),
                     SourceLabel = "Offline road map"
                 };
             }
