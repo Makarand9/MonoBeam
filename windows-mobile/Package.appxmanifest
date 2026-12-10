@@ -8,7 +8,7 @@
   <Identity
     Name="MonoBeam.Navigation.W10M"
     Publisher="CN=MonoBeam"
-    Version="0.0.2.0" />
+    Version="0.0.3.0" />
 
   <mp:PhoneIdentity PhoneProductId="d8a4b219-4c11-4f92-a81c-91e742b0f411" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
