@@ -473,9 +473,10 @@ class NavigationController(
         val remDist = distToDest.coerceAtLeast(distToTurn)
         val baseSpeedMps = (route.totalDistanceMeters / route.totalDurationSeconds.coerceAtLeast(1.0)).coerceIn(2.0, 32.0)
         val appDyn = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.drivingDynamics
+        val liveSpdMps = s.speedKmh / 3.6f
         val remSec = appDyn?.recordLiveSampleAndComputeRemainingSeconds(
-            speedMps = if (location.hasSpeed()) location.speed else 0f,
-            altitudeMeters = if (location.hasAltitude()) location.altitude else null,
+            speedMps = liveSpdMps,
+            altitudeMeters = s.altitudeMeters?.toDouble(),
             segmentDistMeters = 20.0,
             remainingDistMeters = remDist,
             routeBaselineSpeedMps = baseSpeedMps,
@@ -508,7 +509,7 @@ class NavigationController(
 
         // Speed-adaptive turn announcements (highway ~24s look-ahead, action ~7.5s warning)
         if (targetStep != null) {
-            val spdMps = if (location.hasSpeed()) location.speed else 0f
+            val spdMps = liveSpdMps
             val (earlyWarnM, actionWarnM) = appDyn?.computeTurnWarnDistancesMeters(spdMps, s.travelMode) ?: (500.0 to 120.0)
             if (idx != lastAnnouncedStep && distToTurn <= earlyWarnM && distToTurn > actionWarnM * 1.35 && !announced500m) {
                 announced500m = true
