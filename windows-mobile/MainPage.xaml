@@ -31,6 +31,14 @@
                     <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.6"
                               StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                     <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
+                    <Grid x:Name="NativeNavPuck" Width="28" Height="28" Visibility="Collapsed">
+                        <Ellipse Width="26" Height="26" Fill="#141414" Stroke="White" StrokeThickness="2" />
+                        <Polygon Points="14,5 21,21 14,17 7,21" Fill="White">
+                            <Polygon.RenderTransform>
+                                <RotateTransform x:Name="NativeNavPuckRotate" CenterX="14" CenterY="14" Angle="0" />
+                            </Polygon.RenderTransform>
+                        </Polygon>
+                    </Grid>
                 </Canvas>
             </Grid>
 

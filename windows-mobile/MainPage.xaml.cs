@@ -523,9 +523,41 @@ namespace MonoBeamW10M
 
             double mx = OfflineTileEngine.LonToTileXDouble(_curLon, _zoom) * 256.0 - ox;
             double my = OfflineTileEngine.LatToTileYDouble(_curLat, _zoom) * 256.0 - oy;
-            Canvas.SetLeft(NativeGpsDot, mx - 8.0);
-            Canvas.SetTop(NativeGpsDot, my - 8.0);
-            NativeGpsDot.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
+            if (_navigating && NativeNavPuck != null)
+            {
+                NativeGpsDot.Visibility = Visibility.Collapsed;
+                NativeNavPuck.Visibility = Visibility.Visible;
+                Canvas.SetLeft(NativeNavPuck, mx - 14.0);
+                Canvas.SetTop(NativeNavPuck, my - 14.0);
+                double navAng = 0.0;
+                if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+                {
+                    int nearIdx = 0;
+                    double bestD2 = double.MaxValue;
+                    for (int ri = 0; ri < _currentRoute.Points.Count; ri++)
+                    {
+                        double dLa = _currentRoute.Points[ri].Latitude - _curLat;
+                        double dLo = _currentRoute.Points[ri].Longitude - _curLon;
+                        double d2 = dLa * dLa + dLo * dLo;
+                        if (d2 < bestD2) { bestD2 = d2; nearIdx = ri; }
+                    }
+                    int nextIdx = Math.Min(nearIdx + 1, _currentRoute.Points.Count - 1);
+                    double dLonR = (_currentRoute.Points[nextIdx].Longitude - _currentRoute.Points[nearIdx].Longitude) * Math.PI / 180.0;
+                    double lat1R = _currentRoute.Points[nearIdx].Latitude * Math.PI / 180.0;
+                    double lat2R = _currentRoute.Points[nextIdx].Latitude * Math.PI / 180.0;
+                    double by = Math.Sin(dLonR) * Math.Cos(lat2R);
+                    double bx = Math.Cos(lat1R) * Math.Sin(lat2R) - Math.Sin(lat1R) * Math.Cos(lat2R) * Math.Cos(dLonR);
+                    navAng = ((Math.Atan2(by, bx) * 180.0 / Math.PI) + 360.0) % 360.0;
+                }
+                if (NativeNavPuckRotate != null) NativeNavPuckRotate.Angle = navAng;
+            }
+            else
+            {
+                if (NativeNavPuck != null) NativeNavPuck.Visibility = Visibility.Collapsed;
+                Canvas.SetLeft(NativeGpsDot, mx - 8.0);
+                Canvas.SetTop(NativeGpsDot, my - 8.0);
+                NativeGpsDot.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
+            }
         }
 
         private async void FetchTileAndRefreshAsync(bool dark, int z, int x, int y, string key)
@@ -791,13 +823,22 @@ namespace MonoBeamW10M
             {
                 if (shouldKeepOn)
                 {
-                    UpdateDisplayRequestState();
-            StartOledBurnInTimer();
+                    if (_displayRequest == null)
+                    {
+                        _displayRequest = new DisplayRequest();
+                        _displayRequest.RequestActive();
+                    }
+                    if (_oledActive) StartOledBurnInTimer();
+                    else StopOledBurnInTimer();
                 }
                 else
                 {
-                    UpdateDisplayRequestState();
-            StopOledBurnInTimer();
+                    if (_displayRequest != null)
+                    {
+                        try { _displayRequest.RequestRelease(); } catch { }
+                        _displayRequest = null;
+                    }
+                    StopOledBurnInTimer();
                 }
             }
             catch { }
@@ -2134,7 +2175,7 @@ namespace MonoBeamW10M
             ActiveNavBottomBar.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
             _audio.PlayChime("mb_oled_toggle.wav");
-            if (_displayRequest == null) { _displayRequest = new DisplayRequest(); _displayRequest.RequestActive(); }
+            UpdateDisplayRequestState();
             if (_geolocator != null) try { _geolocator.MovementThreshold = 12; } catch { }
             ApplyThemeAndLoadMap();
             if (_navigating && _currentRoute != null && _selectedPlace != null) UpdateLiveGuidance(_curLat, _curLon);
