@@ -181,10 +181,10 @@ class MonoBeamRouter(
                         )
                     }
                     val calSec = dynamics.calibrateRouteDurationSeconds(
-                        rawDistanceMeters = path.distance,
+                        distanceMeters = path.distance,
                         rawDurationSeconds = path.time / 1000.0,
                         mode = mode,
-                        stepCount = steps.size,
+                        turnCount = steps.size,
                         hasLiveTraffic = false
                     )
                     NavRoute(pts, steps, path.distance, calSec, "Offline pack")
@@ -344,10 +344,10 @@ class MonoBeamRouter(
         val distM = summary.getDouble("lengthInMeters")
         val rawSec = summary.getDouble("travelTimeInSeconds")
         val calSec = dynamics.calibrateRouteDurationSeconds(
-            rawDistanceMeters = distM,
+            distanceMeters = distM,
             rawDurationSeconds = rawSec,
             mode = mode,
-            stepCount = steps.size,
+            turnCount = steps.size,
             hasLiveTraffic = true
         )
         return NavRoute(
@@ -397,10 +397,10 @@ class MonoBeamRouter(
         val distM = routeObj.getDouble("distance")
         val rawSec = routeObj.getDouble("duration")
         val calSec = dynamics.calibrateRouteDurationSeconds(
-            rawDistanceMeters = distM,
+            distanceMeters = distM,
             rawDurationSeconds = rawSec,
             mode = mode,
-            stepCount = steps.size,
+            turnCount = steps.size,
             hasLiveTraffic = false
         )
         return NavRoute(

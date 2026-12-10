@@ -474,12 +474,12 @@ class NavigationController(
         val baseSpeedMps = (route.totalDistanceMeters / route.totalDurationSeconds.coerceAtLeast(1.0)).coerceIn(2.0, 32.0)
         val appDyn = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.drivingDynamics
         val remSec = appDyn?.recordLiveSampleAndComputeRemainingSeconds(
-            remainingDistanceMeters = remDist,
-            baseRouteSpeedMps = baseSpeedMps,
-            currentSpeedMps = if (location.hasSpeed()) location.speed else 0f,
-            currentAltMeters = if (location.hasAltitude()) location.altitude else null,
-            mode = s.travelMode,
-            nowMs = System.currentTimeMillis()
+            speedMps = if (location.hasSpeed()) location.speed else 0f,
+            altitudeMeters = if (location.hasAltitude()) location.altitude else null,
+            segmentDistMeters = 20.0,
+            remainingDistMeters = remDist,
+            routeBaselineSpeedMps = baseSpeedMps,
+            mode = s.travelMode
         ) ?: (remDist / baseSpeedMps)
 
         _state.update {
