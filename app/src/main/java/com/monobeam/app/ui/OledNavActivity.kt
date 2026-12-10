@@ -71,10 +71,11 @@ class OledNavActivity : ComponentActivity() {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
         }
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        applyBrightness(brightnessSteps[0])
-
         val app = application as MonoBeamApp
+        if (app.store.keepScreenOnMode.value != 2) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        applyBrightness(brightnessSteps[0])
         app.audio.playChime(MonoChime.OLED_TOGGLE)
         app.navController.startLocationUpdates(powerSaving = true)
         WearSyncManager.sendMapMode(this, "OLED")
@@ -91,7 +92,7 @@ class OledNavActivity : ComponentActivity() {
             // 8-point AMOLED burn-in drift every 45 seconds
             LaunchedEffect(Unit) {
                 while (true) {
-                    delay(45_000L)
+                    delay(60_000L)
                     driftStep = (driftStep + 1) % 8
                 }
             }

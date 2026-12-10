@@ -25,6 +25,15 @@ class MonoBeamStore(context: Context) {
     private val _tomTomApiKey = MutableStateFlow(prefs.getString("tomtom_api_key", "") ?: "")
     val tomTomApiKey: StateFlow<String> = _tomTomApiKey.asStateFlow()
 
+    private val _keepScreenOnMode = MutableStateFlow(prefs.getInt("keep_screen_on_mode", 0))
+    val keepScreenOnMode: StateFlow<Int> = _keepScreenOnMode.asStateFlow()
+
+    fun setKeepScreenOnMode(mode: Int) {
+        val m = mode.coerceIn(0, 2)
+        prefs.edit().putInt("keep_screen_on_mode", m).apply()
+        _keepScreenOnMode.value = m
+    }
+
     private val _appLanguage = MutableStateFlow(prefs.getString("app_language", "en") ?: "en")
     val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
 

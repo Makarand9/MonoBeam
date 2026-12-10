@@ -87,6 +87,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import android.app.Activity
+import android.view.WindowManager
 import android.speech.RecognizerIntent
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -155,6 +156,15 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     val tomTomKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
     val rootLang by app.store.appLanguage.collectAsStateWithLifecycle()
+    val keepScreenOnMode by app.store.keepScreenOnMode.collectAsStateWithLifecycle()
+    LaunchedEffect(navState.navigating, keepScreenOnMode) {
+        val act = context as? Activity
+        if (navState.navigating && keepScreenOnMode == 1) {
+            act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
     var activeTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(syncRoom) {
         SyncRoomManager.startAllTransports(

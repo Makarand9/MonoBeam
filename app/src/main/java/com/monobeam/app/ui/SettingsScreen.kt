@@ -41,6 +41,7 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
     val appLanguage by app.store.appLanguage.collectAsStateWithLifecycle()
+    val keepScreenMode by app.store.keepScreenOnMode.collectAsStateWithLifecycle()
     val dynamics by app.drivingDynamics.snapshot.collectAsStateWithLifecycle()
     var showLanguagePicker by remember { mutableStateOf(false) }
     var langQuery by remember { mutableStateOf("") }
@@ -205,6 +206,31 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
             }
         }
 
+
+        // KEEP SCREEN ON DURING NAVIGATION (3-mode)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetroSectionLabel("keep screen on")
+            Text(
+                "oled mode only saves ~2.5x battery with 60s anti-burn-in pixel shift.",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf(0 to "oled only", 1 to "always nav", 2 to "system").forEach { (mIdx, mLabel) ->
+                    val sel = keepScreenMode == mIdx
+                    Text(
+                        mLabel,
+                        fontSize = 13.sp,
+                        fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Light,
+                        color = if (sel) Color(0xFFFFB000) else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.72f),
+                        modifier = Modifier
+                            .clickable { app.store.setKeepScreenOnMode(mIdx) }
+                            .padding(vertical = 6.dp, horizontal = 4.dp)
+                    )
+                }
+            }
+        }
 
         // 3-DEVICE SYNC ROOM (Android + Wear OS + Windows 10 Mobile)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

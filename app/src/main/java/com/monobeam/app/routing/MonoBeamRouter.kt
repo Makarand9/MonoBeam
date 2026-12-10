@@ -37,7 +37,23 @@ class MonoBeamRouter(
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(25, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
+
+    private fun executeBodyWithRetry(req: Request, maxAttempts: Int = 2): String? {
+        for (attempt in 1..maxAttempts) {
+            try {
+                client.newCall(req).execute().use { resp ->
+                    if (resp.isSuccessful) return resp.body?.string()
+                    return null
+                }
+            } catch (_: java.io.IOException) {
+                if (attempt == maxAttempts) return null
+                try { Thread.sleep(350L) } catch (_: InterruptedException) {}
+            }
+        }
+        return null
+    }
 
     private var cachedHopperDir: String? = null
     private var cachedHopper: GraphHopper? = null
@@ -304,10 +320,7 @@ class MonoBeamRouter(
         val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json" +
             "?travelMode=${mode.tomTomMode}&traffic=true&instructionsType=text&language=$langTag&key=$key"
         val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
-        val body = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            resp.body?.string().orEmpty()
-        }
+        val body = executeBodyWithRetry(req) ?: return null
         val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
         val summary = routeObj.getJSONObject("summary")
         val leg = routeObj.getJSONArray("legs").getJSONObject(0)
@@ -364,10 +377,7 @@ class MonoBeamRouter(
         val url = "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/" +
             "${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true"
         val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
-        val body = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return null
-            resp.body?.string().orEmpty()
-        }
+        val body = executeBodyWithRetry(req) ?: return null
         val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
         val coords = routeObj.getJSONObject("geometry").getJSONArray("coordinates")
         val pts = (0 until coords.length()).map { i ->

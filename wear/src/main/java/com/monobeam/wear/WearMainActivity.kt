@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.wear.ambient.AmbientLifecycleObserver
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -99,11 +101,26 @@ class WearMainActivity : ComponentActivity(), LocationListener {
     private var activeMap: MapLibreMap? = null
     private val locationState = mutableStateOf<LatLng?>(null)
     private val altitudeMetersState = mutableStateOf<Int?>(null)
+    private val isAmbientState = mutableStateOf(false)
+    private val ambientTickState = mutableIntStateOf(0)
     private lateinit var locationManager: LocationManager
     private lateinit var wearAudio: WearAudio
 
+    private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
+        override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+            isAmbientState.value = true
+        }
+        override fun onUpdateAmbient() {
+            ambientTickState.intValue = (ambientTickState.intValue + 1) % 8
+        }
+        override fun onExitAmbient() {
+            isAmbientState.value = false
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        lifecycle.addObserver(AmbientLifecycleObserver(this, ambientCallback))
         MapLibre.getInstance(this)
         locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
         wearAudio = WearAudio(this)
@@ -132,6 +149,8 @@ class WearMainActivity : ComponentActivity(), LocationListener {
                         initialScreen = if (startOnMap) WatchScreen.MAP else WatchScreen.HUB,
                         currentLatLng = locationState.value,
                         currentAltitudeMeters = altitudeMetersState.value,
+                        isAmbient = isAmbientState.value,
+                        ambientTick = ambientTickState.intValue,
                         onMapReady = { m -> activeMap = m },
                         onRequestGps = { requestWatchLocation() }
                     )
@@ -234,13 +253,15 @@ private fun WearMonoBeamRoot(
     initialScreen: WatchScreen,
     currentLatLng: LatLng?,
     currentAltitudeMeters: Int? = null,
+    isAmbient: Boolean = false,
+    ambientTick: Int = 0,
     onMapReady: (MapLibreMap?) -> Unit,
     onRequestGps: () -> Unit
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE) }
     val scope = rememberCoroutineScope()
-    val http = remember { OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).build() }
+    val http = remember { OkHttpClient.Builder().connectTimeout(12, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).retryOnConnectionFailure(true).build() }
 
     val nav by WearNavBus.state.collectAsState()
     val handoff by WearSyncRoom.incomingHandoff.collectAsState()
@@ -294,12 +315,19 @@ private fun WearMonoBeamRoot(
     LaunchedEffect(syncedRoutePts) {
         watchRoutePts = if (syncedRoutePts.size >= 3) syncedRoutePts else emptyList()
     }
-    LaunchedEffect(nav.navigating) {
+    var keepScreenMode by remember { mutableIntStateOf(prefs.getInt("keep_screen_on_mode", 0)) }
+    LaunchedEffect(nav.navigating, mapMode, keepScreenMode, isAmbient) {
         val act = context as? Activity
-        if (nav.navigating) {
+        val shouldKeepOn = nav.navigating && !isAmbient && (
+            (keepScreenMode == 0 && mapMode == WatchMapMode.OLED) ||
+            keepScreenMode == 1
+        )
+        if (shouldKeepOn) {
             act?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             act?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        if (!nav.navigating) {
             watchRoutePts = emptyList()
             watchBannerText = null
         }
@@ -423,6 +451,46 @@ private fun WearMonoBeamRoot(
             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
         }
         runCatching { voiceLauncher.launch(i) }
+    }
+
+    if (isAmbient && nav.navigating) {
+        val shiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
+        val (dx, dy) = shiftOffsets[ambientTick % shiftOffsets.size]
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .padding(18.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.offset { IntOffset(dx, dy) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    nav.distance.ifBlank { nav.remainingDist.ifBlank { "--" } },
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 1
+                )
+                Text(
+                    nav.instruction.ifBlank { nav.destination },
+                    color = Color(0xFFB8C0CC),
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    nav.etaClock.ifBlank { nav.remaining.ifBlank { "Navigating" } },
+                    color = Color(0xFF8A929E),
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+        }
+        return
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1048,6 +1116,16 @@ private fun WearMonoBeamRoot(
                         prefs.edit().putBoolean("use_miles", useMiles).apply()
                     }
 
+                    val keepLabel = when (keepScreenMode) {
+                        1 -> "Always nav"
+                        2 -> "System"
+                        else -> "Ambient/OLED"
+                    }
+                    HubActionRow(Icons.Default.Visibility, "Screen: $keepLabel") {
+                        keepScreenMode = (keepScreenMode + 1) % 3
+                        prefs.edit().putInt("keep_screen_on_mode", keepScreenMode).apply()
+                    }
+
                     var watchLang by remember { mutableStateOf(prefs.getString("watch_language", "en") ?: "en") }
                     var showLangList by remember { mutableStateOf(false) }
                     val curLangOpt = WearDrivingDynamics.WORLD_LANGUAGES.firstOrNull { it.code == watchLang }
@@ -1465,6 +1543,15 @@ private fun WatchMapScreen(
         if (nav.navigating && navViewMode == 0) {
             // In pure OLED Power Saving mode: hide side buttons completely and show only a tiny, very dim bottom-left X to exit OLED!
             if (mode == WatchMapMode.OLED) {
+                var oledShiftIdx by remember { mutableIntStateOf(0) }
+                LaunchedEffect(mode) {
+                    while (true) {
+                        delay(60_000L)
+                        oledShiftIdx = (oledShiftIdx + 1) % 8
+                    }
+                }
+                val oledShiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
+                val (odx, ody) = oledShiftOffsets[oledShiftIdx]
                 // Full-screen static shield in OLED Power Saving mode: zero pan/scroll/zoom; single tap exits OLED!
                 Box(
                     modifier = Modifier
@@ -1474,6 +1561,7 @@ private fun WatchMapScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
+                        .offset { IntOffset(odx, ody) }
                         .padding(start = 18.dp, bottom = 52.dp)
                         .size(28.dp)
                         .combinedClickable(onClick = onCycleMode, onLongClick = onCycleMode),
@@ -2108,7 +2196,7 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
             val langCode = context?.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)?.getString("watch_language", "en").orEmpty().ifBlank { "en" }
             val ttLang = WearDrivingDynamics.toTomTomLanguage(langCode)
             val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=$ttMode&traffic=true&language=$ttLang&key=$tomTomKey"
-            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.35").build()).execute().use { it.body?.string().orEmpty() }
+            val body = executeWatchCallWithRetry(client, Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/0.0.2").build())
             val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
             val summary = r0.getJSONObject("summary")
             val distM = summary.optDouble("lengthInMeters", from.distanceTo(to))
@@ -2128,7 +2216,7 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
     }
     runCatching {
         val url = "https://router.project-osrm.org/route/v1/$osrmProfile/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson"
-        val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.26").build()).execute().use { it.body?.string().orEmpty() }
+        val body = executeWatchCallWithRetry(client, Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/0.0.2").build())
         val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
         val distM = r0.optDouble("distance", from.distanceTo(to))
         val rawDur = r0.optDouble("duration", (distM / fallbackSpd).coerceAtLeast(60.0))
@@ -2247,4 +2335,17 @@ private fun WearCurvedTopArc(text: String) {
         drawContext.canvas.nativeCanvas.drawPath(path, bgPaint)
         drawContext.canvas.nativeCanvas.drawTextOnPath(text, path, 0f, textPaint.textSize * 0.34f, textPaint)
     }
+}
+
+
+private fun executeWatchCallWithRetry(client: OkHttpClient, req: Request, maxAttempts: Int = 2): String {
+    for (attempt in 1..maxAttempts) {
+        try {
+            return client.newCall(req).execute().use { it.body?.string().orEmpty() }
+        } catch (e: java.io.IOException) {
+            if (attempt == maxAttempts) throw e
+            try { Thread.sleep(350L) } catch (_: InterruptedException) {}
+        }
+    }
+    return ""
 }
