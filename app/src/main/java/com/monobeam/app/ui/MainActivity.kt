@@ -196,7 +196,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     }
 
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val tabs = remember {
+    val tabs = remember(rootLang) {
         listOf(
             Triple(0, MonoBeamStrings.t(rootLang, "map"), Icons.Default.Map),
             Triple(1, MonoBeamStrings.t(rootLang, "offline"), Icons.Default.CloudDownload),
