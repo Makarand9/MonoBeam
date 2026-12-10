@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1471,14 +1472,15 @@ private fun WatchMapScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Dynamic Wear OS Curved Top Arc: tight-fitted to text, expands with offline cloud icon when phone disconnects!
+        // Dynamic Wear OS Curved Top Arc: shown in Dark, Light, and OLED modes with solid black mask in OLED!
         if (nav.navigating) {
             val clockNow = remember(nav.remaining, nav.distance, phoneConnected) {
                 DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
             }
-            val baseArc = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
+            val timePart = nav.etaClock.ifBlank { clockNow }
+            val baseArc = if (nav.remaining.isNotBlank()) "${nav.remaining} · $timePart" else timePart
             val arcLabel = if (!phoneConnected) "\u2601\u0338 $baseArc" else baseArc
-            WearCurvedTopArc(text = arcLabel)
+            WearCurvedTopArc(text = arcLabel, solidBlack = (mode == WatchMapMode.OLED))
         }
 
         // Toggle between Live Map View, Clean Turn-by-Turn Card View, All Steps, and Trip Controls (Google Maps Wear OS flow)
@@ -1516,23 +1518,27 @@ private fun WatchMapScreen(
         }
     } // 0=Map, 1=TurnCard+Controls, 2=AllSteps
         if (nav.navigating && navViewMode == 0) {
-            // In pure OLED Power Saving mode: hide side buttons completely and show only a tiny, very dim bottom-left X to exit OLED!
-            if (mode == WatchMapMode.OLED) {
-                var oledShiftIdx by remember { mutableIntStateOf(0) }
-                LaunchedEffect(mode) {
+            val isOled = mode == WatchMapMode.OLED
+            var oledShiftIdx by remember { mutableIntStateOf(0) }
+            LaunchedEffect(mode) {
+                if (mode == WatchMapMode.OLED) {
                     while (true) {
                         delay(60_000L)
                         oledShiftIdx = (oledShiftIdx + 1) % 8
                     }
                 }
-                val oledShiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
-                val (odx, ody) = oledShiftOffsets[oledShiftIdx]
+            }
+            val oledShiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
+            val (odx, ody) = if (isOled) oledShiftOffsets[oledShiftIdx] else (0 to 0)
+
+            if (isOled) {
                 // Full-screen static shield in OLED Power Saving mode: zero pan/scroll/zoom; single tap exits OLED!
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .combinedClickable(onClick = onCycleMode, onLongClick = onCycleMode)
                 )
+                // Tiny very dim bottom-left X to exit OLED mode
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -1558,7 +1564,13 @@ private fun WatchMapScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    SmallWatchCircleBtn(Icons.Default.Close, "Trip controls") { navViewMode = 1 }
+                    SmallWatchCircleBtn(
+                        icon = Icons.Default.Close,
+                        desc = "Trip controls (Hold for OLED)",
+                        ringColor = Color(0xFFFFB000),
+                        onLongClick = onCycleMode,
+                        onClick = { navViewMode = 1 }
+                    )
                     SmallWatchCircleBtn(if (watchCompassMode) Icons.Default.Navigation else Icons.Default.MyLocation, "Recenter / Compass") {
                         val nowR = System.currentTimeMillis()
                         val loc = currentLatLng
@@ -1575,82 +1587,29 @@ private fun WatchMapScreen(
                     }
                 }
             }
-            // Minimal translucent bottom turn card: tap = Trip controls, long-press = toggle Dark/OLED/Light!
-            val isOled = mode == WatchMapMode.OLED
-            val cardBg = if (isOled) Color(0xCC000000) else Color(0x800C0E12)
-            val cardBorder = if (isOled) Color(0x18FFFFFF) else Color(0x1CFFB000)
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = cardBg,
-                border = null,
+
+            // Matching dynamic curved bottom arc (mirror of WearCurvedTopArc -> seamless rim-to-rim watch look & max map space!)
+            val turnGlyph = when {
+                nav.modifier.contains("left", ignoreCase = true) -> "\u21B0"
+                nav.modifier.contains("right", ignoreCase = true) -> "\u21B1"
+                else -> "\u2191"
+            }
+            val bottomParts = listOf(nav.distance, nav.instruction.ifBlank { nav.destination }).filter { it.isNotBlank() }
+            val bottomArcText = "$turnGlyph " + bottomParts.joinToString(" · ").ifBlank { "Navigating" }
+            Box(modifier = Modifier.fillMaxSize().offset { IntOffset(odx, ody) }) {
+                WearCurvedBottomArc(text = bottomArcText, solidBlack = isOled)
+            }
+            // Invisible bottom-rim hit zone: tap = Trip controls (or exit OLED), long-press = toggle OLED
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(horizontal = 24.dp, vertical = 14.dp)
+                    .fillMaxWidth(0.76f)
+                    .height(44.dp)
                     .combinedClickable(
                         onClick = { if (isOled) onCycleMode() else navViewMode = 1 },
                         onLongClick = onCycleMode
                     )
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    // Subtle amber-gold OLED contrast watermark inside card in Normal mode (strictly monochrome/hidden in pure OLED mode!)
-                    if (!isOled) {
-                        Icon(
-                            Icons.Default.Contrast,
-                            contentDescription = null,
-                            tint = Color(0x24FFB000),
-                            modifier = Modifier
-                                .align(Alignment.CenterEnd)
-                                .padding(end = 8.dp)
-                                .size(24.dp)
-                        )
-                    }
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                when {
-                                    nav.modifier.contains("left") -> Icons.Default.TurnLeft
-                                    nav.modifier.contains("right") -> Icons.Default.TurnRight
-                                    else -> Icons.Default.Straight
-                                },
-                                null,
-                                tint = if (isOled) Color(0xFFEAEAEA) else Color(0xD9FFFFFF),
-                                modifier = Modifier.size(17.dp)
-                            )
-                            if (nav.remainingDist.isNotBlank()) {
-                                Text(
-                                    nav.remainingDist,
-                                    color = if (isOled) Color(0xFF9E9E9E) else Color(0xB3C8CDD4),
-                                    fontSize = 8.5.sp,
-                                    lineHeight = 9.sp,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-                        Column {
-                            if (nav.distance.isNotBlank()) {
-                                Text(
-                                    nav.distance,
-                                    color = if (isOled) Color.White else Color(0xEBFFFFFF),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                            Text(
-                                nav.instruction,
-                                color = if (isOled) Color(0xFFB0B0B0) else Color(0xBFD0D5DC),
-                                fontSize = 11.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
+            )
         } else if (nav.navigating && navViewMode == 1) {
             // Fullscreen Turn-by-Turn Card + Scroll-down Trip Controls (arc auto-hides on scroll so zero overlap!)
             Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -1863,16 +1822,33 @@ private fun WatchMapScreen(
 }
 
 @Composable
-private fun SmallWatchCircleBtn(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, onClick: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun SmallWatchCircleBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    ringColor: Color? = null,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit
+) {
     Surface(
-        onClick = onClick,
         shape = CircleShape,
-        color = Color(0x660C0E12),
-        
-        modifier = Modifier.size(28.dp)
+        color = Color(0x880C0E12),
+        border = ringColor?.let { BorderStroke(1.2.dp, it) },
+        modifier = Modifier
+            .size(28.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Icon(icon, desc, tint = Color(0xA6FFFFFF), modifier = Modifier.size(15.dp))
+            Icon(
+                icon,
+                desc,
+                tint = if (ringColor != null) Color.White else Color(0xB8FFFFFF),
+                modifier = Modifier.size(15.dp)
+            )
         }
     }
 }
@@ -2275,7 +2251,7 @@ private fun removeWatchRecentPlace(
 
 
 @Composable
-private fun WearCurvedTopArc(text: String) {
+private fun WearCurvedTopArc(text: String, solidBlack: Boolean = false) {
     val ctx = LocalContext.current
     val metroTypeface = remember(ctx) {
         runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.selawik_light) }.getOrNull()
@@ -2302,7 +2278,7 @@ private fun WearCurvedTopArc(text: String) {
         }
         val bgPaint = android.graphics.Paint().apply {
             isAntiAlias = true
-            color = android.graphics.Color.argb(185, 12, 14, 18)
+            color = if (solidBlack) android.graphics.Color.BLACK else android.graphics.Color.argb(230, 10, 12, 16)
             style = android.graphics.Paint.Style.STROKE
             strokeWidth = size.minDimension * 0.095f
             strokeCap = android.graphics.Paint.Cap.ROUND
@@ -2337,19 +2313,24 @@ private fun WearAmbientOledRouteScreen(
     val shiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
     val (dx, dy) = shiftOffsets[ambientTick % shiftOffsets.size]
 
-    val turnIcon = when {
-        nav.modifier.contains("left", ignoreCase = true) -> Icons.Default.TurnLeft
-        nav.modifier.contains("right", ignoreCase = true) -> Icons.Default.TurnRight
-        else -> Icons.Default.Straight
+    val clockNow = DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
+    val timePart = nav.etaClock.ifBlank { clockNow }
+    val arcText = if (nav.remaining.isNotBlank()) "${nav.remaining} · $timePart" else timePart
+    val turnGlyph = when {
+        nav.modifier.contains("left", ignoreCase = true) -> "\u21B0"
+        nav.modifier.contains("right", ignoreCase = true) -> "\u21B1"
+        else -> "\u2191"
     }
+    val bottomParts = listOf(nav.distance, nav.instruction.ifBlank { nav.destination }).filter { it.isNotBlank() }
+    val bottomArcText = "$turnGlyph " + bottomParts.joinToString(" · ").ifBlank { "Navigating" }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        // 1 Hz Zero-OpenGL / Zero-GPU-tile-decoding 2D Compose Canvas OLED route projection
-        // Pure #000000 black + #FFFFFF white monochrome ONLY (zero color)
+        // 1 Hz Zero-OpenGL / Zero-GPU-tile-decoding 2D Compose Canvas matching Wear OS OLED Power-Saving Mode!
+        // Expanded middle route viewport cleanly clipped between top and bottom curved bezel arcs!
         androidx.compose.foundation.Canvas(
             modifier = Modifier
                 .fillMaxSize()
@@ -2357,164 +2338,147 @@ private fun WearAmbientOledRouteScreen(
         ) {
             val w = size.width
             val h = size.height
+            val topClip = h * 0.20f
+            val bottomClip = h * 0.80f
             val cx = w * 0.5f
-            val cy = h * 0.64f
+            val cy = h * 0.66f
             val minDim = minOf(w, h)
 
-            if (routePts.size >= 2) {
-                val anchor = currentLatLng ?: routePts.first()
-                // Find closest vertex on route
-                var nearestIdx = 0
-                var bestD2 = Double.MAX_VALUE
-                for (i in routePts.indices) {
-                    val dLat = routePts[i].latitude - anchor.latitude
-                    val dLon = routePts[i].longitude - anchor.longitude
-                    val d2 = dLat * dLat + dLon * dLon
-                    if (d2 < bestD2) {
-                        bestD2 = d2
-                        nearestIdx = i
+            clipRect(left = 0f, top = topClip, right = w, bottom = bottomClip) {
+                if (routePts.size >= 2) {
+                    val anchor = currentLatLng ?: routePts.first()
+                    var nearestIdx = 0
+                    var bestD2 = Double.MAX_VALUE
+                    for (i in routePts.indices) {
+                        val dLat = routePts[i].latitude - anchor.latitude
+                        val dLon = routePts[i].longitude - anchor.longitude
+                        val d2 = dLat * dLat + dLon * dLon
+                        if (d2 < bestD2) {
+                            bestD2 = d2
+                            nearestIdx = i
+                        }
                     }
-                }
-                val origin = currentLatLng ?: routePts[nearestIdx]
-                val mPerDegLat = 111320.0
-                val mPerDegLon = 111320.0 * kotlin.math.cos(Math.toRadians(origin.latitude)).coerceAtLeast(0.1)
+                    val origin = currentLatLng ?: routePts[nearestIdx]
+                    val mPerDegLat = 111320.0
+                    val mPerDegLon = 111320.0 * kotlin.math.cos(Math.toRadians(origin.latitude)).coerceAtLeast(0.1)
 
-                // Compute heading-up rotation from origin toward ~80m ahead on the route
-                var lookIdx = (nearestIdx + 1).coerceAtMost(routePts.lastIndex)
-                for (i in (nearestIdx + 1)..routePts.lastIndex) {
-                    val east = (routePts[i].longitude - origin.longitude) * mPerDegLon
-                    val north = (routePts[i].latitude - origin.latitude) * mPerDegLat
-                    lookIdx = i
-                    if (kotlin.math.hypot(east, north) >= 75.0) break
-                }
-                val lookEast = (routePts[lookIdx].longitude - origin.longitude) * mPerDegLon
-                val lookNorth = (routePts[lookIdx].latitude - origin.latitude) * mPerDegLat
-                val headingRad = if (kotlin.math.hypot(lookEast, lookNorth) > 1.0) {
-                    kotlin.math.atan2(lookEast, lookNorth)
+                    var lookIdx = (nearestIdx + 1).coerceAtMost(routePts.lastIndex)
+                    for (i in (nearestIdx + 1)..routePts.lastIndex) {
+                        val east = (routePts[i].longitude - origin.longitude) * mPerDegLon
+                        val north = (routePts[i].latitude - origin.latitude) * mPerDegLat
+                        lookIdx = i
+                        if (kotlin.math.hypot(east, north) >= 75.0) break
+                    }
+                    val lookEast = (routePts[lookIdx].longitude - origin.longitude) * mPerDegLon
+                    val lookNorth = (routePts[lookIdx].latitude - origin.latitude) * mPerDegLat
+                    val headingRad = if (kotlin.math.hypot(lookEast, lookNorth) > 1.0) {
+                        kotlin.math.atan2(lookEast, lookNorth)
+                    } else {
+                        0.0
+                    }
+                    val cosH = kotlin.math.cos(headingRad)
+                    val sinH = kotlin.math.sin(headingRad)
+                    val pxPerMeter = (minDim * 0.45f) / 300f
+
+                    fun project(pt: LatLng): Offset {
+                        val east = (pt.longitude - origin.longitude) * mPerDegLon
+                        val north = (pt.latitude - origin.latitude) * mPerDegLat
+                        val rx = (east * cosH - north * sinH).toFloat()
+                        val ry = (east * sinH + north * cosH).toFloat()
+                        return Offset(cx + rx * pxPerMeter, cy - ry * pxPerMeter)
+                    }
+
+                    // Bold pure #FFFFFF white upcoming route line (matches Wear OS OLED Mode!)
+                    val endHead = (nearestIdx + 120).coerceAtMost(routePts.lastIndex)
+                    if (endHead > nearestIdx) {
+                        val aheadPath = Path()
+                        val p0 = project(routePts[nearestIdx])
+                        aheadPath.moveTo(p0.x, p0.y)
+                        for (i in (nearestIdx + 1)..endHead) {
+                            val p = project(routePts[i])
+                            aheadPath.lineTo(p.x, p.y)
+                        }
+                        drawPath(
+                            path = aheadPath,
+                            color = Color.White,
+                            style = Stroke(width = 4.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        )
+                    }
                 } else {
-                    0.0
-                }
-                val cosH = kotlin.math.cos(headingRad)
-                val sinH = kotlin.math.sin(headingRad)
-
-                // Scale so ~360 meters ahead fits comfortably in the upper viewport
-                val pxPerMeter = (minDim * 0.44f) / 360f
-
-                fun project(pt: LatLng): Offset {
-                    val east = (pt.longitude - origin.longitude) * mPerDegLon
-                    val north = (pt.latitude - origin.latitude) * mPerDegLat
-                    val rx = (east * cosH - north * sinH).toFloat()
-                    val ry = (east * sinH + north * cosH).toFloat()
-                    return Offset(cx + rx * pxPerMeter, cy - ry * pxPerMeter)
-                }
-
-                // Subtle dim passed tail behind current position (pure monochrome #404040)
-                val startTail = (nearestIdx - 12).coerceAtLeast(0)
-                if (nearestIdx > startTail) {
-                    val tailPath = Path()
-                    val p0 = project(routePts[startTail])
-                    tailPath.moveTo(p0.x, p0.y)
-                    for (i in (startTail + 1)..nearestIdx) {
-                        val p = project(routePts[i])
-                        tailPath.lineTo(p.x, p.y)
-                    }
-                    drawPath(
-                        path = tailPath,
-                        color = Color(0xFF404040),
-                        style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    )
-                }
-
-                // Crisp pure #FFFFFF white upcoming route line (up to ~120 vertices ahead)
-                val endHead = (nearestIdx + 120).coerceAtMost(routePts.lastIndex)
-                if (endHead > nearestIdx) {
-                    val aheadPath = Path()
-                    val p0 = project(routePts[nearestIdx])
-                    aheadPath.moveTo(p0.x, p0.y)
-                    for (i in (nearestIdx + 1)..endHead) {
-                        val p = project(routePts[i])
-                        aheadPath.lineTo(p.x, p.y)
-                    }
-                    drawPath(
-                        path = aheadPath,
+                    drawLine(
                         color = Color.White,
-                        style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                        start = Offset(cx, cy),
+                        end = Offset(cx, topClip + 14.dp.toPx()),
+                        strokeWidth = 4.0.dp.toPx(),
+                        cap = StrokeCap.Round
                     )
                 }
-            } else {
-                // Minimal pure-white straight guide line when route polyline is still syncing
-                drawLine(
-                    color = Color(0xFF555555),
-                    start = Offset(cx, cy),
-                    end = Offset(cx, h * 0.34f),
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
 
-            // Hollow pure-white navigation chevron at live position (matches Android OLED mode)
-            val arrowR = 9.dp.toPx()
-            val chevron = Path().apply {
-                moveTo(cx, cy - arrowR * 1.15f)
-                lineTo(cx + arrowR * 0.85f, cy + arrowR * 0.85f)
-                lineTo(cx, cy + arrowR * 0.42f)
-                lineTo(cx - arrowR * 0.85f, cy + arrowR * 0.85f)
-                close()
-            }
-            drawPath(path = chevron, color = Color.Black)
-            drawPath(
-                path = chevron,
-                color = Color.White,
-                style = Stroke(width = 1.8.dp.toPx(), join = StrokeJoin.Round)
-            )
-        }
-
-        // Top pure-monochrome turn HUD (pure #000000 backdrop, zero color)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset { IntOffset(dx, dy) }
-                .padding(top = 14.dp, start = 22.dp, end = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
-            ) {
-                Icon(
-                    imageVector = turnIcon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp)
+                // Crisp pure #FFFFFF white live position dot matching Wear OS OLED Power-Saving Mode!
+                drawCircle(
+                    color = Color.Black,
+                    radius = 9.dp.toPx(),
+                    center = Offset(cx, cy)
                 )
-                Text(
-                    text = nav.distance.ifBlank { nav.remainingDist.ifBlank { "--" } },
+                drawCircle(
                     color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Light,
-                    maxLines = 1
+                    radius = 6.5.dp.toPx(),
+                    center = Offset(cx, cy)
                 )
             }
-            Text(
-                text = nav.instruction.ifBlank { nav.destination },
-                color = Color(0xFFCCCCCC),
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
 
-        // Bottom pure-monochrome ETA (zero color)
-        val etaLine = listOf(nav.etaClock, nav.remainingDist).filter { it.isNotBlank() }.joinToString(" · ")
-        Text(
-            text = etaLine.ifBlank { nav.remaining.ifBlank { "Navigating" } },
-            color = Color(0xFF9E9E9E),
-            fontSize = 11.sp,
-            maxLines = 1,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset { IntOffset(dx, dy) }
-                .padding(bottom = 12.dp)
-        )
+        // Top & bottom matching dynamic curved bezel arcs with solid #000000 masks (zero color, zero overlap!)
+        Box(modifier = Modifier.fillMaxSize().offset { IntOffset(dx, dy) }) {
+            WearCurvedTopArc(text = arcText, solidBlack = true)
+            WearCurvedBottomArc(text = bottomArcText, solidBlack = true)
+        }
+    }
+}
+
+@Composable
+private fun WearCurvedBottomArc(text: String, solidBlack: Boolean = false) {
+    val ctx = LocalContext.current
+    val metroTypeface = remember(ctx) {
+        runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, R.font.selawik_light) }.getOrNull()
+    }
+    androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+        val pad = size.minDimension * 0.085f
+        val radius = (size.minDimension - pad * 2f) * 0.5f
+        val rect = android.graphics.RectF(pad, pad, size.width - pad, size.height - pad)
+        val textPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.WHITE
+            textSize = size.minDimension * 0.066f
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = metroTypeface ?: android.graphics.Typeface.DEFAULT
+            isFakeBoldText = metroTypeface == null
+        }
+        // Dynamically fit and ellipsize so bottom arc expands/shrinks tightly like top arc and never hits left/right edge buttons
+        val maxArcPx = radius * (132f * Math.PI.toFloat() / 180f)
+        var label = text
+        if (textPaint.measureText(label) > maxArcPx && label.length > 6) {
+            while (label.length > 6 && textPaint.measureText("$label\u2026") > maxArcPx) {
+                label = label.dropLast(1)
+            }
+            label = "${label.trimEnd()}\u2026"
+        }
+        val textPx = textPaint.measureText(label)
+        val rawDeg = ((textPx / radius.coerceAtLeast(1f)) * (180f / Math.PI.toFloat())) + 12f
+        val sweepDeg = rawDeg.coerceIn(36f, 138f)
+        // Counter-clockwise arc from bottom-left to bottom-right renders upright left-to-right text along the bottom bezel
+        val startDeg = 90f + (sweepDeg * 0.5f)
+        val path = android.graphics.Path().apply {
+            addArc(rect, startDeg, -sweepDeg)
+        }
+        val bgPaint = android.graphics.Paint().apply {
+            isAntiAlias = true
+            color = if (solidBlack) android.graphics.Color.BLACK else android.graphics.Color.argb(230, 10, 12, 16)
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = size.minDimension * 0.095f
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+        drawContext.canvas.nativeCanvas.drawPath(path, bgPaint)
+        drawContext.canvas.nativeCanvas.drawTextOnPath(label, path, 0f, textPaint.textSize * 0.34f, textPaint)
     }
 }
