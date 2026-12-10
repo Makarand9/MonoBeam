@@ -489,6 +489,14 @@
                     <ToggleSwitch x:Name="TrafficToggle" Header="Show live traffic" Foreground="White" Toggled="TrafficToggle_Toggled" />
                 </StackPanel>
 
+                <TextBlock Text="KEEP SCREEN ON" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="120" Margin="0,8,0,4" />
+                <TextBlock Text="OLED mode only saves ~2.3x battery with 60s anti-burn-in pixel shift." Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
+                <ComboBox x:Name="KeepScreenComboBox" HorizontalAlignment="Stretch" Background="#1A1D22" Foreground="White" BorderThickness="0" SelectionChanged="KeepScreenComboBox_SelectionChanged" Margin="0,0,0,16">
+                    <ComboBoxItem Content="OLED mode only (recommended)" />
+                    <ComboBoxItem Content="Always while navigating" />
+                    <ComboBoxItem Content="System default" />
+                </ComboBox>
+
                 <TextBlock Text="WORLD LANGUAGE" Foreground="#88FFFFFF" FontSize="11" FontWeight="Light" CharacterSpacing="120" Margin="0,8,0,4" />
                 <TextBlock Text="Voice guidance and routing instructions language across 30 Indian and global languages." Foreground="#9FA6B0" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6" />
                 <ComboBox x:Name="LanguageComboBox" HorizontalAlignment="Stretch" Background="#1A1D22" Foreground="White" BorderThickness="0" SelectionChanged="LanguageComboBox_SelectionChanged" Margin="0,0,0,16" />
@@ -549,6 +557,9 @@
         </Grid>
 
         <Grid x:Name="OledOverlay" Visibility="Collapsed" Background="#01000000" Tapped="ExitOled_Tapped">
+            <Grid.RenderTransform>
+                <TranslateTransform x:Name="OledBurnInShift" X="0" Y="0" />
+            </Grid.RenderTransform>
             <!-- Full-screen static shield: blocks map scroll/pan; tapping anywhere exits OLED back to Normal mode -->
             <Grid x:Name="OledDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
 

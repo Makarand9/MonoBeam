@@ -171,7 +171,7 @@ namespace MonoBeamW10M.Services
                     string url = string.Format(
                         "https://api.tomtom.com/search/2/search/{0}.json?limit=8&lat={1}&lon={2}&key={3}",
                         Uri.EscapeDataString(query), lat.ToString(CultureInfo.InvariantCulture), lon.ToString(CultureInfo.InvariantCulture), Uri.EscapeDataString(tomTomKey));
-                    string raw = await _http.GetStringAsync(url);
+                    string raw = await GetStringWithRetryAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
                     JsonArray arr = root.GetNamedArray("results");
                     for (uint i = 0; i < arr.Count; i++)
@@ -353,6 +353,23 @@ namespace MonoBeamW10M.Services
             return results;
         }
 
+        private async Task<string> GetStringWithRetryAsync(string url, int maxAttempts = 2)
+        {
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                try
+                {
+                    return await _http.GetStringAsync(url);
+                }
+                catch
+                {
+                    if (attempt == maxAttempts) throw;
+                    await Task.Delay(350);
+                }
+            }
+            return "";
+        }
+
         public async Task<NavRouteResult> CalculateRouteAsync(double fLat, double fLon, double tLat, double tLon, string mode, string tomTomKey)
         {
             string fLatS = fLat.ToString(CultureInfo.InvariantCulture);
@@ -372,7 +389,7 @@ namespace MonoBeamW10M.Services
                         CultureInfo.InvariantCulture,
                         "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}{5}&instructionsType=text&language={6}&key={7}",
                         fLatS, fLonS, tLatS, tLonS, ttMode, trafficParam, ttLang, Uri.EscapeDataString(tomTomKey));
-                    string raw = await _http.GetStringAsync(url);
+                    string raw = await GetStringWithRetryAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
                     JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
                     JsonObject summary = r0.GetNamedObject("summary");
@@ -436,7 +453,7 @@ namespace MonoBeamW10M.Services
             {
                 try
                 {
-                    string raw = await _http.GetStringAsync(url);
+                    string raw = await GetStringWithRetryAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
                     if (!root.ContainsKey("routes") || root["routes"].ValueType != JsonValueType.Array) continue;
                     JsonArray routes = root.GetNamedArray("routes");

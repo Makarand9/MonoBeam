@@ -45,6 +45,9 @@ namespace MonoBeamW10M
         private int _stepIndex;
         private double _lastSpeedMps = 0.0;
         private bool _initializingLanguage = true;
+        private int _keepScreenOnMode = 0;
+        private DispatcherTimer _oledBurnInTimer;
+        private int _oledBurnInStep = 0;
         private bool _announced500;
         private bool _announced100;
         private string _travelMode = "Drive";
@@ -152,6 +155,8 @@ namespace MonoBeamW10M
             }
             if (local.ContainsKey("TomTomKey")) TomTomKeyBox.Text = local["TomTomKey"] as string ?? "";
             if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null) SyncRoomBox.Text = local["SyncRoomCode"] as string ?? "";
+            if (local.ContainsKey("KeepScreenOnMode")) _keepScreenOnMode = Convert.ToInt32(local["KeepScreenOnMode"]);
+            if (KeepScreenComboBox != null) KeepScreenComboBox.SelectedIndex = Math.Max(0, Math.Min(2, _keepScreenOnMode));
             InitLanguageAndDynamicsUi();
             StartSyncRoomPolling();
             var _offTask = StartOfflineSyncTransportsAsync();
@@ -765,6 +770,62 @@ namespace MonoBeamW10M
                 _audio.ApplySelectedLanguageVoice();
                 ApplyUiLanguage();
             }
+        }
+
+        private void KeepScreenComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_initializingLanguage || KeepScreenComboBox == null) return;
+            int idx = KeepScreenComboBox.SelectedIndex;
+            if (idx >= 0 && idx <= 2)
+            {
+                _keepScreenOnMode = idx;
+                ApplicationData.Current.LocalSettings.Values["KeepScreenOnMode"] = idx;
+                UpdateDisplayRequestState();
+            }
+        }
+
+        private void UpdateDisplayRequestState()
+        {
+            bool shouldKeepOn = (_keepScreenOnMode == 0 && _oledActive) || (_keepScreenOnMode == 1 && (_navigating || _oledActive));
+            try
+            {
+                if (shouldKeepOn)
+                {
+                    UpdateDisplayRequestState();
+            StartOledBurnInTimer();
+                }
+                else
+                {
+                    UpdateDisplayRequestState();
+            StopOledBurnInTimer();
+                }
+            }
+            catch { }
+        }
+
+        private void StartOledBurnInTimer()
+        {
+            if (_oledBurnInTimer == null)
+            {
+                _oledBurnInTimer = new DispatcherTimer();
+                _oledBurnInTimer.Interval = TimeSpan.FromSeconds(60);
+                _oledBurnInTimer.Tick += (s, ev) =>
+                {
+                    if (!_oledActive || OledBurnInShift == null) return;
+                    double[] dx = new double[] { 0, 2, 2, 0, -2, -2, -2, 0 };
+                    double[] dy = new double[] { 0, 0, 2, 2, 2, 0, -2, -2 };
+                    _oledBurnInStep = (_oledBurnInStep + 1) % 8;
+                    OledBurnInShift.X = dx[_oledBurnInStep];
+                    OledBurnInShift.Y = dy[_oledBurnInStep];
+                };
+            }
+            if (!_oledBurnInTimer.IsEnabled) _oledBurnInTimer.Start();
+        }
+
+        private void StopOledBurnInTimer()
+        {
+            if (_oledBurnInTimer != null && _oledBurnInTimer.IsEnabled) _oledBurnInTimer.Stop();
+            if (OledBurnInShift != null) { OledBurnInShift.X = 0; OledBurnInShift.Y = 0; }
         }
 
         private void ResetDynamics_Click(object sender, RoutedEventArgs e)
@@ -1804,6 +1865,7 @@ namespace MonoBeamW10M
                 _navStartedAtMs = 0;
             }
             _navigating = false;
+            UpdateDisplayRequestState();
             if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Visible;
             if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Collapsed;
             if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Collapsed;
@@ -1835,6 +1897,7 @@ namespace MonoBeamW10M
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
                 if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Visible;
                 if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Visible;
+                UpdateDisplayRequestState();
                 DrivingDynamicsService.StartTripTelemetry(_currentRoute.TotalDurationSeconds, _altitudeMeters.HasValue ? (double?)_altitudeMeters.Value : null);
                 _announced500 = false;
                 _announced100 = false;
@@ -2136,6 +2199,7 @@ namespace MonoBeamW10M
             if (distDest < 40.0)
             {
                 _navigating = false;
+                UpdateDisplayRequestState();
                 if (_navStartedAtMs > 0)
                 {
                     DrivingDynamicsService.FinishTripTelemetry((TimelineService.NowUnixMs() - _navStartedAtMs) / 1000.0);
