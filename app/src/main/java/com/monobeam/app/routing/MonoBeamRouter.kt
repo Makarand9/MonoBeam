@@ -9,7 +9,9 @@ import com.graphhopper.routing.WeightingFactory
 import com.graphhopper.routing.weighting.TurnCostProvider
 import com.graphhopper.routing.weighting.custom.CustomWeighting
 import com.monobeam.app.offline.WorldOfflineEngine
+import com.monobeam.app.data.DrivingDynamicsEngine
 import com.monobeam.app.data.LatLon
+import com.monobeam.app.data.MonoBeamStrings
 import com.monobeam.app.data.MonoBeamStore
 import com.monobeam.app.data.NavRoute
 import com.monobeam.app.data.RouteStep
@@ -29,7 +31,8 @@ import java.util.concurrent.TimeUnit
 
 class MonoBeamRouter(
     private val store: MonoBeamStore,
-    private val packManager: OfflinePackManager
+    private val packManager: OfflinePackManager,
+    private val dynamics: DrivingDynamicsEngine
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -153,7 +156,7 @@ class MonoBeamRouter(
             }
             val route = try {
                 val hopper = getOrOpenHopper(graphDir)
-                val req = GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile(profileName).setLocale(Locale.ENGLISH)
+                val req = GHRequest(from.lat, from.lon, to.lat, to.lon).setProfile(profileName).setLocale(Locale.forLanguageTag(store.appLanguage.value.ifBlank { "en" }))
                 val rsp = hopper.route(req)
                 if (rsp.hasErrors()) {
                     lastOfflineError = "Offline route error: ${rsp.errors.firstOrNull()?.message ?: "point outside downloaded region"}"
@@ -177,7 +180,14 @@ class MonoBeamRouter(
                             location = firstPt
                         )
                     }
-                    NavRoute(pts, steps, path.distance, (path.time / 1000.0) * (if (mode == TravelMode.BIKE) 1.15 else 1.0), "Offline pack")
+                    val calSec = dynamics.calibrateRouteDurationSeconds(
+                        rawDistanceMeters = path.distance,
+                        rawDurationSeconds = path.time / 1000.0,
+                        mode = mode,
+                        stepCount = steps.size,
+                        hasLiveTraffic = false
+                    )
+                    NavRoute(pts, steps, path.distance, calSec, "Offline pack")
                 }
             } catch (t: Throwable) {
                 lastOfflineError = "Offline engine (${t.javaClass.simpleName}): ${t.message?.take(80) ?: "load failed"}"
@@ -290,8 +300,9 @@ class MonoBeamRouter(
     }
 
     private fun routeViaTomTom(from: LatLon, to: LatLon, mode: TravelMode, key: String): NavRoute? {
+        val langTag = toTomTomLanguage(store.appLanguage.value)
         val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json" +
-            "?travelMode=${mode.tomTomMode}&traffic=true&instructionsType=text&language=en-GB&key=$key"
+            "?travelMode=${mode.tomTomMode}&traffic=true&instructionsType=text&language=$langTag&key=$key"
         val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
         val body = client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
@@ -330,11 +341,20 @@ class MonoBeamRouter(
                 )
             }
         }
+        val distM = summary.getDouble("lengthInMeters")
+        val rawSec = summary.getDouble("travelTimeInSeconds")
+        val calSec = dynamics.calibrateRouteDurationSeconds(
+            rawDistanceMeters = distM,
+            rawDurationSeconds = rawSec,
+            mode = mode,
+            stepCount = steps.size,
+            hasLiveTraffic = true
+        )
         return NavRoute(
             points = pts,
-            steps = steps.ifEmpty { listOf(RouteStep("Head toward destination", "", "straight", "straight", summary.getDouble("lengthInMeters"), summary.getDouble("travelTimeInSeconds"), to)) },
-            totalDistanceMeters = summary.getDouble("lengthInMeters"),
-            totalDurationSeconds = summary.getDouble("travelTimeInSeconds"),
+            steps = steps.ifEmpty { listOf(RouteStep("Head toward destination", "", "straight", "straight", distM, calSec, to)) },
+            totalDistanceMeters = distM,
+            totalDurationSeconds = calSec,
             sourceLabel = "Live traffic",
             trafficDelaySeconds = summary.optInt("trafficDelayInSeconds", 0)
         )
@@ -374,28 +394,58 @@ class MonoBeamRouter(
                 location = LatLon(loc.getDouble(1), loc.getDouble(0))
             )
         }
+        val distM = routeObj.getDouble("distance")
+        val rawSec = routeObj.getDouble("duration")
+        val calSec = dynamics.calibrateRouteDurationSeconds(
+            rawDistanceMeters = distM,
+            rawDurationSeconds = rawSec,
+            mode = mode,
+            stepCount = steps.size,
+            hasLiveTraffic = false
+        )
         return NavRoute(
             points = pts,
             steps = steps,
-            totalDistanceMeters = routeObj.getDouble("distance"),
-            totalDurationSeconds = routeObj.getDouble("duration"),
+            totalDistanceMeters = distM,
+            totalDurationSeconds = calSec,
             sourceLabel = "OpenStreetMap"
         )
     }
 
+    private fun toTomTomLanguage(code: String): String = when (code.lowercase()) {
+        "en" -> "en-GB"
+        "hi" -> "hi-IN"
+        "mr" -> "mr-IN"
+        "ta" -> "ta-IN"
+        "te" -> "te-IN"
+        "kn" -> "kn-IN"
+        "ml" -> "ml-IN"
+        "gu" -> "gu-IN"
+        "bn" -> "bn-IN"
+        "pa" -> "pa-IN"
+        "ur" -> "ur-PK"
+        "es" -> "es-ES"
+        "fr" -> "fr-FR"
+        "de" -> "de-DE"
+        "pt" -> "pt-BR"
+        "it" -> "it-IT"
+        "nl" -> "nl-NL"
+        "ru" -> "ru-RU"
+        "ar" -> "ar"
+        "zh" -> "zh-CN"
+        "ja" -> "ja-JP"
+        "ko" -> "ko-KR"
+        "tr" -> "tr-TR"
+        "id" -> "id-ID"
+        "th" -> "th-TH"
+        "vi" -> "vi-VN"
+        "pl" -> "pl-PL"
+        "sv" -> "sv-SE"
+        else -> "en-GB"
+    }
+
     private fun buildHumanInstruction(type: String, mod: String, road: String): String {
-        val onRoad = if (road.isNotBlank()) " onto $road" else ""
-        return when (type) {
-            "arrive" -> "You're here"
-            "depart" -> if (road.isNotBlank()) "Head out on $road" else "Head out on your route"
-            "roundabout", "rotary" -> "Take the roundabout$onRoad"
-            else -> when {
-                mod.contains("left") -> "Turn left$onRoad"
-                mod.contains("right") -> "Turn right$onRoad"
-                mod == "uturn" -> "Make a U-turn$onRoad"
-                else -> if (road.isNotBlank()) "Continue on $road" else "Continue straight"
-            }
-        }
+        return MonoBeamStrings.formatManeuver(store.appLanguage.value, type, mod, road)
     }
 
     /**

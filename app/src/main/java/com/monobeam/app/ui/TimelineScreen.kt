@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
+import com.monobeam.app.data.MonoBeamStrings
 import com.monobeam.app.data.SearchResult
 import com.monobeam.app.data.TimelineEntry
 import java.text.SimpleDateFormat
@@ -37,6 +38,7 @@ fun TimelineScreen(
     onNavigateTo: (SearchResult) -> Unit
 ) {
     val entries by app.timeline.entries.collectAsStateWithLifecycle()
+    val tlLang by app.store.appLanguage.collectAsStateWithLifecycle()
     val fuelLogs by app.timeline.fuelLogs.collectAsStateWithLifecycle()
     val enabled by app.timeline.enabled.collectAsStateWithLifecycle()
 
@@ -76,7 +78,7 @@ fun TimelineScreen(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("MONOBEAM · ON-DEVICE", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.6.sp, color = Color.White.copy(alpha = 0.45f))
-                Text("timeline", fontSize = 44.sp, fontWeight = FontWeight.Light, color = Color.White)
+                Text(MonoBeamStrings.t(tlLang, "timeline"), fontSize = 44.sp, fontWeight = FontWeight.Light, color = Color.White)
             }
             Text(
                 if (enabled) "active" else "paused",
@@ -102,7 +104,7 @@ fun TimelineScreen(
                 .padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            listOf("day", "trips", "insights", "places", "cities").forEachIndexed { idx, label ->
+            listOf(MonoBeamStrings.t(tlLang, "day"), MonoBeamStrings.t(tlLang, "trips"), MonoBeamStrings.t(tlLang, "insights"), MonoBeamStrings.t(tlLang, "places"), MonoBeamStrings.t(tlLang, "cities")).forEachIndexed { idx, label ->
                 val sel = subTab == idx
                 Text(
                     label,

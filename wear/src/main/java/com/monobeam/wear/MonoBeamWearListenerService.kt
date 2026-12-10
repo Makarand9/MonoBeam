@@ -58,7 +58,7 @@ object WearSyncRoom {
 
     fun sanitize(raw: String): String = raw.trim().lowercase().replace(Regex("[^a-z0-9_-]"), "")
 
-    fun startPolling(roomRaw: String, onRemoteEnd: () -> Unit) {
+    fun startPolling(roomRaw: String, onRemoteDynamics: ((JSONObject) -> Unit)? = null, onRemoteEnd: () -> Unit) {
         val room = sanitize(roomRaw)
         if (room == activeRoom && pollJob?.isActive == true) return
         pollJob?.cancel()
@@ -104,6 +104,8 @@ object WearSyncRoom {
                                 } else if (action == "end") {
                                     incomingHandoff.value = null
                                     onRemoteEnd()
+                                } else if (action == "dynamics") {
+                                    onRemoteDynamics?.invoke(p)
                                 }
                             }
                         }
@@ -147,6 +149,26 @@ object WearSyncRoom {
                     put("action", "end")
                     put("source", "Wear OS")
                     put("sessionId", sessionId)
+                    put("ts", System.currentTimeMillis())
+                }.toString()
+                val req = okhttp3.Request.Builder()
+                    .url("https://ntfy.sh/monobeam-sync-$room")
+                    .post(j.toRequestBody("text/plain; charset=utf-8".toMediaType()))
+                    .build()
+                http.newCall(req).execute().close()
+            }
+        }
+    }
+
+    fun publishDynamics(roomRaw: String, dynamicsJson: JSONObject) {
+        val room = sanitize(roomRaw)
+        if (room.isBlank()) return
+        scope.launch {
+            runCatching {
+                val j = JSONObject(dynamicsJson.toString()).apply {
+                    put("action", "dynamics")
+                    put("source", "Wear OS")
+                    put("sessionId", "dyn_${System.currentTimeMillis() / 1000L}")
                     put("ts", System.currentTimeMillis())
                 }.toString()
                 val req = okhttp3.Request.Builder()

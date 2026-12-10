@@ -65,7 +65,7 @@ class MonoBeamAudio(
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            tts?.language = Locale.getDefault()
+            applySelectedLocale()
             tts?.setSpeechRate(0.96f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
@@ -74,6 +74,16 @@ class MonoBeamAudio(
                 override fun onError(utteranceId: String?) { abandonFocus() }
             })
             ttsReady = true
+        }
+    }
+
+
+    private fun applySelectedLocale() {
+        val code = store.appLanguage.value.ifBlank { "en" }
+        val loc = Locale.forLanguageTag(code)
+        val res = tts?.setLanguage(loc)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts?.language = Locale.getDefault()
         }
     }
 
@@ -99,6 +109,7 @@ class MonoBeamAudio(
             if (chimeFirst != null) delay(1150L)
             if (store.voiceMode.value == VoiceMode.VOICE_AND_CHIMES && ttsReady) {
                 requestFocus()
+                applySelectedLocale()
                 tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "mb_${System.currentTimeMillis()}")
             }
         }

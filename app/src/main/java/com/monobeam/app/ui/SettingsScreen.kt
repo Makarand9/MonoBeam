@@ -19,8 +19,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.monobeam.app.MonoBeamApp
 import com.monobeam.app.nav.WearSyncManager
 import com.monobeam.app.audio.MonoChime
+import com.monobeam.app.data.DrivingDynamicsEngine
 import com.monobeam.app.data.MapTheme
+import com.monobeam.app.data.MonoBeamStrings
 import com.monobeam.app.data.VoiceMode
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -37,6 +40,10 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
     val ctx = LocalContext.current
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     var keyDraft by remember(savedKey) { mutableStateOf(savedKey) }
+    val appLanguage by app.store.appLanguage.collectAsStateWithLifecycle()
+    val dynamics by app.drivingDynamics.snapshot.collectAsStateWithLifecycle()
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var langQuery by remember { mutableStateOf("") }
 
     Column(
         Modifier
@@ -47,8 +54,8 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         MetroPivotHeader(
-            activeTitle = "settings",
-            nextTitle = "map",
+            activeTitle = MonoBeamStrings.t(appLanguage, "settings"),
+            nextTitle = MonoBeamStrings.t(appLanguage, "map"),
             onNextClick = onNextTab
         )
         Text(
@@ -201,7 +208,7 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
 
         // 3-DEVICE SYNC ROOM (Android + Wear OS + Windows 10 Mobile)
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            MetroSectionLabel("3-device sync room")
+            MetroSectionLabel(MonoBeamStrings.t(appLanguage, "sync_room"))
             Text(
                 "enter the same short private room code on Android and Windows 10 Mobile (Wear OS syncs automatically) to hand off active trips between devices.",
                 fontSize = 12.sp,
@@ -236,6 +243,138 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
                 )
             }
+        }
+
+        // WORLD LANGUAGE (Map labels, Voice TTS, Routing instructions)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetroSectionLabel(MonoBeamStrings.t(appLanguage, "language"))
+            val activeLangObj = DrivingDynamicsEngine.WORLD_LANGUAGES.firstOrNull { it.code == appLanguage }
+                ?: DrivingDynamicsEngine.WORLD_LANGUAGES.first()
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { showLanguagePicker = !showLanguagePicker }
+                    .padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        activeLangObj.nativeLabel,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        "${activeLangObj.englishName} · map labels, voice & routing",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Light,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
+                    )
+                }
+                Text(
+                    if (showLanguagePicker) "hide" else "change",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFFFB000)
+                )
+            }
+            if (showLanguagePicker) {
+                OutlinedTextField(
+                    value = langQuery,
+                    onValueChange = { langQuery = it },
+                    placeholder = { Text("search 30 world languages", fontSize = 13.sp) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(0.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val q = langQuery.trim().lowercase()
+                val filteredLangs = DrivingDynamicsEngine.WORLD_LANGUAGES.filter {
+                    q.isBlank() || it.englishName.lowercase().contains(q) || it.nativeLabel.lowercase().contains(q) || it.code.lowercase().contains(q)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    filteredLangs.forEach { lang ->
+                        val selected = lang.code == appLanguage
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    app.store.setAppLanguage(lang.code)
+                                    showLanguagePicker = false
+                                    langQuery = ""
+                                }
+                                .padding(vertical = 7.dp, horizontal = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${lang.nativeLabel}  (${lang.englishName})",
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Light,
+                                color = if (selected) Color(0xFFFFB000) else MaterialTheme.colorScheme.onBackground
+                            )
+                            if (selected) {
+                                Text("active", fontSize = 11.sp, color = Color(0xFFFFB000))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // DRIVING DYNAMICS (Quiet read-only self-learning ETA telemetry — separate from Timeline)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetroSectionLabel(MonoBeamStrings.t(appLanguage, "driving_dynamics"))
+            Text(
+                "on-device pace model learned from your real car & bike drives (day/night, stops & ghat climbs). syncs privately across your 3 devices.",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Light,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.58f)
+            )
+            val carDayAvg = (dynamics.carDayHwy + dynamics.carDayCity) / 2.0
+            val carNightAvg = (dynamics.carNightHwy + dynamics.carNightCity) / 2.0
+            val bikeDayAvg = (dynamics.bikeDayHwy + dynamics.bikeDayCity) / 2.0
+            val bikeNightAvg = (dynamics.bikeNightHwy + dynamics.bikeNightCity) / 2.0
+            val stopPct = (dynamics.stopRatio * 100.0).roundToInt()
+            val statusText = if (dynamics.samplesCount < 15) "calibrating (${dynamics.samplesCount} pts)" else "learned (${dynamics.completedTrips} trips)"
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "status · $statusText",
+                    fontSize = 13.sp,
+                    color = Color(0xFFFFB000)
+                )
+                Text(
+                    String.format(Locale.US, "car pace · day %.2fx · night %.2fx", carDayAvg, carNightAvg),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                )
+                Text(
+                    String.format(Locale.US, "bike pace · day %.2fx · night %.2fx", bikeDayAvg, bikeNightAvg),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                )
+                Text(
+                    String.format(Locale.US, "stop pressure · %d%% · climbed ▲ %d m", stopPct, dynamics.totalElevationGainM),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                )
+                if (dynamics.completedTrips > 0) {
+                    Text(
+                        String.format(Locale.US, "eta accuracy · ±%.1f min avg", dynamics.avgEtaErrorMin),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Light,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                    )
+                }
+            }
+            MetroFlatButton(
+                label = MonoBeamStrings.t(appLanguage, "reset_dynamics"),
+                primary = false,
+                onClick = { app.drivingDynamics.reset() }
+            )
         }
 
         Spacer(Modifier.height(28.dp))

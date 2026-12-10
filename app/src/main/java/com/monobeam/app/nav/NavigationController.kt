@@ -12,6 +12,7 @@ import android.os.PowerManager
 import com.monobeam.app.audio.MonoBeamAudio
 import com.monobeam.app.audio.MonoChime
 import com.monobeam.app.data.LatLon
+import com.monobeam.app.data.MonoBeamStrings
 import com.monobeam.app.data.NavUiState
 import com.monobeam.app.data.SearchResult
 import com.monobeam.app.data.TravelMode
@@ -261,8 +262,14 @@ class NavigationController(
                 statusMessage = "All set"
             )
         }
+        val appCtx = context.applicationContext as? com.monobeam.app.MonoBeamApp
+        appCtx?.drivingDynamics?.startTripTelemetry(
+            predictedSeconds = route.totalDurationSeconds,
+            initialAltMeters = _state.value.altitudeMeters?.toDouble()
+        )
         val firstLine = route.steps.firstOrNull()?.instruction ?: "Head out on your route"
-        speakCue("All set. $firstLine", MonoChime.ROUTE_READY)
+        val lCode = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.store?.appLanguage?.value ?: "en"
+        speakCue("${MonoBeamStrings.t(lCode, "all_set")} $firstLine", MonoChime.ROUTE_READY)
 
         val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
         val destPlace = _state.value.selectedPlace
@@ -326,6 +333,10 @@ class NavigationController(
             if (actualNavDistMeters >= 150.0 || elapsedMs >= 120_000L) {
                 val movedKm = (actualNavDistMeters / 1000.0).coerceAtLeast(0.1)
                 val app = context.applicationContext as? com.monobeam.app.MonoBeamApp
+                app?.drivingDynamics?.finishTripTelemetry(elapsedMs / 1000.0)
+                if (app != null) {
+                    SyncRoomManager.publishDynamics(context, app.store.syncRoomCode.value, app.drivingDynamics.exportSyncJson())
+                }
                 app?.timeline?.recordTrip(
                     placeName = dest.name,
                     subtitle = dest.subtitle,
@@ -430,8 +441,17 @@ class NavigationController(
 
         val distToDest = haversineMeters(pos, LatLon(dest.lat, dest.lon))
         if (distToDest < 35.0) {
+            val appFin = context.applicationContext as? com.monobeam.app.MonoBeamApp
+            if (navStartedAtMs > 0L) {
+                val elapsedSec = (System.currentTimeMillis() - navStartedAtMs) / 1000.0
+                appFin?.drivingDynamics?.finishTripTelemetry(elapsedSec)
+                if (appFin != null) {
+                    SyncRoomManager.publishDynamics(context, appFin.store.syncRoomCode.value, appFin.drivingDynamics.exportSyncJson())
+                }
+            }
             _state.update { it.copy(navigating = false, arrived = true, remainingDistanceMeters = 0.0, remainingSeconds = 0.0, statusMessage = "You're here") }
-            speakCue("You're here.", MonoChime.ARRIVE)
+            val lArr = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.store?.appLanguage?.value ?: "en"
+            speakCue(MonoBeamStrings.t(lArr, "arrived"), MonoChime.ARRIVE)
             context.stopService(Intent(context, MonoBeamNavService::class.java))
             return
         }
@@ -451,8 +471,16 @@ class NavigationController(
         val targetStep = steps.getOrNull(idx + 1) ?: steps.lastOrNull()
         val distToTurn = if (targetStep != null) haversineMeters(pos, targetStep.location) else distToDest
         val remDist = distToDest.coerceAtLeast(distToTurn)
-        val avgSpeedMps = (route.totalDistanceMeters / route.totalDurationSeconds.coerceAtLeast(1.0)).coerceIn(2.0, 28.0)
-        val remSec = remDist / avgSpeedMps
+        val baseSpeedMps = (route.totalDistanceMeters / route.totalDurationSeconds.coerceAtLeast(1.0)).coerceIn(2.0, 32.0)
+        val appDyn = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.drivingDynamics
+        val remSec = appDyn?.recordLiveSampleAndComputeRemainingSeconds(
+            remainingDistanceMeters = remDist,
+            baseRouteSpeedMps = baseSpeedMps,
+            currentSpeedMps = if (location.hasSpeed()) location.speed else 0f,
+            currentAltMeters = if (location.hasAltitude()) location.altitude else null,
+            mode = s.travelMode,
+            nowMs = System.currentTimeMillis()
+        ) ?: (remDist / baseSpeedMps)
 
         _state.update {
             it.copy(
@@ -478,15 +506,21 @@ class NavigationController(
             tomTomKey = currentTomTomKey()
         )
 
-        // Calm Microsoft-style distance-staged voice cues
+        // Speed-adaptive turn announcements (highway ~24s look-ahead, action ~7.5s warning)
         if (targetStep != null) {
-            if (idx != lastAnnouncedStep && distToTurn <= 520.0 && distToTurn > 160.0 && !announced500m) {
+            val spdMps = if (location.hasSpeed()) location.speed else 0f
+            val (earlyWarnM, actionWarnM) = appDyn?.computeTurnWarnDistancesMeters(spdMps, s.travelMode) ?: (500.0 to 120.0)
+            if (idx != lastAnnouncedStep && distToTurn <= earlyWarnM && distToTurn > actionWarnM * 1.35 && !announced500m) {
                 announced500m = true
-                speakCue("In 500 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
-            } else if (distToTurn <= 120.0 && !announced100m) {
+                val spokenDist = ((distToTurn / 50.0).roundToInt() * 50).coerceAtLeast(100)
+                val lTurn = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.store?.appLanguage?.value ?: "en"
+                speakCue(MonoBeamStrings.formatInMeters(lTurn, spokenDist, targetStep.instruction), MonoChime.TURN_PROMPT)
+            } else if (distToTurn <= actionWarnM && !announced100m) {
                 announced100m = true
                 lastAnnouncedStep = idx
-                speakCue("In 100 meters, ${targetStep.instruction}", MonoChime.TURN_PROMPT)
+                val spokenDist = ((distToTurn / 10.0).roundToInt() * 10).coerceAtLeast(40)
+                val lTurn = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.store?.appLanguage?.value ?: "en"
+                speakCue(MonoBeamStrings.formatInMeters(lTurn, spokenDist, targetStep.instruction), MonoChime.TURN_PROMPT)
             }
         }
 
@@ -503,7 +537,8 @@ class NavigationController(
             offRouteStreak = 0
             lastRerouteMs = now
             reroutingInFlight = true
-            speakCue("Rerouting.", MonoChime.REROUTE)
+            val lRe = (context.applicationContext as? com.monobeam.app.MonoBeamApp)?.store?.appLanguage?.value ?: "en"
+            speakCue(MonoBeamStrings.t(lRe, "rerouting"), MonoChime.REROUTE)
             scope.launch {
                 try {
                     val destLL = LatLon(dest.lat, dest.lon)

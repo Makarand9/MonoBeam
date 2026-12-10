@@ -25,6 +25,15 @@ class MonoBeamStore(context: Context) {
     private val _tomTomApiKey = MutableStateFlow(prefs.getString("tomtom_api_key", "") ?: "")
     val tomTomApiKey: StateFlow<String> = _tomTomApiKey.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(prefs.getString("app_language", "en") ?: "en")
+    val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
+
+    fun setAppLanguage(code: String) {
+        val clean = code.trim().lowercase().ifBlank { "en" }
+        prefs.edit().putString("app_language", clean).apply()
+        _appLanguage.value = clean
+    }
+
     private val _syncRoomCode = MutableStateFlow(prefs.getString("sync_room_code", "") ?: "")
     val syncRoomCode: StateFlow<String> = _syncRoomCode.asStateFlow()
 

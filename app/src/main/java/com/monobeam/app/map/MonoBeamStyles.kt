@@ -25,8 +25,11 @@ object MonoBeamStyles {
         isOnline: Boolean = isDeviceOnline(context),
         tomTomQuotaOk: Boolean = true,
         topoEnabled: Boolean = false,
-        offlineDemFile: File? = null
+        offlineDemFile: File? = null,
+        languageCode: String = "en"
     ): String {
+        val langBase = languageCode.trim().lowercase().substringBefore("-").ifBlank { "en" }
+        val langKey = "name:$langBase"
         val isDark = theme == MapTheme.DARK_MONO
         val bg = if (isDark) "#000000" else "#F7F7F5"
         val park = if (isDark) "#07090B" else "#EAEAE6"
@@ -258,12 +261,12 @@ object MonoBeamStyles {
           [
             "concat",
             "▲ ",
-            ["coalesce", ["get", "name:en"], ["get", "name"], ""],
+            ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"], ""],
             ["case", ["any", ["has", "name:en"], ["has", "name"]], "\n", ""],
             ["to-string", ["round", ["get", "ele"]]],
             " m"
           ],
-          ["concat", "▲ ", ["coalesce", ["get", "name:en"], ["get", "name"], ""]]
+          ["concat", "▲ ", ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"], ""]]
         ],
         "text-font": ["Noto Sans Regular"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 8, 9.5, 13, 12],
@@ -385,7 +388,7 @@ object MonoBeamStyles {
       "source-layer": "water_name",
       "minzoom": 12,
       "layout": {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11
       },
@@ -415,7 +418,7 @@ object MonoBeamStyles {
       "minzoom": 12,
       "layout": {
         "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 12, 10, 16, 12]
       },
@@ -442,7 +445,7 @@ object MonoBeamStyles {
         ],
         "icon-size": 0.55,
         "icon-anchor": "bottom",
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11,
         "text-anchor": "top",
@@ -459,7 +462,7 @@ object MonoBeamStyles {
       "filter": ["in", "class", "city", "town"],
       "minzoom": 4,
       "layout": {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 4, 10, 12, 15]
       },
@@ -473,7 +476,7 @@ object MonoBeamStyles {
       "filter": ["in", "class", "village", "suburb", "neighbourhood", "hamlet"],
       "minzoom": 12,
       "layout": {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11, 15, 13]
       },

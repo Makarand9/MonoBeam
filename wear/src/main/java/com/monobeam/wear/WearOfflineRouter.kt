@@ -95,13 +95,23 @@ object WearOfflineRouter {
             else rd.listFiles()?.firstOrNull { it.isDirectory && File(it, "properties").exists() } ?: continue
             val res = runCatching {
                 val gh = getOrOpenHopper(gDir)
-                val rsp = gh.route(GHRequest(from.latitude, from.longitude, to.latitude, to.longitude).setProfile(profileName).setLocale(Locale.ENGLISH))
+                val langCode = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("watch_language", "en").orEmpty().ifBlank { "en" }
+                val rsp = gh.route(GHRequest(from.latitude, from.longitude, to.latitude, to.longitude).setProfile(profileName).setLocale(Locale.forLanguageTag(langCode)))
                 if (rsp.hasErrors()) return@runCatching null
                 val best = rsp.best
                 val pl = best.points
                 val pts = ArrayList<LatLng>(pl.size())
                 for (i in 0 until pl.size()) pts.add(LatLng(pl.getLat(i), pl.getLon(i)))
-                if (pts.size >= 3) pts to ((best.time / 1000.0) * etaScale).coerceAtLeast(60.0) else null
+                if (pts.size >= 3) {
+                    val calSec = WearDrivingDynamics.get(context).calibrateRouteDurationSeconds(
+                        rawDistanceMeters = best.distance,
+                        rawDurationSeconds = best.time / 1000.0,
+                        mode = mode,
+                        stepCount = best.instructions.size,
+                        hasLiveTraffic = false
+                    )
+                    pts to calSec
+                } else null
             }.getOrNull()
             if (res != null) return res
         }

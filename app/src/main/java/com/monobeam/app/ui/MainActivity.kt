@@ -154,6 +154,7 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     val mapTheme by app.store.mapTheme.collectAsStateWithLifecycle()
     val liveTraffic by app.store.liveTrafficEnabled.collectAsStateWithLifecycle()
     val tomTomKey by app.store.tomTomApiKey.collectAsStateWithLifecycle()
+    val rootLang by app.store.appLanguage.collectAsStateWithLifecycle()
     var activeTab by remember { mutableIntStateOf(0) }
     LaunchedEffect(syncRoom) {
         SyncRoomManager.startAllTransports(
@@ -165,7 +166,8 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
                     app.navController.startFromSyncHandoff(ev)
                 }
             },
-            onRemoteEnd = { sid -> app.navController.stopFromRemote(sid) }
+            onRemoteEnd = { sid -> app.navController.stopFromRemote(sid) },
+            onRemoteDynamics = { payload -> app.drivingDynamics.mergeSyncJson(payload) }
         )
     }
 
@@ -196,10 +198,10 @@ private fun MonoBeamRoot(app: MonoBeamApp) {
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val tabs = remember {
         listOf(
-            Triple(0, "map", Icons.Default.Map),
-            Triple(1, "offline", Icons.Default.CloudDownload),
-            Triple(2, "saved", Icons.Default.Bookmark),
-            Triple(3, "settings", Icons.Default.Tune)
+            Triple(0, MonoBeamStrings.t(rootLang, "map"), Icons.Default.Map),
+            Triple(1, MonoBeamStrings.t(rootLang, "offline"), Icons.Default.CloudDownload),
+            Triple(2, MonoBeamStrings.t(rootLang, "saved"), Icons.Default.Bookmark),
+            Triple(3, MonoBeamStrings.t(rootLang, "settings"), Icons.Default.Tune)
         )
     }
     var showTimeline by remember { mutableStateOf(false) }
@@ -474,6 +476,7 @@ private fun MapTabScreen(
     val speedWarning by app.store.speedWarningEnabled.collectAsStateWithLifecycle()
     val speedLimitKmh by app.store.speedLimitKmh.collectAsStateWithLifecycle()
     val voiceMode by app.store.voiceMode.collectAsStateWithLifecycle()
+    val appLanguage by app.store.appLanguage.collectAsStateWithLifecycle()
     var mapRef by remember { mutableStateOf<MapLibreMap?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var searchResults by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
@@ -648,9 +651,9 @@ private fun MapTabScreen(
         }
     }
 
-    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk, topoEnabled) {
+    val styleUri = remember(mapTheme, liveTraffic, tomTomKey, isOnline, tomTomQuotaOk, topoEnabled, appLanguage) {
         MonoBeamStyles.buildNormalStyleUri(
-            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk, topoEnabled = topoEnabled, offlineDemFile = app.packManager.activeDemPmtilesFile()
+            context, mapTheme, app.packManager.activePmtilesFile(), tomTomKey, liveTraffic, isOnline, tomTomQuotaOk, topoEnabled = topoEnabled, offlineDemFile = app.packManager.activeDemPmtilesFile(), languageCode = appLanguage
         )
     }
 
@@ -1003,7 +1006,7 @@ private fun MapTabScreen(
                             Spacer(Modifier.width(10.dp))
                             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                 if (searchQuery.isEmpty()) {
-                                    Text("where to?", fontSize = 16.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1)
+                                    Text(MonoBeamStrings.t(appLanguage, "where_to"), fontSize = 16.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f), maxLines = 1)
                                 }
                                 BasicTextField(
                                     value = searchQuery,
@@ -1269,7 +1272,7 @@ private fun MapTabScreen(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                                     if (searchQuery.isEmpty()) {
-                                        Text("where to?", fontSize = 15.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                                        Text(MonoBeamStrings.t(appLanguage, "where_to"), fontSize = 15.sp, fontWeight = FontWeight.Light, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                                     }
                                     BasicTextField(
                                         value = searchQuery,
@@ -1330,7 +1333,7 @@ private fun MapTabScreen(
                                     }
                                 }
                             } else {
-                                listOf(0 to "map", 1 to "offline", 2 to "saved", 3 to "settings").forEach { (idx, title) ->
+                                listOf(0 to MonoBeamStrings.t(appLanguage, "map"), 1 to MonoBeamStrings.t(appLanguage, "offline"), 2 to MonoBeamStrings.t(appLanguage, "saved"), 3 to MonoBeamStrings.t(appLanguage, "settings")).forEach { (idx, title) ->
                                     Text(
                                         title,
                                         fontSize = 18.sp,

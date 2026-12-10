@@ -111,7 +111,21 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         val startOnMap = intent?.getBooleanExtra("open_map", false) == true || WearNavBus.state.value.navigating
 
         setContent {
-            MaterialTheme(typography = WearMetroTypography) {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Color.White,
+                    onPrimary = Color.Black,
+                    secondary = Color(0xFFFFB000),
+                    onSecondary = Color.Black,
+                    background = Color.Black,
+                    onBackground = Color.White,
+                    surface = Color(0xFF14161A),
+                    onSurface = Color.White,
+                    surfaceVariant = Color(0xFF1C2026),
+                    onSurfaceVariant = Color(0xFFB0B6BF)
+                ),
+                typography = WearMetroTypography
+            ) {
                 ProvideTextStyle(TextStyle(fontFamily = WearMetroFontFamily)) {
                     WearMonoBeamRoot(
                         wearAudio = wearAudio,
@@ -188,6 +202,16 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         val prev = locationState.value
         val acc = location.accuracy
         if (location.hasAltitude()) altitudeMetersState.value = location.altitude.toInt()
+        if (WearNavBus.state.value.navigating) {
+            WearDrivingDynamics.get(this).recordLiveSampleAndComputeRemainingSeconds(
+                remainingDistanceMeters = 1000.0,
+                baseRouteSpeedMps = 11.0,
+                currentSpeedMps = if (location.hasSpeed()) location.speed else 0f,
+                currentAltMeters = if (location.hasAltitude()) location.altitude else null,
+                mode = "drive",
+                nowMs = System.currentTimeMillis()
+            )
+        }
         if (prev != null && acc > 45f) return
         val movedM = prev?.distanceTo(raw) ?: 999.0
         val moving = location.hasSpeed() && location.speed >= 1.2f
@@ -223,7 +247,7 @@ private fun WearMonoBeamRoot(
     LaunchedEffect(Unit) {
         val savedRoom = prefs.getString("sync_room_code", "") ?: ""
         if (savedRoom.isNotBlank()) {
-            WearSyncRoom.startPolling(savedRoom) {
+            WearSyncRoom.startPolling(savedRoom, onRemoteDynamics = { WearDrivingDynamics.get(context).mergeSyncJson(it) }) {
                 WearNavBus.state.value = WearNavState()
                 WearNavBus.syncedRoute.value = emptyList()
                 WearOngoingNavService.stop(context)
@@ -376,7 +400,8 @@ private fun WearMonoBeamRoot(
                 val rCodeNav = prefs.getString("sync_room_code", "") ?: ""
                 if (rCodeNav.isNotBlank()) WearSyncRoom.publishStart(rCodeNav, newSid, dest.first, dest.second.latitude, dest.second.longitude)
                 // Chime FIRST, then clean 1.15s pause, then Voice!
-                wearAudio.speakWithChime("All set. Heading to ${dest.first}.", voiceMode, isRouteStart = true)
+                val wl1 = prefs.getString("watch_language", "en") ?: "en"
+                wearAudio.speakWithChime("${WearStrings.t(wl1, "all_set")} ${WearStrings.formatHeadingTo(wl1, dest.first)}", voiceMode, isRouteStart = true)
             } else {
                 watchBannerText = "Nothing found nearby for $query"
             }
@@ -481,7 +506,8 @@ private fun WearMonoBeamRoot(
                             if (rCode.isNotBlank()) WearSyncRoom.publishStart(rCode, newSid, label, dest.latitude, dest.longitude)
                             watchBannerText = label
                             screen = WatchScreen.MAP
-                            wearAudio.speakWithChime("All set. Heading to $label.", voiceMode, isRouteStart = true)
+                            val wl2 = prefs.getString("watch_language", "en") ?: "en"
+                            wearAudio.speakWithChime("${WearStrings.t(wl2, "all_set")} ${WearStrings.formatHeadingTo(wl2, label)}", voiceMode, isRouteStart = true)
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -638,7 +664,8 @@ private fun WearMonoBeamRoot(
                                         if (rCodeRp.isNotBlank()) WearSyncRoom.publishStart(rCodeRp, newSid, rp.first, rp.second.latitude, rp.second.longitude)
                                         watchBannerText = rp.first
                                         screen = WatchScreen.MAP
-                                        wearAudio.speakWithChime("All set. Heading to ${rp.first}.", voiceMode, isRouteStart = true)
+                                        val wl3 = prefs.getString("watch_language", "en") ?: "en"
+                                        wearAudio.speakWithChime("${WearStrings.t(wl3, "all_set")} ${WearStrings.formatHeadingTo(wl3, rp.first)}", voiceMode, isRouteStart = true)
                                     }
                                 },
                                 shape = RoundedCornerShape(18.dp),
@@ -699,7 +726,7 @@ private fun WearMonoBeamRoot(
 
                     // Offline maps & Settings pills
                     HubActionRow(Icons.Default.CloudOff, "Offline maps") { screen = WatchScreen.OFFLINE }
-                    HubActionRow(Icons.Default.Settings, "Settings") { screen = WatchScreen.SETTINGS }
+                    HubActionRow(Icons.Default.Settings, WearStrings.t(prefs.getString("watch_language", "en") ?: "en", "settings")) { screen = WatchScreen.SETTINGS }
                 }
             }
 
@@ -778,7 +805,7 @@ private fun WearMonoBeamRoot(
                                         Icon(Icons.Default.Close, "Pause", tint = Color.White, modifier = Modifier.size(16.dp))
                                     }
                                 }
-                                LinearProgressIndicator(progress = { dlState.progress }, modifier = Modifier.fillMaxWidth())
+                                LinearProgressIndicator(progress = { dlState.progress }, color = Color(0xFFFFB000), trackColor = Color(0xFF262A30), modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -975,7 +1002,7 @@ private fun WearMonoBeamRoot(
                         IconButton(onClick = { screen = WatchScreen.HUB }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier.size(18.dp))
                         }
-                        Text("settings", color = Color.White, fontWeight = FontWeight.Light, fontSize = 22.sp)
+                        Text(WearStrings.t(prefs.getString("watch_language", "en") ?: "en", "settings"), color = Color.White, fontWeight = FontWeight.Light, fontSize = 22.sp)
                     }
 
                     HubActionRow(
@@ -990,7 +1017,8 @@ private fun WearMonoBeamRoot(
                     if (nav.navigating) HubActionRow(Icons.Default.VolumeUp, voiceLabel) {
                         voiceMode = (voiceMode + 1) % 3
                         prefs.edit().putInt("watch_voice_mode", voiceMode).apply()
-                        wearAudio.speakWithChime("MonoBeam is ready.", voiceMode, isRouteStart = true)
+                        val wl4 = prefs.getString("watch_language", "en") ?: "en"
+                        wearAudio.speakWithChime(WearStrings.t(wl4, "ready"), voiceMode, isRouteStart = true)
                     }
 
                     HubActionRow(Icons.Default.Contrast, "Theme: ${if (mapMode == WatchMapMode.LIGHT) "Light" else "Dark"}") {
@@ -1018,6 +1046,61 @@ private fun WearMonoBeamRoot(
                     ) {
                         useMiles = !useMiles
                         prefs.edit().putBoolean("use_miles", useMiles).apply()
+                    }
+
+                    var watchLang by remember { mutableStateOf(prefs.getString("watch_language", "en") ?: "en") }
+                    var showLangList by remember { mutableStateOf(false) }
+                    val curLangOpt = WearDrivingDynamics.WORLD_LANGUAGES.firstOrNull { it.code == watchLang }
+                        ?: WearDrivingDynamics.WORLD_LANGUAGES.first()
+                    HubActionRow(
+                        Icons.Default.Language,
+                        "Lang: ${curLangOpt.nativeLabel}"
+                    ) { showLangList = !showLangList }
+                    if (showLangList) {
+                        WearDrivingDynamics.WORLD_LANGUAGES.forEach { opt ->
+                            val isSel = opt.code == watchLang
+                            Surface(
+                                onClick = {
+                                    watchLang = opt.code
+                                    prefs.edit().putString("watch_language", opt.code).apply()
+                                    showLangList = false
+                                },
+                                shape = RoundedCornerShape(4.dp),
+                                color = if (isSel) Color(0xFF2B220E) else Color(0xFF141619),
+                                modifier = Modifier.fillMaxWidth().height(34.dp)
+                            ) {
+                                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        "${opt.nativeLabel} (${opt.englishName})",
+                                        color = if (isSel) Color(0xFFFFB000) else Color.White,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // DRIVING DYNAMICS (Quiet read-only telemetry — separate from Timeline)
+                    val dyn by WearDrivingDynamics.get(context).snapshot.collectAsState()
+                    val carDay = (dyn.carDayHwy + dyn.carDayCity) / 2.0
+                    val bikeDay = (dyn.bikeDayHwy + dyn.bikeDayCity) / 2.0
+                    val stopPct = (dyn.stopRatio * 100.0).toInt()
+                    Spacer(Modifier.height(4.dp))
+                    Text(WearStrings.t(watchLang, "driving_dynamics"), color = Color(0xFFFFB000), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        String.format(java.util.Locale.US, "Car %.2fx · Bike %.2fx · Stops %d%%", carDay, bikeDay, stopPct),
+                        color = Color(0xFFB8C0CC),
+                        fontSize = 10.sp
+                    )
+                    Text(
+                        "Climbed ▲ ${dyn.totalElevationGainM} m · ${dyn.completedTrips} trips",
+                        color = Color(0xFF8A929E),
+                        fontSize = 10.sp
+                    )
+                    HubActionRow(Icons.Default.Refresh, WearStrings.t(watchLang, "reset_dynamics")) {
+                        WearDrivingDynamics.get(context).reset()
                     }
                 }
             }
@@ -1579,7 +1662,11 @@ private fun WatchMapScreen(
                             WearOngoingNavService.stop(context)
                             WearNavBus.sendEndNavToPhone(context, sid)
                             val rCode = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("sync_room_code", "") ?: ""
-                            if (rCode.isNotBlank()) WearSyncRoom.publishEnd(rCode, sid)
+                            if (rCode.isNotBlank()) {
+                                WearSyncRoom.publishEnd(rCode, sid)
+                                WearDrivingDynamics.get(context).finishTripTelemetry(180.0)
+                                WearSyncRoom.publishDynamics(rCode, WearDrivingDynamics.get(context).exportSyncJson())
+                            }
                             navViewMode = 0
                             onCloseToHub()
                         },
@@ -1746,12 +1833,56 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     val ttKey = WearNavBus.tomTomKey.value.ifBlank {
         context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE).getString("tomtom_api_key", "").orEmpty().trim()
     }
+    val langBase = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
+        .getString("watch_language", "en").orEmpty().trim().lowercase().substringBefore("-").ifBlank { "en" }
+    val langKey = "name:$langBase"
+    val trafficSlow = if (mode == WatchMapMode.LIGHT) "#B87A14" else "#C8922E"
+    val trafficJam = if (mode == WatchMapMode.LIGHT) "#D98200" else "#FFB000"
     val trafficSourceBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
-        ",\n    \"tomtom-traffic\": { \"type\": \"raster\", \"tiles\": [\"https://api.tomtom.com/traffic/map/4/tile/flow/relative-delay/{z}/{x}/{y}.png?key=$ttKey\"], \"tileSize\": 256 }"
+        ",\n    \"tomtom_traffic\": { \"type\": \"vector\", \"tiles\": [\"https://api.tomtom.com/traffic/map/4/tile/flow/relative/{z}/{x}/{y}.pbf?key=$ttKey\"], \"minzoom\": 6, \"maxzoom\": 18 }"
     } else ""
     val trafficLayerBlock = if (ttKey.isNotEmpty() && mode != WatchMapMode.OLED) {
-        ",\n    { \"id\": \"watch-traffic\", \"type\": \"raster\", \"source\": \"tomtom-traffic\", \"paint\": { \"raster-opacity\": 0.82, \"raster-hue-rotate\": 28, \"raster-saturation\": 0.45 } }"
-    } else "" 
+        ",\n    { \"id\": \"watch-traffic-amber\", \"type\": \"line\", \"source\": \"tomtom_traffic\", \"source-layer\": \"Traffic flow\", \"filter\": [\"<\", [\"get\", \"traffic_level\"], 0.72], \"layout\": { \"line-cap\": \"round\", \"line-join\": \"round\" }, \"paint\": { \"line-color\": [\"case\", [\"<\", [\"get\", \"traffic_level\"], 0.42], \"$trafficJam\", \"$trafficSlow\"], \"line-width\": [\"interpolate\", [\"linear\"], [\"zoom\"], 9, 2.0, 14, 4.2, 18, 7.0], \"line-opacity\": 0.90 } }"
+    } else ""
+
+    val peaksLayerBlock = if (topoOn) {
+        """,
+    {
+      "id": "watch-peaks",
+      "type": "symbol",
+      "source": "openmaptiles",
+      "source-layer": "mountain_peak",
+      "minzoom": 8,
+      "layout": {
+        "text-field": ["case", ["has", "ele"], ["concat", "▲ ", ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"], ""], " ", ["to-string", ["round", ["get", "ele"]]], " m"], ["concat", "▲ ", ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"], ""]]],
+        "text-font": ["Noto Sans Regular"],
+        "text-size": 10,
+        "text-optional": true
+      },
+      "paint": { "text-color": "$textCol", "text-halo-color": "$haloCol", "text-halo-width": 1.2 }
+    }"""
+    } else ""
+
+    val demProp = if (localDem != null) "\"url\": \"pmtiles://file://${localDem.absolutePath}\"" else "\"tiles\": [\"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png\"]"
+    val demSourceBlock = if (topoOn) {
+        """,
+    "monobeam-dem": {
+      "type": "raster-dem",
+      $demProp,
+      "tileSize": 256,
+      "encoding": "terrarium",
+      "maxzoom": 13
+    }"""
+    } else ""
+
+    val sh = if (mode == WatchMapMode.LIGHT) "#7C7C7C" else "#000000"
+    val hi = if (mode == WatchMapMode.LIGHT) "#FFFFFF" else "#666666"
+    val ac = if (mode == WatchMapMode.LIGHT) "#BDBDBD" else "#2A2A2A"
+    val ex = if (mode == WatchMapMode.LIGHT) "0.62" else "0.72"
+    val hillshadeLayerBlock = if (topoOn) {
+        """
+    { "id": "watch-hillshade", "type": "hillshade", "source": "monobeam-dem", "paint": { "hillshade-shadow-color": "$sh", "hillshade-highlight-color": "$hi", "hillshade-accent-color": "$ac", "hillshade-exaggeration": $ex } },"""
+    } else ""
 
     val labelsBlock = if (mode != WatchMapMode.OLED) {
         """,
@@ -1763,19 +1894,19 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
       "minzoom": 13,
       "layout": {
         "symbol-placement": "line",
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 10
       },
       "paint": { "text-color": "$textCol", "text-halo-color": "$haloCol", "text-halo-width": 1.2 }
-    }${if (topoOn) ",\n    {\n      \"id\": \"watch-peaks\",\n      \"type\": \"symbol\",\n      \"source\": \"openmaptiles\",\n      \"source-layer\": \"mountain_peak\",\n      \"minzoom\": 8,\n      \"layout\": {\n        \"text-field\": [\"case\", [\"has\", \"ele\"], [\"concat\", \"▲ \", [\"coalesce\", [\"get\", \"name:en\"], [\"get\", \"name\"], \"\"], \" \", [\"to-string\", [\"round\", [\"get\", \"ele\"]]], \" m\"], [\"concat\", \"▲ \", [\"coalesce\", [\"get\", \"name:en\"], [\"get\", \"name\"], \"\"]]],\n        \"text-font\": [\"Noto Sans Regular\"],\n        \"text-size\": 10,\n        \"text-optional\": true\n      },\n      \"paint\": { \"text-color\": \"$textCol\", \"text-halo-color\": \"$haloCol\", \"text-halo-width\": 1.2 }\n    }" else ""},
+    }$peaksLayerBlock,
     {
       "id": "watch-place-labels",
       "type": "symbol",
       "source": "openmaptiles",
       "source-layer": "place",
       "layout": {
-        "text-field": ["coalesce", ["get", "name:en"], ["get", "name"]],
+        "text-field": ["coalesce", ["get", "$langKey"], ["get", "name:en"], ["get", "name"]],
         "text-font": ["Noto Sans Regular"],
         "text-size": 11
       },
@@ -1791,20 +1922,11 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
     "openmaptiles": {
       "type": "vector",
       $vectorSource
-    }$trafficSourceBlock${if (topoOn) {
-        val demProp = if (localDem != null) "\"url\": \"pmtiles://file://${localDem.absolutePath}\"" else "\"tiles\": [\"https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png\"]"
-        ",\n    \"monobeam-dem\": {\n      \"type\": \"raster-dem\",\n      $demProp,\n      \"tileSize\": 256,\n      \"encoding\": \"terrarium\",\n      \"maxzoom\": 13\n    }"
-    } else ""}
+    }$trafficSourceBlock$demSourceBlock
   },
   "glyphs": "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
   "layers": [
-    { "id": "bg", "type": "background", "paint": { "background-color": "$bg" } },${if (topoOn) {
-        val sh = if (mode == WatchMapMode.LIGHT) "#7C7C7C" else "#000000"
-        val hi = if (mode == WatchMapMode.LIGHT) "#FFFFFF" else "#666666"
-        val ac = if (mode == WatchMapMode.LIGHT) "#BDBDBD" else "#2A2A2A"
-        val ex = if (mode == WatchMapMode.LIGHT) "0.62" else "0.72"
-        "\n    { \"id\": \"watch-hillshade\", \"type\": \"hillshade\", \"source\": \"monobeam-dem\", \"paint\": { \"hillshade-shadow-color\": \"$sh\", \"hillshade-highlight-color\": \"$hi\", \"hillshade-accent-color\": \"$ac\", \"hillshade-exaggeration\": $ex } },"
-    } else ""}
+    { "id": "bg", "type": "background", "paint": { "background-color": "$bg" } },$hillshadeLayerBlock
     { "id": "water", "type": "fill", "source": "openmaptiles", "source-layer": "water", "paint": { "fill-color": "$water" } },
     {
       "id": "watch-roads-minor",
@@ -1826,7 +1948,7 @@ private fun buildWatchStyleUri(context: Context, mode: WatchMapMode): String {
 }
     """.trimIndent()
     val topoTag = if (topoOn) "topo" else "flat"
-    val f = File(context.cacheDir, "monobeam_watch_${mode.name.lowercase()}_${topoTag}.json")
+    val f = File(context.cacheDir, "monobeam_watch_${mode.name.lowercase()}_${topoTag}_${langBase}.json")
     f.writeText(json)
     return "file://${f.absolutePath}"
 }
@@ -1983,10 +2105,17 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
     val fallbackSpd = if (m == "walk") 1.4 else if (m == "bike") 10.0 else 11.0
     if (tomTomKey.isNotBlank()) {
         val tt = runCatching {
-            val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=$ttMode&traffic=true&key=$tomTomKey"
-            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.26").build()).execute().use { it.body?.string().orEmpty() }
+            val langCode = context?.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)?.getString("watch_language", "en").orEmpty().ifBlank { "en" }
+            val ttLang = WearDrivingDynamics.toTomTomLanguage(langCode)
+            val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.latitude},${from.longitude}:${to.latitude},${to.longitude}/json?travelMode=$ttMode&traffic=true&language=$ttLang&key=$tomTomKey"
+            val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.35").build()).execute().use { it.body?.string().orEmpty() }
             val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
-            val durSec = r0.getJSONObject("summary").optDouble("travelTimeInSeconds", 0.0)
+            val summary = r0.getJSONObject("summary")
+            val distM = summary.optDouble("lengthInMeters", from.distanceTo(to))
+            val rawDurSec = summary.optDouble("travelTimeInSeconds", 0.0)
+            val durSec = if (context != null && rawDurSec > 0.0) {
+                WearDrivingDynamics.get(context).calibrateRouteDurationSeconds(distM, rawDurSec, m, 6, hasLiveTraffic = true)
+            } else rawDurSec
             val ptsArr = r0.getJSONArray("legs").getJSONObject(0).getJSONArray("points")
             val pts = ArrayList<LatLng>(ptsArr.length())
             for (i in 0 until ptsArr.length()) {
@@ -2001,8 +2130,11 @@ private suspend fun routeOnWatchWithEta(client: OkHttpClient, from: LatLng, to: 
         val url = "https://router.project-osrm.org/route/v1/$osrmProfile/${from.longitude},${from.latitude};${to.longitude},${to.latitude}?overview=full&geometries=geojson"
         val body = client.newCall(Request.Builder().url(url).header("User-Agent", "MonoBeam-Wear/11.26").build()).execute().use { it.body?.string().orEmpty() }
         val r0 = JSONObject(body).getJSONArray("routes").getJSONObject(0)
-        val rawDur = r0.optDouble("duration", (from.distanceTo(to) / fallbackSpd).coerceAtLeast(60.0))
-        val durSec = if (m == "bike") rawDur * 1.15 else rawDur
+        val distM = r0.optDouble("distance", from.distanceTo(to))
+        val rawDur = r0.optDouble("duration", (distM / fallbackSpd).coerceAtLeast(60.0))
+        val durSec = if (context != null) {
+            WearDrivingDynamics.get(context).calibrateRouteDurationSeconds(distM, rawDur, m, 8, hasLiveTraffic = false)
+        } else if (m == "bike") rawDur * 1.15 else rawDur
         val coords = r0.getJSONObject("geometry").getJSONArray("coordinates")
         val pts = ArrayList<LatLng>(coords.length())
         for (i in 0 until coords.length()) {

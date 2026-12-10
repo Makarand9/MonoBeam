@@ -49,13 +49,23 @@ class WearAudio(private val context: Context) : TextToSpeech.OnInitListener {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
             )
-            tts?.language = Locale.getDefault()
+            applySelectedLocale()
             tts?.setSpeechRate(0.96f)
             ttsReady = true
         } else if (!triedFallback) {
             triedFallback = true
             runCatching { tts?.shutdown() }
             tts = TextToSpeech(context, this)
+        }
+    }
+
+
+    private fun applySelectedLocale() {
+        val code = context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
+            .getString("watch_language", "en").orEmpty().ifBlank { "en" }
+        val res = tts?.setLanguage(Locale.forLanguageTag(code))
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            tts?.language = Locale.getDefault()
         }
     }
 
@@ -74,6 +84,7 @@ class WearAudio(private val context: Context) : TextToSpeech.OnInitListener {
         pendingJob = scope.launch {
             delay(1150L)
             if (ttsReady) {
+                applySelectedLocale()
                 tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "wmb_${System.currentTimeMillis()}")
             }
         }
