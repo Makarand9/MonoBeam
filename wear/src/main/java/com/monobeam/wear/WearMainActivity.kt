@@ -87,6 +87,13 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.expressions.Expression
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.layout.ContentScale
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -109,11 +116,19 @@ class WearMainActivity : ComponentActivity(), LocationListener {
     private val altitudeMetersState = mutableStateOf<Int?>(null)
     private val isAmbientState = mutableStateOf(false)
     private val ambientTickState = mutableIntStateOf(0)
+    private val ambientMapSnapState = mutableStateOf<android.graphics.Bitmap?>(null)
     private lateinit var locationManager: LocationManager
     private lateinit var wearAudio: WearAudio
 
     private val ambientCallback = object : AmbientLifecycleObserver.AmbientLifecycleCallback {
         override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) {
+            if (WearNavBus.state.value.navigating) {
+                runCatching {
+                    activeMap?.snapshot { bmp ->
+                        ambientMapSnapState.value = bmp
+                    }
+                }
+            }
             isAmbientState.value = true
         }
         override fun onUpdateAmbient() {
@@ -121,6 +136,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         }
         override fun onExitAmbient() {
             isAmbientState.value = false
+            ambientMapSnapState.value = null
         }
     }
 
@@ -157,6 +173,7 @@ class WearMainActivity : ComponentActivity(), LocationListener {
                         currentAltitudeMeters = altitudeMetersState.value,
                         isAmbient = isAmbientState.value,
                         ambientTick = ambientTickState.intValue,
+                        ambientMapSnap = ambientMapSnapState.value,
                         onMapReady = { m -> activeMap = m },
                         onRequestGps = { requestWatchLocation() }
                     )
@@ -261,6 +278,7 @@ private fun WearMonoBeamRoot(
     currentAltitudeMeters: Int? = null,
     isAmbient: Boolean = false,
     ambientTick: Int = 0,
+    ambientMapSnap: android.graphics.Bitmap? = null,
     onMapReady: (MapLibreMap?) -> Unit,
     onRequestGps: () -> Unit
 ) {
@@ -464,7 +482,8 @@ private fun WearMonoBeamRoot(
             nav = nav,
             routePts = watchRoutePts,
             currentLatLng = currentLatLng,
-            ambientTick = ambientTick
+            ambientTick = ambientTick,
+            ambientMapSnap = ambientMapSnap
         )
         return
     }
@@ -1397,13 +1416,27 @@ private fun WatchMapScreen(
                             )
                         )
                     }
+                    style.addImage("w-nav-puck", createWearNavPuckBitmap(mode == WatchMapMode.LIGHT))
                     if (style.getLayer("w-me-layer") == null) {
                         style.addLayer(
                             CircleLayer("w-me-layer", "w-me-src").withProperties(
                                 PropertyFactory.circleColor(routeColor),
                                 PropertyFactory.circleRadius(6.5f),
                                 PropertyFactory.circleStrokeColor(if (mode == WatchMapMode.LIGHT) "#FFFFFF" else "#000000"),
-                                PropertyFactory.circleStrokeWidth(2.5f)
+                                PropertyFactory.circleStrokeWidth(2.5f),
+                                PropertyFactory.visibility(if (nav.navigating) Property.NONE else Property.VISIBLE)
+                            )
+                        )
+                    }
+                    if (style.getLayer("w-me-arrow") == null) {
+                        style.addLayer(
+                            SymbolLayer("w-me-arrow", "w-me-src").withProperties(
+                                PropertyFactory.iconImage("w-nav-puck"),
+                                PropertyFactory.iconAllowOverlap(true),
+                                PropertyFactory.iconIgnorePlacement(true),
+                                PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                                PropertyFactory.iconRotate(Expression.get("bearing")),
+                                PropertyFactory.visibility(if (nav.navigating) Property.VISIBLE else Property.NONE)
                             )
                         )
                     }
@@ -1413,22 +1446,28 @@ private fun WatchMapScreen(
                         )
                     }
                     currentLatLng?.let { loc ->
-                        style.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(
-                            Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
-                        )
+                        val wf = Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
+                        wf.addNumberProperty("bearing", computeWearNavBearing(loc, routePts))
+                        style.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(wf)
                     }
                 }
             }
         }
     }
 
-    LaunchedEffect(currentLatLng, mapRef) {
+    LaunchedEffect(currentLatLng, routePts, nav.navigating, mapRef) {
         val m = mapRef ?: return@LaunchedEffect
-        val loc = currentLatLng ?: return@LaunchedEffect
         runCatching {
-            m.style?.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(
-                Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
-            )
+            m.style?.let { st ->
+                st.getLayer("w-me-layer")?.setProperties(PropertyFactory.visibility(if (nav.navigating) Property.NONE else Property.VISIBLE))
+                st.getLayer("w-me-arrow")?.setProperties(PropertyFactory.visibility(if (nav.navigating) Property.VISIBLE else Property.NONE))
+                val loc = currentLatLng ?: routePts.firstOrNull()
+                if (loc != null) {
+                    val wf = Feature.fromGeometry(Point.fromLngLat(loc.longitude, loc.latitude))
+                    wf.addNumberProperty("bearing", computeWearNavBearing(loc, routePts))
+                    st.getSourceAs<GeoJsonSource>("w-me-src")?.setGeoJson(wf)
+                }
+            }
         }
     }
 
@@ -2307,7 +2346,8 @@ private fun WearAmbientOledRouteScreen(
     nav: WearNavState,
     routePts: List<LatLng>,
     currentLatLng: LatLng?,
-    ambientTick: Int
+    ambientTick: Int,
+    ambientMapSnap: android.graphics.Bitmap? = null
 ) {
     // 8-point +/-2px AMOLED burn-in pixel shift updated on each 60-second ambient tick
     val shiftOffsets = listOf(0 to 0, 2 to 0, 2 to 2, 0 to 2, -2 to 2, -2 to 0, -2 to -2, 0 to -2)
@@ -2329,6 +2369,21 @@ private fun WearAmbientOledRouteScreen(
             .fillMaxSize()
             .background(Color.Black)
     ) {
+        // Optional 1-frame static monochrome surrounding street snapshot captured once on onEnterAmbient (0 continuous GPU!)
+        if (ambientMapSnap != null) {
+            val monoMatrix = remember { ColorMatrix().apply { setToSaturation(0f) } }
+            Image(
+                bitmap = ambientMapSnap.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                colorFilter = ColorFilter.colorMatrix(monoMatrix),
+                alpha = 0.24f,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .offset { IntOffset(dx, dy) }
+            )
+        }
+
         // 1 Hz Zero-OpenGL / Zero-GPU-tile-decoding 2D Compose Canvas matching Wear OS OLED Power-Saving Mode!
         // Expanded middle route viewport cleanly clipped between top and bottom curved bezel arcs!
         androidx.compose.foundation.Canvas(
@@ -2414,17 +2469,19 @@ private fun WearAmbientOledRouteScreen(
                     )
                 }
 
-                // Crisp pure #FFFFFF white live position dot matching Wear OS OLED Power-Saving Mode!
-                drawCircle(
-                    color = Color.Black,
-                    radius = 9.dp.toPx(),
-                    center = Offset(cx, cy)
-                )
-                drawCircle(
-                    color = Color.White,
-                    radius = 6.5.dp.toPx(),
-                    center = Offset(cx, cy)
-                )
+                // Crisp directional navigation arrow inside dark circular puck with white ring (matches Android & W10M!)
+                val puckR = 11.5.dp.toPx()
+                drawCircle(color = Color(0xFF141414), radius = puckR, center = Offset(cx, cy))
+                drawCircle(color = Color.White, radius = puckR, center = Offset(cx, cy), style = Stroke(width = 1.6.dp.toPx()))
+                val arrowR = 6.8.dp.toPx()
+                val chevron = Path().apply {
+                    moveTo(cx, cy - arrowR * 1.15f)
+                    lineTo(cx + arrowR * 0.85f, cy + arrowR * 0.85f)
+                    lineTo(cx, cy + arrowR * 0.42f)
+                    lineTo(cx - arrowR * 0.85f, cy + arrowR * 0.85f)
+                    close()
+                }
+                drawPath(path = chevron, color = Color.White)
             }
         }
 
@@ -2481,4 +2538,60 @@ private fun WearCurvedBottomArc(text: String, solidBlack: Boolean = false) {
         drawContext.canvas.nativeCanvas.drawPath(path, bgPaint)
         drawContext.canvas.nativeCanvas.drawTextOnPath(label, path, 0f, textPaint.textSize * 0.34f, textPaint)
     }
+}
+
+
+private fun computeWearNavBearing(loc: LatLng, routePts: List<LatLng>): Float {
+    if (routePts.size >= 2) {
+        var nearestIdx = 0
+        var bestD2 = Double.MAX_VALUE
+        for (i in routePts.indices) {
+            val dLat = routePts[i].latitude - loc.latitude
+            val dLon = routePts[i].longitude - loc.longitude
+            val d2 = dLat * dLat + dLon * dLon
+            if (d2 < bestD2) { bestD2 = d2; nearestIdx = i }
+        }
+        val nextIdx = (nearestIdx + 1).coerceAtMost(routePts.lastIndex)
+        val a = routePts[nearestIdx]
+        val b = routePts[nextIdx]
+        val dLon = Math.toRadians(b.longitude - a.longitude)
+        val lat1 = Math.toRadians(a.latitude)
+        val lat2 = Math.toRadians(b.latitude)
+        val y = kotlin.math.sin(dLon) * kotlin.math.cos(lat2)
+        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) - kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
+        return ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
+    }
+    return 0f
+}
+
+private fun createWearNavPuckBitmap(isLight: Boolean): android.graphics.Bitmap {
+    val size = 56
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = size * 0.5f
+    val cy = size * 0.5f
+    val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isLight) android.graphics.Color.parseColor("#111316") else android.graphics.Color.parseColor("#141414")
+        style = android.graphics.Paint.Style.FILL
+    }
+    val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 3.5f
+    }
+    c.drawCircle(cx, cy, size * 0.40f, bgPaint)
+    c.drawCircle(cx, cy, size * 0.40f, ringPaint)
+    val arrow = android.graphics.Path().apply {
+        moveTo(cx, cy - size * 0.24f)
+        lineTo(cx + size * 0.18f, cy + size * 0.18f)
+        lineTo(cx, cy + size * 0.08f)
+        lineTo(cx - size * 0.18f, cy + size * 0.18f)
+        close()
+    }
+    val arrowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.FILL
+    }
+    c.drawPath(arrow, arrowPaint)
+    return bmp
 }

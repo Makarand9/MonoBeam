@@ -92,6 +92,8 @@ import android.speech.RecognizerIntent
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -690,20 +692,32 @@ private fun MapTabScreen(
                     PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND)
                 )
             )
+            style.addImage("mb-nav-puck", createAndroidNavPuckBitmap(mapTheme == MapTheme.DARK_MONO))
             style.addLayer(
                 CircleLayer("mb-me-layer", "mb-me-src").withProperties(
                     PropertyFactory.circleColor(routeHex),
                     PropertyFactory.circleRadius(8.5f),
                     PropertyFactory.circleStrokeColor(if (mapTheme == MapTheme.DARK_MONO) "#000000" else "#FFFFFF"),
-                    PropertyFactory.circleStrokeWidth(3.0f)
+                    PropertyFactory.circleStrokeWidth(3.0f),
+                    PropertyFactory.visibility(if (state.navigating) Property.NONE else Property.VISIBLE)
+                )
+            )
+            style.addLayer(
+                SymbolLayer("mb-me-arrow", "mb-me-src").withProperties(
+                    PropertyFactory.iconImage("mb-nav-puck"),
+                    PropertyFactory.iconAllowOverlap(true),
+                    PropertyFactory.iconIgnorePlacement(true),
+                    PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+                    PropertyFactory.iconRotate(Expression.get("bearing")),
+                    PropertyFactory.visibility(if (state.navigating) Property.VISIBLE else Property.NONE)
                 )
             )
             // Populate live location pointer & active route immediately on style ready so puck is NEVER missing
             val curLoc = state.currentLocation
             if (curLoc != null) {
-                style.getSourceAs<GeoJsonSource>("mb-me-src")?.setGeoJson(
-                    Feature.fromGeometry(Point.fromLngLat(curLoc.lon, curLoc.lat))
-                )
+                val initFeat = Feature.fromGeometry(Point.fromLngLat(curLoc.lon, curLoc.lat))
+                initFeat.addNumberProperty("bearing", computeAndroidNavBearing(curLoc, state.route?.points.orEmpty(), state.headingDegrees))
+                style.getSourceAs<GeoJsonSource>("mb-me-src")?.setGeoJson(initFeat)
             }
             val curPts = state.route?.points.orEmpty()
             if (curPts.size >= 2) {
@@ -768,10 +782,14 @@ private fun MapTabScreen(
     LaunchedEffect(state.currentLocation, state.route, state.navigating, mapRef) {
         val m = mapRef ?: return@LaunchedEffect
         val loc = state.currentLocation
+        m.style?.let { st ->
+            st.getLayer("mb-me-layer")?.setProperties(PropertyFactory.visibility(if (state.navigating) Property.NONE else Property.VISIBLE))
+            st.getLayer("mb-me-arrow")?.setProperties(PropertyFactory.visibility(if (state.navigating) Property.VISIBLE else Property.NONE))
+        }
         if (loc != null) {
-            m.style?.getSourceAs<GeoJsonSource>("mb-me-src")?.setGeoJson(
-                Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat))
-            )
+            val meFeat = Feature.fromGeometry(Point.fromLngLat(loc.lon, loc.lat))
+            meFeat.addNumberProperty("bearing", computeAndroidNavBearing(loc, state.route?.points.orEmpty(), state.headingDegrees))
+            m.style?.getSourceAs<GeoJsonSource>("mb-me-src")?.setGeoJson(meFeat)
             if (state.navigating) {
                 val nowMs = System.currentTimeMillis()
                 val userRecentlyPanned = (nowMs - lastUserMapGestureMs) < 30_000L
@@ -2099,4 +2117,61 @@ private fun MetroVerticalDots(onClick: () -> Unit) {
             )
         }
     }
+}
+
+
+private fun computeAndroidNavBearing(loc: LatLon, routePts: List<LatLon>, headingDeg: Float): Float {
+    if (headingDeg != 0f) return headingDeg
+    if (routePts.size >= 2) {
+        var nearestIdx = 0
+        var bestD2 = Double.MAX_VALUE
+        for (i in routePts.indices) {
+            val dLat = routePts[i].lat - loc.lat
+            val dLon = routePts[i].lon - loc.lon
+            val d2 = dLat * dLat + dLon * dLon
+            if (d2 < bestD2) { bestD2 = d2; nearestIdx = i }
+        }
+        val nextIdx = (nearestIdx + 1).coerceAtMost(routePts.lastIndex)
+        val a = routePts[nearestIdx]
+        val b = routePts[nextIdx]
+        val dLon = Math.toRadians(b.lon - a.lon)
+        val lat1 = Math.toRadians(a.lat)
+        val lat2 = Math.toRadians(b.lat)
+        val y = kotlin.math.sin(dLon) * kotlin.math.cos(lat2)
+        val x = kotlin.math.cos(lat1) * kotlin.math.sin(lat2) - kotlin.math.sin(lat1) * kotlin.math.cos(lat2) * kotlin.math.cos(dLon)
+        return ((Math.toDegrees(kotlin.math.atan2(y, x)) + 360.0) % 360.0).toFloat()
+    }
+    return 0f
+}
+
+private fun createAndroidNavPuckBitmap(isDark: Boolean): android.graphics.Bitmap {
+    val size = 72
+    val bmp = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = size * 0.5f
+    val cy = size * 0.5f
+    val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = if (isDark) android.graphics.Color.parseColor("#16181D") else android.graphics.Color.parseColor("#111316")
+        style = android.graphics.Paint.Style.FILL
+    }
+    val ringPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 4.2f
+    }
+    c.drawCircle(cx, cy, size * 0.40f, bgPaint)
+    c.drawCircle(cx, cy, size * 0.40f, ringPaint)
+    val arrow = android.graphics.Path().apply {
+        moveTo(cx, cy - size * 0.24f)
+        lineTo(cx + size * 0.18f, cy + size * 0.18f)
+        lineTo(cx, cy + size * 0.08f)
+        lineTo(cx - size * 0.18f, cy + size * 0.18f)
+        close()
+    }
+    val arrowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.FILL
+    }
+    c.drawPath(arrow, arrowPaint)
+    return bmp
 }
