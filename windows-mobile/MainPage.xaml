@@ -10,41 +10,42 @@
 
         <!-- TAB 0: FULL MONOCHROME MAP -->
         <Grid x:Name="MapTab" Visibility="Visible">
-            <Grid x:Name="NativeMapHost" Background="#111316"
-                  RenderTransformOrigin="0.5,0.5"
-                  ManipulationMode="TranslateX,TranslateY,Scale"
-                  ManipulationDelta="NativeMap_ManipulationDelta"
-                  DoubleTapped="NativeMap_DoubleTapped"
-                  Holding="NativeMap_Holding"
-                  RightTapped="NativeMap_RightTapped"
-                  SizeChanged="NativeMap_SizeChanged">
-                <Grid.RenderTransform>
-                    <RotateTransform x:Name="MapCompassTransform" Angle="0" />
-                </Grid.RenderTransform>
-                <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
-                <Canvas x:Name="TopoLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" Visibility="Collapsed" />
-            <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
-                <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
-                <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
-                    <Polyline x:Name="NativeRouteCasing" Stroke="#E0000000" StrokeThickness="8.5"
-                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                    <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.6"
-                              StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                    <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
-                    <Grid x:Name="NativeNavPuck" Width="28" Height="28" Visibility="Collapsed">
-                        <Ellipse Width="26" Height="26" Fill="#141414" Stroke="White" StrokeThickness="2" />
-                        <Polygon Points="14,5 21,21 14,17 7,21" Fill="White">
-                            <Polygon.RenderTransform>
-                                <RotateTransform x:Name="NativeNavPuckRotate" CenterX="14" CenterY="14" Angle="0" />
-                            </Polygon.RenderTransform>
-                        </Polygon>
+            <Grid x:Name="MapPerspectiveContainer">
+                <Grid x:Name="MapPerspectiveHost">
+                    <Grid x:Name="NativeMapHost" Background="#111316"
+                          RenderTransformOrigin="0.5,0.5"
+                          ManipulationMode="TranslateX,TranslateY,Scale"
+                          ManipulationDelta="NativeMap_ManipulationDelta"
+                          DoubleTapped="NativeMap_DoubleTapped"
+                          Holding="NativeMap_Holding"
+                          RightTapped="NativeMap_RightTapped"
+                          SizeChanged="NativeMap_SizeChanged">
+                        <Grid.RenderTransform>
+                            <RotateTransform x:Name="MapCompassTransform" Angle="0" />
+                        </Grid.RenderTransform>
+                        <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
+                        <Canvas x:Name="TopoLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
+                        <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
+                        <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
+                            <Polyline x:Name="NativeRouteCasing" Stroke="#E0000000" StrokeThickness="8.5"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.6"
+                                      StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            <Ellipse x:Name="NativeGpsHalo" Width="34" Height="34" Fill="#55FFFFFF" IsHitTestVisible="False" Visibility="Collapsed" />
+                            <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
+                            <Grid x:Name="NativeNavPuck" Width="28" Height="28" Visibility="Collapsed">
+                                <Ellipse Width="26" Height="26" Fill="#141414" Stroke="White" StrokeThickness="2" />
+                                <Polygon x:Name="NativeNavPuckArrow" Points="14,5 21,21 14,17 7,21" Fill="White" />
+                            </Grid>
+                        </Canvas>
                     </Grid>
-                </Canvas>
+                </Grid>
             </Grid>
 
             <!-- Top Search Bar (Idle) + Borderless Quick-Search Strip -->
             <StackPanel x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0">
-                <Border Background="#EC0A0C0F" BorderThickness="0" Padding="6">
+                <Border Background="#EC0A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="8,4">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -69,10 +70,26 @@
                 </Border>
                 <ScrollViewer x:Name="QuickSearchStrip" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Margin="0,6,0,0">
                     <StackPanel Orientation="Horizontal">
-                        <Button Content="restaurants" Tag="Restaurants" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
-                        <Button Content="petrol" Tag="Petrol" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
-                        <Button Content="hotels" Tag="Hotels" Click="NearbyCategory_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="White" FontSize="12" FontWeight="Light" Padding="10,5" Margin="0,0,6,0" />
-                        <Button Content="&#x22EF; more" Click="OpenNearbyPopup_Click" Background="#DC0A0C0F" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" Padding="10,5" />
+                        <Button Tag="Restaurants" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
+                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
+                                <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" />
+                            </Border>
+                        </Button>
+                        <Button Tag="Petrol" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
+                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
+                                <TextBlock Text="petrol" Foreground="White" FontSize="12" FontWeight="Light" />
+                            </Border>
+                        </Button>
+                        <Button Tag="Hotels" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
+                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
+                                <TextBlock Text="hotels" Foreground="White" FontSize="12" FontWeight="Light" />
+                            </Border>
+                        </Button>
+                        <Button Click="OpenNearbyPopup_Click" Background="Transparent" BorderThickness="0" Padding="0">
+                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
+                                <TextBlock Text="&#x22EF; more" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" />
+                            </Border>
+                        </Button>
                     </StackPanel>
                 </ScrollViewer>
             </StackPanel>
@@ -152,8 +169,8 @@
             </Border>
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
-            <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="14,10,14,0" Visibility="Collapsed"
-                    Background="#EE0A0C0F" BorderThickness="0" CornerRadius="6" Padding="14,12">
+            <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="12,10,12,0" Visibility="Collapsed"
+                    Background="#F00A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -222,33 +239,57 @@
                 <TextBlock x:Name="AltitudeBadgeText" Text="▲ topo" Foreground="White" FontSize="12" FontWeight="SemiBold" />
             </Border>
 
-            <StackPanel x:Name="RightRailPanel" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,12,0">
-                <Button x:Name="OledToggleBtn" Content="OLED" Click="EnterOled_Click" Width="60" Height="46" Visibility="Collapsed"
-                        Background="#D9000000" Foreground="#FFB000" BorderBrush="#40FFB000" BorderThickness="1"
-                        FontWeight="Light" FontSize="12" Margin="0,0,0,8" />
-                <Button x:Name="ThemeToggleBtn" Content="Dark" Click="ToggleTheme_Click" Width="60" Height="42"
-                        Background="#EC101216" Foreground="White" BorderThickness="0"
-                        FontSize="12" Margin="0,0,0,8" />
-                <Button x:Name="TopoToggleBtn" Content="Topo" Click="ToggleTopo_Click" Width="60" Height="42"
-                        Background="#EC101216" Foreground="White" BorderThickness="0"
-                        FontSize="12" Margin="0,0,0,8" />
-                <Button x:Name="GpsLocateBtn" Content="GPS" Click="LocateMe_Click" Width="60" Height="42"
-                        Background="#EC101216" Foreground="White" BorderThickness="0"
-                        FontSize="12" Margin="0,0,0,8" />
-                <Button x:Name="QuickMuteBtn" Content="Voice" Click="QuickMute_Click" Width="60" Height="42" Visibility="Collapsed"
-                        Background="#EC101216" Foreground="White" BorderThickness="0"
-                        FontSize="11" Margin="0,0,0,8" />
-                <StackPanel Orientation="Horizontal">
-                    <Button Content="-" Click="ZoomOut_Click" Width="28" Height="36" Background="#EC101216" Foreground="White" BorderThickness="0" Margin="0,0,4,0" Padding="0" />
-                    <Button Content="+" Click="ZoomIn_Click" Width="28" Height="36" Background="#EC101216" Foreground="White" BorderThickness="0" Padding="0" />
+            <StackPanel x:Name="RightRailPanel" CacheMode="BitmapCache" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0">
+                <Button x:Name="ThemeToggleBtn" Click="ToggleTheme_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock x:Name="ThemeToggleIcon" Text="&#xE706;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <Button x:Name="TopoToggleBtn" Click="ToggleTopo_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock x:Name="TopoToggleIcon" Text="&#xE81E;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <Button x:Name="GpsLocateBtn" Click="LocateMe_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock x:Name="GpsLocateIcon" Text="&#xE81D;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <Button x:Name="OledToggleBtn" Click="EnterOled_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="1">
+                        <Grid Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Ellipse Width="16" Height="16" Stroke="#FFB000" StrokeThickness="1.5" />
+                            <Path Data="M 8,0 A 8,8 0 0 1 8,16 Z" Fill="#FFB000" />
+                        </Grid>
+                    </Border>
+                </Button>
+                <Button x:Name="QuickMuteBtn" Click="QuickMute_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock x:Name="QuickMuteIcon" Text="&#xE767;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                    <Button Click="ZoomOut_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Margin="0,0,4,0" Padding="0">
+                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                            <TextBlock Text="-" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Button>
+                    <Button Click="ZoomIn_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Padding="0">
+                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                            <TextBlock Text="+" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                    </Button>
                 </StackPanel>
             </StackPanel>
 
             <!-- Floating Borderless Monochrome Directions (↱) Button -->
-            <Button x:Name="DirectionsFabBtn" Content="&#x21B1;" Click="OpenDirectionsPlanner_Click"
-                    VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,14,68"
-                    Width="48" Height="48" Background="#D9000000" Foreground="#FFB000" BorderBrush="#40FFB000" BorderThickness="1"
-                    FontSize="22" FontWeight="Light" Padding="0" />
+            <Button x:Name="DirectionsFabBtn" Click="OpenDirectionsPlanner_Click"
+                    VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,10,68"
+                    Width="46" Height="46" Background="Transparent" BorderThickness="0" Padding="0">
+                <Border Width="46" Height="46" CornerRadius="12" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="1">
+                    <TextBlock Text="&#x21B1;" Foreground="#FFB000" FontSize="22" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+            </Button>
 
             <!-- Homescreen Monochrome Speedometer with Speed Limit Warning Ring -->
             <Border x:Name="HomeSpeedBadge" Visibility="Collapsed" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="14,0,0,68"
@@ -260,8 +301,8 @@
             </Border>
 
             <!-- Route Preview / Active Nav Footer -->
-            <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="0,0,0,54" Visibility="Collapsed"
-                    Background="#F5000000" BorderThickness="0" Padding="14">
+            <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="10,0,10,56" Visibility="Collapsed"
+                    Background="#F50A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
                 <StackPanel>
                     <!-- Choose Start Location Row (like Google Maps) -->
                     <Grid Margin="0,0,0,6">
@@ -321,8 +362,8 @@
             </Border>
 
             <!-- Active Turn-by-Turn Bottom Bar (Replaces RouteCard & BottomNavBar during Navigation!) -->
-            <Border x:Name="ActiveNavBottomBar" VerticalAlignment="Bottom" Visibility="Collapsed"
-                    Background="#F5000000" BorderThickness="0" Padding="14,12">
+            <Border x:Name="ActiveNavBottomBar" VerticalAlignment="Bottom" Margin="10,0,10,10" Visibility="Collapsed"
+                    Background="#F20A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14,10">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -571,9 +612,9 @@
             <!-- Full-screen static shield: blocks map scroll/pan; tapping anywhere exits OLED back to Normal mode -->
             <Grid x:Name="OledDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
 
-            <!-- Top Rounded Pill (exact 1-to-1 match to Android Pixel OLED — no brightness A button!) -->
-            <Border VerticalAlignment="Top" Margin="16,14,16,0" Background="#E60A0A0A"
-                    BorderThickness="0" CornerRadius="22" Padding="14,12" IsHitTestVisible="False">
+            <!-- Minimalist HUD Top Turn Pill -->
+            <Border VerticalAlignment="Top" Margin="14,12,14,0" Background="#E60A0A0A"
+                    BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="14,12" IsHitTestVisible="False">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -582,42 +623,46 @@
                     <TextBlock Text="&#x2191;" Foreground="White" FontSize="26" FontWeight="SemiBold"
                                VerticalAlignment="Center" Margin="2,0,14,0" />
                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="OledDistText" Text="Lights down" Foreground="White" FontSize="22" FontWeight="Bold" />
-                        <TextBlock x:Name="OledStreetText" Text="We'll keep guiding you." Foreground="#9E9E9E" FontSize="13" TextWrapping="Wrap" />
+                        <TextBlock x:Name="OledDistText" Text="HUD active" Foreground="White" FontSize="22" FontWeight="Bold" />
+                        <TextBlock x:Name="OledStreetText" Text="Minimalist navigation display" Foreground="#9E9E9E" FontSize="13" TextWrapping="Wrap" />
                     </StackPanel>
-                    <Button x:Name="OledDimBtn" Visibility="Collapsed" Click="CycleOledDim_Click" />
                 </Grid>
             </Border>
 
-            <!-- Centered Pure White Navigation Arrow Puck (no speedometer clutter in OLED!) -->
-            <Grid VerticalAlignment="Bottom" Margin="18,0,18,86" IsHitTestVisible="False">
-                <Border x:Name="OledSpeedBadge" Visibility="Collapsed">
-                    <StackPanel>
-                        <TextBlock x:Name="OledSpeedValue" Text="0" />
-                        <TextBlock x:Name="OledSpeedUnit" Text="km/h" />
-                    </StackPanel>
-                </Border>
-                <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Width="56" Height="56" CornerRadius="28" Background="#141414">
-                    <TextBlock Text="&#x25B2;" Foreground="White" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,2" />
-                </Border>
-            </Grid>
+            <!-- Minimalist HUD Speedometer (Visible in bottom-left above Exit X so center map/route stay clear) -->
+            <Border x:Name="OledSpeedBadge" Visibility="Visible" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="16,0,0,76"
+                    Width="64" Height="64" CornerRadius="32" Background="#E60A0A0A" BorderBrush="#44FFFFFF" BorderThickness="2" IsHitTestVisible="False">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <TextBlock x:Name="OledSpeedValue" Text="0" Foreground="White" FontSize="21" FontWeight="Light" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="OledSpeedUnit" Text="km/h" Foreground="#9E9E9E" FontSize="10" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Border>
 
-            <!-- Bottom Row: Tiny dim bottom-left X + Centered ETA (exact match to Android Pixel OLED!) -->
-            <Grid VerticalAlignment="Bottom" Margin="18,0,18,18">
-                <Button Content="&#x2715;" Click="ExitOled_Click"
+            <!-- Bottom HUD Row: Exit X + Centered ETA/Dist + Dimness Toggle (A/L/D) -->
+            <Grid VerticalAlignment="Bottom" Margin="16,0,16,16">
+                <Button Click="ExitOled_Click"
                         HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                        Width="36" Height="36" Background="Transparent" BorderThickness="0"
-                        Foreground="White" Opacity="0.28" FontSize="16" Padding="0" />
+                        Width="38" Height="38" Background="Transparent" BorderThickness="0" Padding="0">
+                    <Border Width="38" Height="38" CornerRadius="19" Background="#22FFFFFF">
+                        <TextBlock Text="&#x2715;" Foreground="White" Opacity="0.78" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
                 <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
                     <TextBlock x:Name="OledEtaText" Text="" Foreground="White" FontSize="22" FontWeight="Bold" HorizontalAlignment="Center" />
                     <TextBlock x:Name="OledSubText" Text="" Foreground="#8E8E8E" FontSize="12" HorizontalAlignment="Center" />
                 </StackPanel>
+                <Button x:Name="OledDimBtn" Click="CycleOledDim_Click"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Width="38" Height="38" Background="Transparent" BorderThickness="0" Padding="0">
+                    <Border Width="38" Height="38" CornerRadius="19" Background="#22FFFFFF">
+                        <TextBlock x:Name="OledDimText" Text="A" Foreground="White" Opacity="0.78" FontSize="13" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
             </Grid>
         </Grid>
 
         <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (Exact Parity with Android) -->
-        <Grid x:Name="BottomNavBar" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
+        <Grid x:Name="BottomNavBar" CacheMode="BitmapCache" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />

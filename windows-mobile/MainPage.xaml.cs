@@ -33,6 +33,9 @@ namespace MonoBeamW10M
     public sealed partial class MainPage : Page
     {
         private readonly MonoBeamNetworkService _net = new MonoBeamNetworkService();
+        private readonly CompositionGpuEnhancer _gpu = new CompositionGpuEnhancer();
+        private int _lastAnimatedRouteCount = -1;
+        private double _lastAnimatedRouteLat = 0.0;
         private MonoBeamAudioService _audio;
         private Geolocator _geolocator;
         private DisplayRequest _displayRequest;
@@ -164,7 +167,7 @@ namespace MonoBeamW10M
             if (local.ContainsKey("DarkTheme")) _isDark = (bool)local["DarkTheme"];
             if (local.ContainsKey("WifiAutoUpdate")) WifiAutoUpdateToggle.IsOn = (bool)local["WifiAutoUpdate"];
             DarkThemeToggle.IsOn = _isDark;
-            ThemeToggleBtn.Content = _isDark ? "Dark" : "Light";
+            if (ThemeToggleIcon != null) ThemeToggleIcon.Text = _isDark ? "\uE706" : "\uE708";
         }
 
         private string GetTomTomKey()
@@ -195,7 +198,7 @@ namespace MonoBeamW10M
             TabOfflineBtn.Foreground = OfflineTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
             TabSavedBtn.Foreground = SavedTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
             TabSettingsBtn.Foreground = SettingsTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
-            ThemeToggleBtn.Content = _isDark ? "Dark" : "Light";
+            if (ThemeToggleIcon != null) ThemeToggleIcon.Text = _isDark ? "\uE706" : "\uE708";
 
             if (_oledActive)
             {
@@ -286,12 +289,13 @@ namespace MonoBeamW10M
                                     Width = 256,
                                     Height = 256,
                                     Stretch = Stretch.Fill,
-                                    Source = new BitmapImage(new Uri(localUri))
+                                    Source = new BitmapImage(new Uri(localUri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 }
                                 };
                                 Canvas.SetLeft(img, left);
                                 Canvas.SetTop(img, top);
                                 TileLayerCanvas.Children.Add(img);
                                 _activeTileImages[tileKey] = img;
+                                _gpu.AnimateTileFadeIn(img);
                             }
                             else
                             {
@@ -359,11 +363,12 @@ namespace MonoBeamW10M
                                 string localHill = _tiles.GetCachedHillshadeTileUri(tz, wtx, ty);
                                 if (localHill != null)
                                 {
-                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) };
+                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
                                     Canvas.SetLeft(tpImg, left);
                                     Canvas.SetTop(tpImg, top);
                                     TopoLayerCanvas.Children.Add(tpImg);
                                     _activeTopoImages[tpKey] = tpImg;
+                                    _gpu.AnimateTileFadeIn(tpImg);
                                 }
                                 else
                                 {
@@ -442,13 +447,14 @@ namespace MonoBeamW10M
             var pts = new PointCollection();
             if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
             {
+                var routeSourcePts = SimplifyRoutePointsIfLong(_currentRoute.Points, 350);
                 // Keep Polyline coordinates within Direct2D's safe range so long routes ALWAYS render at high zoom!
                 double minX = -3000.0, maxX = w + 3000.0;
                 double minY = -3000.0, maxY = h + 3000.0;
                 double prevPx = double.NaN, prevPy = double.NaN;
-                for (int i = 0; i < _currentRoute.Points.Count; i++)
+                for (int i = 0; i < routeSourcePts.Count; i++)
                 {
-                    var p = _currentRoute.Points[i];
+                    var p = routeSourcePts[i];
                     double px = OfflineTileEngine.LonToTileXDouble(p.Longitude, _zoom) * 256.0 - ox;
                     double py = OfflineTileEngine.LatToTileYDouble(p.Latitude, _zoom) * 256.0 - oy;
                     // Clamp extreme far-off coordinates to safe Direct2D bounds while preserving exact direction
@@ -465,6 +471,20 @@ namespace MonoBeamW10M
             NativeRouteCasing.Points = casingPts;
             NativeRouteCasing.Stroke = new SolidColorBrush(_oledActive || _isDark ? Windows.UI.Color.FromArgb(224, 0, 0, 0) : Windows.UI.Color.FromArgb(224, 255, 255, 255));
             NativeRouteLine.Points = pts;
+            if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+            {
+                double firstLat = _currentRoute.Points[0].Latitude;
+                if (_lastAnimatedRouteCount != _currentRoute.Points.Count || Math.Abs(_lastAnimatedRouteLat - firstLat) > 0.0001)
+                {
+                    _lastAnimatedRouteCount = _currentRoute.Points.Count;
+                    _lastAnimatedRouteLat = firstLat;
+                    _gpu.AnimateRouteReveal(NativeRouteCasing, NativeRouteLine);
+                }
+            }
+            else
+            {
+                _lastAnimatedRouteCount = -1;
+            }
 
             // True Vector Wireframe OLED Mode: draw razor-sharp native Direct2D <Polyline> roads over #000000
             if (_oledActive)
@@ -525,6 +545,7 @@ namespace MonoBeamW10M
             double my = OfflineTileEngine.LatToTileYDouble(_curLat, _zoom) * 256.0 - oy;
             if (_navigating && NativeNavPuck != null)
             {
+                if (NativeGpsHalo != null) { NativeGpsHalo.Visibility = Visibility.Collapsed; _gpu.StopGpsHaloPulse(NativeGpsHalo); }
                 NativeGpsDot.Visibility = Visibility.Collapsed;
                 NativeNavPuck.Visibility = Visibility.Visible;
                 Canvas.SetLeft(NativeNavPuck, mx - 14.0);
@@ -549,7 +570,7 @@ namespace MonoBeamW10M
                     double bx = Math.Cos(lat1R) * Math.Sin(lat2R) - Math.Sin(lat1R) * Math.Cos(lat2R) * Math.Cos(dLonR);
                     navAng = ((Math.Atan2(by, bx) * 180.0 / Math.PI) + 360.0) % 360.0;
                 }
-                if (NativeNavPuckRotate != null) NativeNavPuckRotate.Angle = navAng;
+                if (NativeNavPuckArrow != null) _gpu.AnimatePuckRotation(NativeNavPuckArrow, navAng);
             }
             else
             {
@@ -557,6 +578,21 @@ namespace MonoBeamW10M
                 Canvas.SetLeft(NativeGpsDot, mx - 8.0);
                 Canvas.SetTop(NativeGpsDot, my - 8.0);
                 NativeGpsDot.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
+                if (NativeGpsHalo != null)
+                {
+                    if (_oledActive)
+                    {
+                        NativeGpsHalo.Visibility = Visibility.Collapsed;
+                        _gpu.StopGpsHaloPulse(NativeGpsHalo);
+                    }
+                    else
+                    {
+                        Canvas.SetLeft(NativeGpsHalo, mx - 17.0);
+                        Canvas.SetTop(NativeGpsHalo, my - 17.0);
+                        NativeGpsHalo.Visibility = Visibility.Visible;
+                        _gpu.StartGpsHaloPulse(NativeGpsHalo);
+                    }
+                }
             }
         }
 
@@ -592,11 +628,12 @@ namespace MonoBeamW10M
                         double h = NativeMapHost.ActualHeight > 0 ? NativeMapHost.ActualHeight : 600.0;
                         double ox = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - w / 2.0;
                         double oy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - h / 2.0;
-                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) };
+                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
                         Canvas.SetLeft(img, Math.Round(gridX * (double)tilePx - ox));
                         Canvas.SetTop(img, Math.Round(ty * (double)tilePx - oy));
                         TopoLayerCanvas.Children.Add(img);
                         _activeTopoImages[tileKey] = img;
+                        _gpu.AnimateTileFadeIn(img);
                     });
                 }
             }
@@ -633,12 +670,13 @@ namespace MonoBeamW10M
                                 Height = 256,
                                 Stretch = Stretch.Fill,
                                 UseLayoutRounding = true,
-                                Source = new BitmapImage(new Uri(uri + "?t=" + DateTime.UtcNow.Ticks))
+                                Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256, CreateOptions = BitmapCreateOptions.IgnoreImageCache }
                             };
                             Canvas.SetLeft(img, liveLeft);
                             Canvas.SetTop(img, liveTop);
                             TrafficLayerCanvas.Children.Add(img);
                             _activeTrafficImages[tileKey] = img;
+                            _gpu.AnimateTileFadeIn(img);
                         }
                     });
                 }
@@ -650,8 +688,26 @@ namespace MonoBeamW10M
             }
         }
 
+        private static List<BasicGeoposition> SimplifyRoutePointsIfLong(IList<BasicGeoposition> points, int maxPoints)
+        {
+            if (points == null || points.Count <= maxPoints)
+            {
+                return points as List<BasicGeoposition> ?? new List<BasicGeoposition>(points);
+            }
+            var result = new List<BasicGeoposition>(maxPoints + 2);
+            double step = (double)(points.Count - 1) / (maxPoints - 1);
+            for (int i = 0; i < maxPoints - 1; i++)
+            {
+                int idx = (int)Math.Round(i * step);
+                if (idx >= 0 && idx < points.Count) result.Add(points[idx]);
+            }
+            result.Add(points[points.Count - 1]);
+            return result;
+        }
+
         private void NativeMap_SizeChanged(object sender, SizeChangedEventArgs e)
         {
+            _gpu.UpdatePerspectiveContainer(MapPerspectiveContainer, MapPerspectiveHost);
             SyncMapStateToJs();
         }
 
@@ -702,6 +758,7 @@ namespace MonoBeamW10M
                 _selectedPlace = new PlaceItem { Name = label, Lat = pinLat, Lon = pinLon };
                 UpdateRouteModeButtons();
                 RouteCard.Visibility = Visibility.Visible;
+                _gpu.AnimatePanelEntrance(RouteCard, 28f);
                 RouteTitleText.Text = label;
                 RouteMetaText.Text = "Working out the best way there";
                 _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), pinLat, pinLon, _travelMode, GetTomTomKey());
@@ -1423,7 +1480,7 @@ namespace MonoBeamW10M
             }
             catch { }
             if (MapCompassTransform != null) MapCompassTransform.Angle = 0;
-            if (GpsLocateBtn != null) GpsLocateBtn.Content = "GPS";
+            if (GpsLocateIcon != null) { GpsLocateIcon.Text = "\uE81D"; GpsLocateIcon.Foreground = new SolidColorBrush(Colors.White); }
         }
 
         private void EnableCompassHeadingMode()
@@ -1440,7 +1497,7 @@ namespace MonoBeamW10M
                 _compass.ReadingChanged -= Compass_ReadingChanged;
                 _compass.ReadingChanged += Compass_ReadingChanged;
                 _compassHeadingMode = true;
-                if (GpsLocateBtn != null) GpsLocateBtn.Content = "CMP";
+                if (GpsLocateIcon != null) { GpsLocateIcon.Text = "\uE704"; GpsLocateIcon.Foreground = new SolidColorBrush(Color.FromArgb(255, 255, 176, 0)); }
                 ShowMapStatus("Compass heading active (tap GPS to reset North)");
             }
             catch
@@ -1496,7 +1553,7 @@ namespace MonoBeamW10M
         private void ToggleTopo_Click(object sender, RoutedEventArgs e)
         {
             _topoEnabled = !_topoEnabled;
-            if (TopoToggleBtn != null) TopoToggleBtn.Foreground = new SolidColorBrush(_topoEnabled ? Color.FromArgb(255, 255, 176, 0) : Colors.White);
+            if (TopoToggleIcon != null) TopoToggleIcon.Foreground = new SolidColorBrush(_topoEnabled ? Color.FromArgb(255, 255, 176, 0) : Colors.White);
             if (AltitudeBadge != null) AltitudeBadge.Visibility = _topoEnabled ? Visibility.Visible : Visibility.Collapsed;
             if (AltitudeBadgeText != null) AltitudeBadgeText.Text = _altitudeMeters.HasValue ? ("▲ " + _altitudeMeters.Value + " m") : "▲ topo";
             ApplyThemeAndLoadMap();
@@ -1530,7 +1587,7 @@ namespace MonoBeamW10M
             _voiceModeIdx = (VoiceMutedRadio != null && VoiceMutedRadio.IsChecked == true) ? 2 : ((VoiceChimesRadio != null && VoiceChimesRadio.IsChecked == true) ? 1 : 0);
             _audio.Muted = (_voiceModeIdx == 2);
             _audio.ChimesOnly = (_voiceModeIdx == 1);
-            if (QuickMuteBtn != null) QuickMuteBtn.Content = _voiceModeIdx == 0 ? "Voice" : (_voiceModeIdx == 1 ? "Chime" : "Mute");
+            if (QuickMuteIcon != null) QuickMuteIcon.Text = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
         }
 
         private void QuickMute_Click(object sender, RoutedEventArgs e)
@@ -1538,7 +1595,7 @@ namespace MonoBeamW10M
             _voiceModeIdx = (_voiceModeIdx + 1) % 3;
             _audio.Muted = (_voiceModeIdx == 2);
             _audio.ChimesOnly = (_voiceModeIdx == 1);
-            QuickMuteBtn.Content = _voiceModeIdx == 0 ? "Voice" : (_voiceModeIdx == 1 ? "Chime" : "Mute");
+            if (QuickMuteIcon != null) QuickMuteIcon.Text = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
             if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = (_voiceModeIdx == 0);
             if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = (_voiceModeIdx == 1);
             if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = (_voiceModeIdx == 2);
@@ -1906,6 +1963,7 @@ namespace MonoBeamW10M
                 _navStartedAtMs = 0;
             }
             _navigating = false;
+            _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, false);
             UpdateDisplayRequestState();
             if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Visible;
             if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Collapsed;
@@ -1951,6 +2009,9 @@ namespace MonoBeamW10M
                 MapStatusPill.Visibility = Visibility.Collapsed;
                 NavTopBanner.Visibility = Visibility.Visible;
                 ActiveNavBottomBar.Visibility = Visibility.Visible;
+                _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, true);
+                _gpu.AnimatePanelEntrance(NavTopBanner, -24f);
+                _gpu.AnimatePanelEntrance(ActiveNavBottomBar, 24f);
             HomeSpeedBadge.Visibility = _oledActive ? Visibility.Collapsed : Visibility.Visible;
 
                 var firstStep = _currentRoute.Steps.Count > 0 ? _currentRoute.Steps[0] : null;
@@ -2148,6 +2209,7 @@ namespace MonoBeamW10M
         private async void ClearRoute_Click(object sender, RoutedEventArgs e)
         {
             _navigating = false;
+            _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, false);
             _currentRoute = null;
             _selectedPlace = null;
             _customStartPlace = null;
@@ -2165,7 +2227,11 @@ namespace MonoBeamW10M
         private async void EnterOled_Click(object sender, RoutedEventArgs e)
         {
             _oledActive = true;
+            _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, false);
+            _gpu.StopGpsHaloPulse(NativeGpsHalo);
+            if (NativeGpsHalo != null) NativeGpsHalo.Visibility = Visibility.Collapsed;
             OledOverlay.Visibility = Visibility.Visible;
+            _gpu.AnimatePanelEntrance(OledOverlay, 0f);
             BottomNavBar.Visibility = Visibility.Collapsed;
             RightRailPanel.Visibility = Visibility.Collapsed;
             HomeSpeedBadge.Visibility = Visibility.Collapsed;
@@ -2189,7 +2255,7 @@ namespace MonoBeamW10M
         {
             _oledDimLevel = (_oledDimLevel + 1) % 3;
             OledDimScrim.Opacity = _oledDimLevel == 0 ? 0.0 : (_oledDimLevel == 1 ? 0.35 : 0.62);
-            OledDimBtn.Content = _oledDimLevel == 0 ? "A" : (_oledDimLevel == 1 ? "L" : "D");
+            if (OledDimText != null) OledDimText.Text = _oledDimLevel == 0 ? "A" : (_oledDimLevel == 1 ? "L" : "D");
         }
 
         private void ExitOled_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e) { ExitOled_Click(sender, new RoutedEventArgs()); }
@@ -2206,6 +2272,9 @@ namespace MonoBeamW10M
                 RouteCard.Visibility = Visibility.Collapsed;
                 NavTopBanner.Visibility = Visibility.Visible;
                 ActiveNavBottomBar.Visibility = Visibility.Visible;
+                _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, true);
+                _gpu.AnimatePanelEntrance(NavTopBanner, -24f);
+                _gpu.AnimatePanelEntrance(ActiveNavBottomBar, 24f);
             }
             else
             {

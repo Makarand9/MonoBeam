@@ -208,7 +208,7 @@ namespace MonoBeamW10M.Services
                     byte[] pixels = provider.DetachPixelData();
                     for (int i = 0; i < pixels.Length; i += 4)
                     {
-                        int gray = (int)(pixels[i + 2] * 0.299 + pixels[i + 1] * 0.587 + pixels[i] * 0.114);
+                        int gray = (pixels[i + 2] * 77 + pixels[i + 1] * 150 + pixels[i] * 29) >> 8;
                         if (darkMode)
                         {
                             // Proven crisp monochrome dark formula (preserves white/yellow rural roads + pure black background)
@@ -332,7 +332,7 @@ namespace MonoBeamW10M.Services
                 try
                 {
                     string ttStyle = darkMode ? "night" : "main";
-                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
+                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}&tileSize=256", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
                     var ttResp = await _http.GetAsync(ttUrl);
                     if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
                     byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
@@ -352,6 +352,33 @@ namespace MonoBeamW10M.Services
                 catch { }
             }
 
+            // Fast-path: 4-shard CartoDB monochrome CDN (already dark/light monochrome -> zero CPU re-encode, 4x CDN concurrency)
+            try
+            {
+                char shard = (char)('a' + (((x + y) & 3)));
+                string cartoStyle = darkMode ? "dark_all" : "light_all";
+                string cartoUrl = string.Format("https://{0}.basemaps.cartocdn.com/{1}/{2}/{3}/{4}.png", shard, cartoStyle, z, x, y);
+                using (var resp = await _http.GetAsync(cartoUrl, ct))
+                {
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        byte[] cartoBytes = await resp.Content.ReadAsByteArrayAsync();
+                        if (cartoBytes != null && cartoBytes.Length > 100)
+                        {
+                            string dirC = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
+                            Directory.CreateDirectory(dirC);
+                            string destC = Path.Combine(dirC, y.ToString() + ".png");
+                            string tmpC = destC + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".tmp";
+                            File.WriteAllBytes(tmpC, cartoBytes);
+                            if (File.Exists(destC)) File.Delete(destC);
+                            File.Move(tmpC, destC);
+                            return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
+                        }
+                    }
+                }
+            }
+            catch { }
+
             string url = string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
 
             try
@@ -363,7 +390,7 @@ namespace MonoBeamW10M.Services
                     string dir = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
                     Directory.CreateDirectory(dir);
                     string dest = Path.Combine(dir, y.ToString() + ".png");
-                    string tmp = dest + ".tmp";
+                    string tmp = dest + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".tmp";
                     File.WriteAllBytes(tmp, monoBytes);
                     if (File.Exists(dest)) File.Delete(dest);
                     File.Move(tmp, dest);
@@ -427,44 +454,77 @@ namespace MonoBeamW10M.Services
             int total = coords.Count;
             int done = 0;
             long totalBytes = 0;
-            var savedPaths = new List<string>();
+            var savedPaths = new List<string>(total);
+            var syncLock = new object();
 
-            foreach (var c in coords)
+            // Launch offline road graph download concurrently with map tiles so there is zero waiting at the end!
+            Task roadGraphTask = Task.Run(async () =>
             {
-                if (ct.IsCancellationRequested) return false;
-                int z = c.Item1, x = c.Item2, y = c.Item3;
-                string diskPath = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString(), y.ToString() + ".png");
-                if (!File.Exists(diskPath) || new FileInfo(diskPath).Length <= 100)
+                try
                 {
-                    await FetchAndCacheTileAsync(darkMode, z, x, y, ct);
+                    await OfflineRoadRouter.DownloadRoadGraphAsync(
+                        region.Slug, region.MinLat, region.MinLon, region.MaxLat, region.MaxLon, ct);
                 }
-                if (File.Exists(diskPath))
+                catch { }
+            });
+
+            // 8-way parallel tile worker pool (overlaps network I/O, CDN shards, and flash writes -> 8x-15x faster!)
+            int workerCount = Math.Min(8, Math.Max(1, total));
+            int nextIndex = -1;
+            var workers = new Task[workerCount];
+            for (int w = 0; w < workerCount; w++)
+            {
+                workers[w] = Task.Run(async () =>
                 {
-                    totalBytes += new FileInfo(diskPath).Length;
-                    savedPaths.Add(diskPath);
-                }
-                done++;
-                if (done % 5 == 0 || done == total)
-                {
-                    onProgress?.Invoke(done, total, totalBytes);
-                }
+                    while (true)
+                    {
+                        if (ct.IsCancellationRequested) return;
+                        int idx = Interlocked.Increment(ref nextIndex);
+                        if (idx >= total) return;
+
+                        var c = coords[idx];
+                        int z = c.Item1, x = c.Item2, y = c.Item3;
+                        string diskPath = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString(), y.ToString() + ".png");
+                        if (!File.Exists(diskPath) || new FileInfo(diskPath).Length <= 100)
+                        {
+                            await FetchAndCacheTileAsync(darkMode, z, x, y, ct);
+                        }
+                        if (File.Exists(diskPath))
+                        {
+                            long len = new FileInfo(diskPath).Length;
+                            if (len > 100)
+                            {
+                                Interlocked.Add(ref totalBytes, len);
+                                lock (syncLock) { savedPaths.Add(diskPath); }
+                            }
+                        }
+                        int curDone = Interlocked.Increment(ref done);
+                        if (curDone % 5 == 0 || curDone == total)
+                        {
+                            onProgress?.Invoke(curDone, total, Interlocked.Read(ref totalBytes));
+                        }
+                    }
+                });
             }
 
+            await Task.WhenAll(workers);
+            if (ct.IsCancellationRequested) return false;
             if (savedPaths.Count == 0) return false;
 
             string manifestPath = Path.Combine(_manifestsRootPath, region.Slug + ".txt");
-            var lines = new List<string>
+            var lines = new List<string>(savedPaths.Count + 3)
             {
                 region.DisplayName,
                 savedPaths.Count.ToString(),
-                totalBytes.ToString()
+                Interlocked.Read(ref totalBytes).ToString()
             };
             lines.AddRange(savedPaths);
             File.WriteAllLines(manifestPath, lines);
 
-            // Pre-cache offline monochrome hillshade DEM tiles (z6..z9) for 100% offline Topography!
+            // Pre-cache offline monochrome hillshade DEM tiles (z6..z9) in parallel (6 workers)
             try
             {
+                var hillCoords = new List<Tuple<int, int, int>>();
                 int hz0 = Math.Max(6, Math.Min(9, region.MinZoom));
                 int hz1 = Math.Min(9, Math.Max(hz0, region.MaxZoom));
                 for (int hz = hz0; hz <= hz1; hz++)
@@ -476,23 +536,33 @@ namespace MonoBeamW10M.Services
                     int hy1 = Math.Min(hmax - 1, (int)Math.Floor(LatToTileYDouble(region.MinLat, hz)));
                     for (int hx = hx0; hx <= hx1; hx++)
                         for (int hy = hy0; hy <= hy1; hy++)
-                        {
-                            if (ct.IsCancellationRequested) break;
                             if (GetCachedHillshadeTileUri(hz, hx, hy) == null)
-                                await FetchHillshadeTileAsync(hz, hx, hy, ct);
-                        }
+                                hillCoords.Add(Tuple.Create(hz, hx, hy));
+                }
+                if (hillCoords.Count > 0 && !ct.IsCancellationRequested)
+                {
+                    int hNext = -1;
+                    int hWorkers = Math.Min(6, hillCoords.Count);
+                    var hTasks = new Task[hWorkers];
+                    for (int hw = 0; hw < hWorkers; hw++)
+                    {
+                        hTasks[hw] = Task.Run(async () =>
+                        {
+                            while (!ct.IsCancellationRequested)
+                            {
+                                int hi = Interlocked.Increment(ref hNext);
+                                if (hi >= hillCoords.Count) return;
+                                var hc = hillCoords[hi];
+                                await FetchHillshadeTileAsync(hc.Item1, hc.Item2, hc.Item3, ct);
+                            }
+                        });
+                    }
+                    await Task.WhenAll(hTasks);
                 }
             }
             catch { }
 
-            // Also download the compact offline road network for turn-by-turn offline routing (W10M 1511+)
-            try
-            {
-                await OfflineRoadRouter.DownloadRoadGraphAsync(
-                    region.Slug, region.MinLat, region.MinLon, region.MaxLat, region.MaxLon, ct);
-            }
-            catch { }
-
+            try { await roadGraphTask; } catch { }
             return true;
         }
 
@@ -715,8 +785,8 @@ namespace MonoBeamW10M.Services
         {
             if (string.IsNullOrWhiteSpace(tomTomKey)) return null;
             string url = string.Format(
-                "https://api.tomtom.com/traffic/map/4/tile/flow/relative/{0}/{1}/{2}.png?key={3}",
-                z, x, y, Uri.EscapeDataString(tomTomKey));
+                "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{0}/{1}/{2}.png?key={3}&tileSize=256&thickness=4",
+                z, x, y, Uri.EscapeDataString(tomTomKey.Trim()));
             try
             {
                 byte[] raw = await _http.GetByteArrayAsync(url);

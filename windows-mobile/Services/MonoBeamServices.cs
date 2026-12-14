@@ -88,16 +88,27 @@ namespace MonoBeamW10M.Services
         {
             try
             {
-                string code = DrivingDynamicsService.SelectedLanguageCode;
+                string code = (DrivingDynamicsService.SelectedLanguageCode ?? "en").ToLowerInvariant();
+                var defVoice = SpeechSynthesizer.DefaultVoice;
+                if (defVoice != null && !string.IsNullOrEmpty(defVoice.Language) && defVoice.Language.ToLowerInvariant().StartsWith(code))
+                {
+                    _synth.Voice = defVoice;
+                    return;
+                }
+                Windows.Media.SpeechSynthesis.VoiceInformation fallbackMatch = null;
                 foreach (var v in SpeechSynthesizer.AllVoices)
                 {
                     if (!string.IsNullOrEmpty(v.Language) && v.Language.ToLowerInvariant().StartsWith(code))
                     {
-                        _synth.Voice = v;
-                        return;
+                        if (v.Gender == Windows.Media.SpeechSynthesis.VoiceGender.Female)
+                        {
+                            _synth.Voice = v;
+                            return;
+                        }
+                        if (fallbackMatch == null) fallbackMatch = v;
                     }
                 }
-                _synth.Voice = SpeechSynthesizer.DefaultVoice;
+                _synth.Voice = fallbackMatch ?? defVoice;
             }
             catch { }
         }
