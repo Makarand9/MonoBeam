@@ -53,6 +53,32 @@ namespace MonoBeamW10M.Services
             _manifestsRootPath = Path.Combine(localPath, "OfflineDistricts");
             Directory.CreateDirectory(_tilesRootPath);
             Directory.CreateDirectory(_manifestsRootPath);
+            PurgeCartoPlaceholderTilesOnce();
+        }
+
+        private void PurgeCartoPlaceholderTilesOnce()
+        {
+            try
+            {
+                var settings = ApplicationData.Current.LocalSettings.Values;
+                if (settings.ContainsKey("purged_carto_0052")) return;
+                settings["purged_carto_0052"] = true;
+                DateTime cutoff = new DateTime(2026, 12, 14, 7, 0, 0, DateTimeKind.Utc);
+                foreach (string sub in new[] { "dark", "light" })
+                {
+                    string dir = Path.Combine(_tilesRootPath, sub);
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (string file in Directory.GetFiles(dir, "*.png", SearchOption.AllDirectories))
+                    {
+                        try
+                        {
+                            if (File.GetLastWriteTimeUtc(file) >= cutoff) File.Delete(file);
+                        }
+                        catch { }
+                    }
+                }
+            }
+            catch { }
         }
 
         public static List<DistrictRegion> GetWorldCatalog()
@@ -352,33 +378,6 @@ namespace MonoBeamW10M.Services
                 catch { }
             }
 
-            // Fast-path: 4-shard CartoDB monochrome CDN (already dark/light monochrome -> zero CPU re-encode, 4x CDN concurrency)
-            try
-            {
-                char shard = (char)('a' + (((x + y) & 3)));
-                string cartoStyle = darkMode ? "dark_all" : "light_all";
-                string cartoUrl = string.Format("https://{0}.basemaps.cartocdn.com/{1}/{2}/{3}/{4}.png", shard, cartoStyle, z, x, y);
-                using (var resp = await _http.GetAsync(cartoUrl, ct))
-                {
-                    if (resp.IsSuccessStatusCode)
-                    {
-                        byte[] cartoBytes = await resp.Content.ReadAsByteArrayAsync();
-                        if (cartoBytes != null && cartoBytes.Length > 100)
-                        {
-                            string dirC = Path.Combine(_tilesRootPath, theme, z.ToString(), x.ToString());
-                            Directory.CreateDirectory(dirC);
-                            string destC = Path.Combine(dirC, y.ToString() + ".png");
-                            string tmpC = destC + "." + Guid.NewGuid().ToString("N").Substring(0, 6) + ".tmp";
-                            File.WriteAllBytes(tmpC, cartoBytes);
-                            if (File.Exists(destC)) File.Delete(destC);
-                            File.Move(tmpC, destC);
-                            return string.Format("ms-appdata:///local/OfflineTiles_v3/{0}/{1}/{2}/{3}.png", theme, z, x, y);
-                        }
-                    }
-                }
-            }
-            catch { }
-
             string url = string.Format("https://tile.openstreetmap.org/{0}/{1}/{2}.png", z, x, y);
 
             try
@@ -469,7 +468,7 @@ namespace MonoBeamW10M.Services
             });
 
             // 8-way parallel tile worker pool (overlaps network I/O, CDN shards, and flash writes -> 8x-15x faster!)
-            int workerCount = Math.Min(8, Math.Max(1, total));
+            int workerCount = Math.Min(6, Math.Max(1, total));
             int nextIndex = -1;
             var workers = new Task[workerCount];
             for (int w = 0; w < workerCount; w++)
