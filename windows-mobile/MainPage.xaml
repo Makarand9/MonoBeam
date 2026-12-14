@@ -14,14 +14,21 @@
                 <Grid x:Name="MapPerspectiveHost">
                     <Grid x:Name="NativeMapHost" Background="#111316"
                           RenderTransformOrigin="0.5,0.5"
-                          ManipulationMode="TranslateX,TranslateY,Scale"
+                          ManipulationMode="TranslateX,TranslateY,TranslateInertia,Scale"
                           ManipulationDelta="NativeMap_ManipulationDelta"
+                          ManipulationCompleted="NativeMap_ManipulationCompleted"
+                          PointerPressed="NativeMap_PointerPressed"
+                          PointerReleased="NativeMap_PointerReleased"
+                          PointerCanceled="NativeMap_PointerReleased"
                           DoubleTapped="NativeMap_DoubleTapped"
                           Holding="NativeMap_Holding"
                           RightTapped="NativeMap_RightTapped"
                           SizeChanged="NativeMap_SizeChanged">
                         <Grid.RenderTransform>
-                            <RotateTransform x:Name="MapCompassTransform" Angle="0" />
+                            <TransformGroup>
+                                <ScaleTransform x:Name="MapPinchScaleTransform" ScaleX="1" ScaleY="1" />
+                                <RotateTransform x:Name="MapCompassTransform" Angle="0" />
+                            </TransformGroup>
                         </Grid.RenderTransform>
                         <Canvas x:Name="TileLayerCanvas" UseLayoutRounding="True" />
                         <Canvas x:Name="TopoLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" Visibility="Collapsed" />

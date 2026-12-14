@@ -773,34 +773,155 @@ namespace MonoBeamW10M
         }
 
         private double _pinchAccum = 1.0;
+        private long _lastMapTapMs = 0;
+        private Windows.Foundation.Point _lastMapTapPt;
+        private bool _oneHandZoomActive = false;
+        private bool _oneHandZoomDragged = false;
+        private int _activeMapPointers = 0;
+
+        private void ApplyLiveMapScale(double scale)
+        {
+            if (MapPinchScaleTransform != null)
+            {
+                MapPinchScaleTransform.ScaleX = scale;
+                MapPinchScaleTransform.ScaleY = scale;
+            }
+        }
+
+        private void NativeMap_PointerPressed(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            _activeMapPointers++;
+            if (_activeMapPointers == 1)
+            {
+                long nowMs = TimelineService.NowUnixMs();
+                var pt = e.GetCurrentPoint(NativeMapHost).Position;
+                double ddx = pt.X - _lastMapTapPt.X;
+                double ddy = pt.Y - _lastMapTapPt.Y;
+                if (nowMs - _lastMapTapMs <= 380 && (ddx * ddx + ddy * ddy) <= (44.0 * 44.0))
+                {
+                    _oneHandZoomActive = true;
+                    _oneHandZoomDragged = false;
+                    _pinchAccum = 1.0;
+                    _lastMapTapMs = 0;
+                }
+                else
+                {
+                    _oneHandZoomActive = false;
+                    _oneHandZoomDragged = false;
+                    _lastMapTapMs = nowMs;
+                    _lastMapTapPt = pt;
+                }
+            }
+            else
+            {
+                _oneHandZoomActive = false;
+            }
+        }
+
+        private void NativeMap_PointerReleased(object sender, Windows.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            _activeMapPointers = Math.Max(0, _activeMapPointers - 1);
+            if (_activeMapPointers == 0 && _oneHandZoomActive)
+            {
+                if (_oneHandZoomDragged)
+                {
+                    CommitPinchZoomAndReset();
+                }
+                _oneHandZoomActive = false;
+            }
+        }
+
+        private void CommitPinchZoomAndReset()
+        {
+            if (_pinchAccum >= 1.24 && _zoom < 16) _zoom++;
+            else if (_pinchAccum <= 0.80 && _zoom > 5) _zoom--;
+            _pinchAccum = 1.0;
+            ApplyLiveMapScale(1.0);
+            SyncMapStateToJs();
+        }
 
         private void NativeMap_ManipulationDelta(object sender, ManipulationDeltaRoutedEventArgs e)
         {
             if (_compassHeadingMode) DisableCompassHeadingMode();
-            double dx = e.Delta.Translation.X;
-            double dy = e.Delta.Translation.Y;
-            if (Math.Abs(dx) > 0.1 || Math.Abs(dy) > 0.1)
+
+            // 1. Google Maps-style One-Handed Double-Tap & Drag Zoom (drag DOWN = zoom in, UP = zoom out)
+            if (_oneHandZoomActive)
+            {
+                double dragY = e.Delta.Translation.Y;
+                if (Math.Abs(dragY) > 0.25)
+                {
+                    _oneHandZoomDragged = true;
+                    double factor = Math.Pow(2.0, dragY / 140.0);
+                    _pinchAccum = Math.Max(0.45, Math.Min(2.4, _pinchAccum * factor));
+                    if (_pinchAccum >= 1.65 && _zoom < 16)
+                    {
+                        _zoom++;
+                        _pinchAccum /= 2.0;
+                        ApplyLiveMapScale(_pinchAccum);
+                        SyncMapStateToJs();
+                    }
+                    else if (_pinchAccum <= 0.60 && _zoom > 5)
+                    {
+                        _zoom--;
+                        _pinchAccum *= 2.0;
+                        ApplyLiveMapScale(_pinchAccum);
+                        SyncMapStateToJs();
+                    }
+                    else
+                    {
+                        ApplyLiveMapScale(_pinchAccum);
+                    }
+                }
+                return;
+            }
+
+            // 2. Smooth 60 fps GPU Two-Finger Pinch-to-Zoom
+            bool zoomedStep = false;
+            bool scalingNow = e.Delta.Scale > 0 && Math.Abs(e.Delta.Scale - 1.0) > 0.002;
+            if (scalingNow)
+            {
+                _pinchAccum = Math.Max(0.45, Math.Min(2.4, _pinchAccum * e.Delta.Scale));
+                if (_pinchAccum >= 1.65 && _zoom < 16)
+                {
+                    _zoom++;
+                    _pinchAccum /= 2.0;
+                    zoomedStep = true;
+                }
+                else if (_pinchAccum <= 0.60 && _zoom > 5)
+                {
+                    _zoom--;
+                    _pinchAccum *= 2.0;
+                    zoomedStep = true;
+                }
+                ApplyLiveMapScale(_pinchAccum);
+            }
+
+            // 3. Smooth Pan (scaled cleanly by live pinch factor)
+            double dx = e.Delta.Translation.X / Math.Max(0.5, _pinchAccum);
+            double dy = e.Delta.Translation.Y / Math.Max(0.5, _pinchAccum);
+            bool panned = Math.Abs(dx) > 0.1 || Math.Abs(dy) > 0.1;
+            if (panned)
             {
                 double cx = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - dx;
                 double cy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - dy;
                 _viewLon = OfflineTileEngine.TileXToLon(cx / 256.0, _zoom);
                 _viewLat = Math.Max(-85.0, Math.Min(85.0, OfflineTileEngine.TileYToLat(cy / 256.0, _zoom)));
             }
-            if (e.Delta.Scale > 0 && Math.Abs(e.Delta.Scale - 1.0) > 0.005)
+
+            if (zoomedStep || panned)
             {
-                _pinchAccum *= e.Delta.Scale;
-                if (_pinchAccum >= 1.35)
-                {
-                    _zoom = Math.Min(16, _zoom + 1);
-                    _pinchAccum = 1.0;
-                }
-                else if (_pinchAccum <= 0.72)
-                {
-                    _zoom = Math.Max(5, _zoom - 1);
-                    _pinchAccum = 1.0;
-                }
+                SyncMapStateToJs();
             }
-            SyncMapStateToJs();
+        }
+
+        private void NativeMap_ManipulationCompleted(object sender, ManipulationCompletedRoutedEventArgs e)
+        {
+            if (Math.Abs(_pinchAccum - 1.0) > 0.005)
+            {
+                CommitPinchZoomAndReset();
+            }
+            _oneHandZoomActive = false;
+            _oneHandZoomDragged = false;
         }
 
 
@@ -1441,6 +1562,7 @@ namespace MonoBeamW10M
 
         private void NativeMap_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
+            if (_oneHandZoomDragged) { _oneHandZoomDragged = false; return; }
             _zoom = Math.Min(16, _zoom + 1);
             SyncMapStateToJs();
         }
