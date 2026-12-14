@@ -196,10 +196,9 @@ namespace MonoBeamW10M
             RootGrid.Background = new SolidColorBrush(bg);
             NativeMapHost.Background = new SolidColorBrush(bg);
             SearchBarPanel.Background = new SolidColorBrush(barBg);
-            if (DirectionsFabBtn != null)
+            if (DirectionsFabBorder != null)
             {
-                DirectionsFabBtn.Background = new SolidColorBrush(_isDark ? Color.FromArgb(230, 20, 23, 29) : Color.FromArgb(240, 255, 255, 255));
-                DirectionsFabBtn.Foreground = new SolidColorBrush(_isDark ? Colors.White : Color.FromArgb(255, 20, 22, 25));
+                DirectionsFabBorder.Background = new SolidColorBrush(_isDark ? Color.FromArgb(230, 10, 12, 15) : Color.FromArgb(240, 245, 246, 248));
             }
             SearchBox.Foreground = new SolidColorBrush(barFg);
             BottomNavBar.Background = new SolidColorBrush(barBg);
@@ -908,8 +907,20 @@ namespace MonoBeamW10M
             }
         }
 
+        private void ToggleLanguagePicker_Click(object sender, RoutedEventArgs e)
+        {
+            if (LanguageComboBox == null) return;
+            LanguageComboBox.Visibility = LanguageComboBox.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+        }
+
         private void LanguageComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            if (LanguageComboBox != null && LanguageComboBox.SelectedItem != null)
+            {
+                string lbl = LanguageComboBox.SelectedItem.ToString();
+                if (LanguageCurrentTitleText != null) LanguageCurrentTitleText.Text = lbl;
+                if (LanguageCurrentSubText != null) LanguageCurrentSubText.Text = lbl + " · map labels, voice & routing";
+            }
             if (_initializingLanguage || LanguageComboBox == null) return;
             int idx = LanguageComboBox.SelectedIndex;
             if (idx >= 0 && idx < DrivingDynamicsService.WorldLanguages.Count)
@@ -920,10 +931,25 @@ namespace MonoBeamW10M
             }
         }
 
+        private void SelectKeepScreenOled_Click(object sender, RoutedEventArgs e) { if (KeepScreenComboBox != null) KeepScreenComboBox.SelectedIndex = 0; UpdateKeepScreenTabVisuals(0); }
+        private void SelectKeepScreenAlways_Click(object sender, RoutedEventArgs e) { if (KeepScreenComboBox != null) KeepScreenComboBox.SelectedIndex = 1; UpdateKeepScreenTabVisuals(1); }
+        private void SelectKeepScreenSystem_Click(object sender, RoutedEventArgs e) { if (KeepScreenComboBox != null) KeepScreenComboBox.SelectedIndex = 2; UpdateKeepScreenTabVisuals(2); }
+
+        private void UpdateKeepScreenTabVisuals(int idx)
+        {
+            var activeFg = new SolidColorBrush(Color.FromArgb(255, 255, 176, 0));
+            var idleFg = new SolidColorBrush(Color.FromArgb(255, 122, 128, 138));
+            if (KeepScreenOledText != null) KeepScreenOledText.Foreground = idx == 0 ? activeFg : idleFg;
+            if (KeepScreenAlwaysText != null) KeepScreenAlwaysText.Foreground = idx == 1 ? activeFg : idleFg;
+            if (KeepScreenSystemText != null) KeepScreenSystemText.Foreground = idx == 2 ? activeFg : idleFg;
+        }
+
         private void KeepScreenComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
-            if (_initializingLanguage || KeepScreenComboBox == null) return;
+            if (KeepScreenComboBox == null) return;
             int idx = KeepScreenComboBox.SelectedIndex;
+            if (idx >= 0 && idx <= 2) UpdateKeepScreenTabVisuals(idx);
+            if (_initializingLanguage) return;
             if (idx >= 0 && idx <= 2)
             {
                 _keepScreenOnMode = idx;
@@ -1648,6 +1674,24 @@ namespace MonoBeamW10M
             if (rb != null) _travelMode = (rb == ModeBikeRadio) ? "Motorcycle" : ((rb == ModeWalkRadio) ? "Walk" : "Drive");
         }
 
+        private void SelectVoiceBoth_Click(object sender, RoutedEventArgs e) { if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = true; UpdateVoiceSquareVisuals(0); }
+        private void SelectVoiceChimes_Click(object sender, RoutedEventArgs e) { if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = true; UpdateVoiceSquareVisuals(1); }
+        private void SelectVoiceMuted_Click(object sender, RoutedEventArgs e) { if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = true; UpdateVoiceSquareVisuals(2); }
+
+        private void UpdateVoiceSquareVisuals(int idx)
+        {
+            var activeSq = new SolidColorBrush(Colors.White);
+            var idleSq = new SolidColorBrush(Color.FromArgb(255, 74, 79, 87));
+            var activeTxt = new SolidColorBrush(Colors.White);
+            var idleTxt = new SolidColorBrush(Color.FromArgb(255, 122, 128, 138));
+            if (VoiceBothSquare != null) VoiceBothSquare.Background = idx == 0 ? activeSq : idleSq;
+            if (VoiceBothLabel != null) VoiceBothLabel.Foreground = idx == 0 ? activeTxt : idleTxt;
+            if (VoiceChimesSquare != null) VoiceChimesSquare.Background = idx == 1 ? activeSq : idleSq;
+            if (VoiceChimesLabel != null) VoiceChimesLabel.Foreground = idx == 1 ? activeTxt : idleTxt;
+            if (VoiceMutedSquare != null) VoiceMutedSquare.Background = idx == 2 ? activeSq : idleSq;
+            if (VoiceMutedLabel != null) VoiceMutedLabel.Foreground = idx == 2 ? activeTxt : idleTxt;
+        }
+
         private void VoiceModeRadio_Checked(object sender, RoutedEventArgs e)
         {
             if (_audio == null) return;
@@ -1670,6 +1714,7 @@ namespace MonoBeamW10M
             if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = (_voiceModeIdx == 0);
             if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = (_voiceModeIdx == 1);
             if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = (_voiceModeIdx == 2);
+            UpdateVoiceSquareVisuals(_voiceModeIdx);
         }
 
         private void SelectUnitKm_Click(object sender, RoutedEventArgs e)
@@ -2921,6 +2966,8 @@ namespace MonoBeamW10M
                 if (LandscapeVoiceBtn != null) LandscapeVoiceBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
                 if (LandscapeHudBtn != null) LandscapeHudBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
                 if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 12, 12);
+                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 12);
             }
             else
             {
@@ -2932,6 +2979,8 @@ namespace MonoBeamW10M
                 if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
                 _rightFanExpanded = false;
                 RightRailPanel.Visibility = Visibility.Visible;
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 10, 68);
+                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 84);
                 if (_navigating)
                 {
                     NavTopBanner.Visibility = Visibility.Visible;

@@ -76,7 +76,7 @@
                         <Button Tag="Restaurants" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
                             <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE719;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="&#xED56;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>
@@ -412,7 +412,7 @@
             <Button x:Name="DirectionsFabBtn" Click="OpenDirectionsPlanner_Click"
                     VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,10,68"
                     Width="46" Height="46" Background="Transparent" BorderThickness="0" Padding="0">
-                <Border Width="46" Height="46" CornerRadius="12" Background="#E60A0C0F" BorderBrush="#40FFB000" BorderThickness="1">
+                <Border x:Name="DirectionsFabBorder" Width="46" Height="46" CornerRadius="12" Background="#E60A0C0F" BorderBrush="#40FFB000" BorderThickness="1">
                     <Grid Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Border Width="18" Height="18" CornerRadius="3" Background="#FFB000" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
@@ -702,7 +702,21 @@
                 <TextBlock x:Name="SavedStatusText" Text="press and hold anywhere on the map to save a spot, or set home and work."
                            Foreground="#7A808A" FontSize="14" FontWeight="Light" TextWrapping="Wrap" />
             </StackPanel>
-            <ListView x:Name="SavedListView" Grid.Row="1" SelectionChanged="SavedListView_SelectionChanged" />
+            <ListView x:Name="SavedListView" Grid.Row="1" SelectionChanged="SavedListView_SelectionChanged">
+                <ListView.ItemContainerStyle>
+                    <Style TargetType="ListViewItem">
+                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        <Setter Property="Padding" Value="0,0,0,8" />
+                    </Style>
+                </ListView.ItemContainerStyle>
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="#12151A" CornerRadius="12" Padding="14,12">
+                            <TextBlock Text="{Binding}" Foreground="White" FontSize="14" FontWeight="Light" TextWrapping="Wrap" />
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
         </Grid>
 
         <!-- TAB 3: SETTINGS (1:1 Android 1000106788.png / 1000106789.png / 1000106790.png) -->
@@ -776,12 +790,32 @@
                     <RadioButton x:Name="ModeWalkRadio" Content="Walk" GroupName="TravelMode" Foreground="White" Checked="TravelModeRadio_Checked" />
                 </StackPanel>
 
-                <!-- VOICE AND CHIMES -->
-                <TextBlock Text="VOICE AND CHIMES" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
-                <StackPanel Margin="0,0,0,10">
-                    <RadioButton x:Name="VoiceBothRadio" Content="voice and chimes" GroupName="VoiceMode" IsChecked="True" Foreground="White" FontSize="15" Checked="VoiceModeRadio_Checked" Margin="0,0,0,4" />
-                    <RadioButton x:Name="VoiceChimesRadio" Content="chimes only" GroupName="VoiceMode" Foreground="#9FA6B0" FontSize="15" Checked="VoiceModeRadio_Checked" Margin="0,0,0,4" />
-                    <RadioButton x:Name="VoiceMutedRadio" Content="muted" GroupName="VoiceMode" Foreground="#9FA6B0" FontSize="15" Checked="VoiceModeRadio_Checked" />
+                <!-- VOICE AND CHIMES (1:1 Android 1000106788.png Metro Squares) -->
+                <TextBlock Text="VOICE AND CHIMES" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,12" />
+                <StackPanel Margin="0,0,0,12">
+                    <Button Click="SelectVoiceBoth_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,6">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="VoiceBothSquare" Width="9" Height="9" Background="White" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <TextBlock x:Name="VoiceBothLabel" Text="voice and chimes" Foreground="White" FontSize="16" FontWeight="Light" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="SelectVoiceChimes_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,6">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="VoiceChimesSquare" Width="9" Height="9" Background="#4A4F57" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <TextBlock x:Name="VoiceChimesLabel" Text="chimes only" Foreground="#7A808A" FontSize="16" FontWeight="Light" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="SelectVoiceMuted_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0,6">
+                        <StackPanel Orientation="Horizontal">
+                            <Border x:Name="VoiceMutedSquare" Width="9" Height="9" Background="#4A4F57" VerticalAlignment="Center" Margin="0,0,12,0" />
+                            <TextBlock x:Name="VoiceMutedLabel" Text="muted" Foreground="#7A808A" FontSize="16" FontWeight="Light" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+                <StackPanel Visibility="Collapsed">
+                    <RadioButton x:Name="VoiceBothRadio" GroupName="VoiceMode" IsChecked="True" Checked="VoiceModeRadio_Checked" />
+                    <RadioButton x:Name="VoiceChimesRadio" GroupName="VoiceMode" Checked="VoiceModeRadio_Checked" />
+                    <RadioButton x:Name="VoiceMutedRadio" GroupName="VoiceMode" Checked="VoiceModeRadio_Checked" />
                 </StackPanel>
                 <Button Click="PreviewVoice_Click" HorizontalAlignment="Left" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,24">
                     <Border Background="#12151A" CornerRadius="4" Padding="16,11">
@@ -808,10 +842,21 @@
                     <ToggleSwitch Grid.Column="2" x:Name="TrafficToggle" OnContent="on" OffContent="off" MinWidth="0" Foreground="#9FA6B0" VerticalAlignment="Center" Toggled="TrafficToggle_Toggled" />
                 </Grid>
 
-                <!-- KEEP SCREEN ON -->
+                <!-- KEEP SCREEN ON (1:1 Android 1000106789.png inline tabs) -->
                 <TextBlock Text="KEEP SCREEN ON" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
-                <TextBlock Text="oled mode only saves ~2.5x battery with 60s anti-burn-in pixel shift." Foreground="#7A808A" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <ComboBox x:Name="KeepScreenComboBox" HorizontalAlignment="Stretch" Background="#12151A" Foreground="White" BorderBrush="#26FFFFFF" BorderThickness="1" SelectionChanged="KeepScreenComboBox_SelectionChanged" Margin="0,0,0,24">
+                <TextBlock Text="oled mode only saves ~2.5x battery with 60s anti-burn-in pixel shift." Foreground="#7A808A" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,12" />
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,24">
+                    <Button Click="SelectKeepScreenOled_Click" Background="Transparent" BorderThickness="0" Padding="0,4,18,4">
+                        <TextBlock x:Name="KeepScreenOledText" Text="oled only" Foreground="#FFB000" FontSize="15" FontWeight="Light" />
+                    </Button>
+                    <Button Click="SelectKeepScreenAlways_Click" Background="Transparent" BorderThickness="0" Padding="0,4,18,4">
+                        <TextBlock x:Name="KeepScreenAlwaysText" Text="always nav" Foreground="#7A808A" FontSize="15" FontWeight="Light" />
+                    </Button>
+                    <Button Click="SelectKeepScreenSystem_Click" Background="Transparent" BorderThickness="0" Padding="0,4,0,4">
+                        <TextBlock x:Name="KeepScreenSystemText" Text="system" Foreground="#7A808A" FontSize="15" FontWeight="Light" />
+                    </Button>
+                </StackPanel>
+                <ComboBox x:Name="KeepScreenComboBox" Visibility="Collapsed" SelectionChanged="KeepScreenComboBox_SelectionChanged">
                     <ComboBoxItem Content="oled only (recommended)" />
                     <ComboBoxItem Content="always nav" />
                     <ComboBoxItem Content="system" />
@@ -834,10 +879,22 @@
                     <TextBlock Grid.Column="1" x:Name="SyncRoomActiveText" Text="" Foreground="#7A808A" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                 </Grid>
 
-                <!-- LANGUAGE -->
-                <TextBlock Text="LANGUAGE" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
-                <TextBlock Text="map labels, voice &amp; routing across 30 Indian and global languages." Foreground="#7A808A" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <ComboBox x:Name="LanguageComboBox" HorizontalAlignment="Stretch" Background="#12151A" Foreground="White" BorderBrush="#26FFFFFF" BorderThickness="1" SelectionChanged="LanguageComboBox_SelectionChanged" Margin="0,0,0,24" />
+                <!-- LANGUAGE (1:1 Android 1000106790.png) -->
+                <TextBlock Text="LANGUAGE" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,10" />
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                        <TextBlock x:Name="LanguageCurrentTitleText" Text="English" Foreground="White" FontSize="17" FontWeight="Light" />
+                        <TextBlock x:Name="LanguageCurrentSubText" Text="English · map labels, voice &amp; routing" Foreground="#7A808A" FontSize="12" TextWrapping="Wrap" Margin="0,3,0,0" />
+                    </StackPanel>
+                    <Button Grid.Column="1" Click="ToggleLanguagePicker_Click" Background="Transparent" BorderThickness="0" Padding="8,6" VerticalAlignment="Center">
+                        <TextBlock Text="change" Foreground="#FFB000" FontSize="14" FontWeight="Light" />
+                    </Button>
+                </Grid>
+                <ComboBox x:Name="LanguageComboBox" Visibility="Collapsed" HorizontalAlignment="Stretch" Background="#12151A" Foreground="White" BorderBrush="#26FFFFFF" BorderThickness="1" SelectionChanged="LanguageComboBox_SelectionChanged" Margin="0,0,0,24" />
 
                 <!-- DRIVING DYNAMICS -->
                 <TextBlock Text="DRIVING DYNAMICS" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
