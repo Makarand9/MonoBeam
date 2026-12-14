@@ -73,7 +73,7 @@
                         <Button Tag="Restaurants" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
                             <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="&#xE719;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
                                 </StackPanel>
                             </Border>

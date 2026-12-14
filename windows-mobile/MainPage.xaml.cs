@@ -149,10 +149,16 @@ namespace MonoBeamW10M
             {
                 try
                 {
-                    _curLat = Convert.ToDouble(local["last_gps_lat"]);
-                    _curLon = Convert.ToDouble(local["last_gps_lon"]);
-                    _viewLat = _curLat;
-                    _viewLon = _curLon;
+                    double savedLat = Convert.ToDouble(local["last_gps_lat"]);
+                    double savedLon = Convert.ToDouble(local["last_gps_lon"]);
+                    if (!double.IsNaN(savedLat) && !double.IsInfinity(savedLat) && Math.Abs(savedLat) <= 90.0 &&
+                        !double.IsNaN(savedLon) && !double.IsInfinity(savedLon) && Math.Abs(savedLon) <= 180.0)
+                    {
+                        _curLat = savedLat;
+                        _curLon = savedLon;
+                        _viewLat = _curLat;
+                        _viewLon = _curLon;
+                    }
                 }
                 catch { }
             }
@@ -1450,8 +1456,12 @@ namespace MonoBeamW10M
 
         private void UpdatePosition(Geocoordinate coord)
         {
+            if (coord == null) return;
             double newLat = coord.Point.Position.Latitude;
             double newLon = coord.Point.Position.Longitude;
+            if (double.IsNaN(newLat) || double.IsInfinity(newLat) || Math.Abs(newLat) > 90.0 ||
+                double.IsNaN(newLon) || double.IsInfinity(newLon) || Math.Abs(newLon) > 180.0)
+                return;
             double altRaw = coord.Point.Position.Altitude;
             if (!double.IsNaN(altRaw) && !double.IsInfinity(altRaw) && Math.Abs(altRaw) > 0.01)
             {
