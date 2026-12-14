@@ -129,7 +129,7 @@ namespace MonoBeamW10M.Services
                 _navPitchActive = active;
 
                 Visual hostVisual = ElementCompositionPreview.GetElementVisual(mapHost);
-                float targetDeg = active ? -22.0f : 0.0f;
+                float targetDeg = active ? -16.0f : 0.0f;
 
                 ScalarKeyFrameAnimation tilt = _compositor.CreateScalarKeyFrameAnimation();
                 tilt.InsertKeyFrame(1f, targetDeg, _easeOut);
@@ -137,7 +137,7 @@ namespace MonoBeamW10M.Services
                 hostVisual.StartAnimation("RotationAngleInDegrees", tilt);
 
                 Vector3KeyFrameAnimation scale = _compositor.CreateVector3KeyFrameAnimation();
-                scale.InsertKeyFrame(1f, active ? new Vector3(1.20f, 1.20f, 1.0f) : new Vector3(1.0f, 1.0f, 1.0f), _easeOut);
+                scale.InsertKeyFrame(1f, active ? new Vector3(1.12f, 1.12f, 1.0f) : new Vector3(1.0f, 1.0f, 1.0f), _easeOut);
                 scale.Duration = TimeSpan.FromMilliseconds(380);
                 hostVisual.StartAnimation("Scale", scale);
             }
@@ -230,18 +230,24 @@ namespace MonoBeamW10M.Services
             {
                 if (!EnsureCompositor(panel)) return;
                 Visual visual = ElementCompositionPreview.GetElementVisual(panel);
-
+                // On W10M 10586, never overwrite Visual.Offset (it overrides XAML VerticalAlignment="Bottom").
+                // Animate GPU Opacity + gentle Scale instead so layout position stays 100% locked!
                 ScalarKeyFrameAnimation fade = _compositor.CreateScalarKeyFrameAnimation();
                 fade.InsertKeyFrame(0f, 0f);
                 fade.InsertKeyFrame(1f, 1f, _easeOut);
-                fade.Duration = TimeSpan.FromMilliseconds(210);
+                fade.Duration = TimeSpan.FromMilliseconds(200);
                 visual.StartAnimation("Opacity", fade);
 
-                Vector3KeyFrameAnimation offset = _compositor.CreateVector3KeyFrameAnimation();
-                offset.InsertKeyFrame(0f, new Vector3(0f, slideOffsetY, 0f));
-                offset.InsertKeyFrame(1f, Vector3.Zero, _easeOut);
-                offset.Duration = TimeSpan.FromMilliseconds(220);
-                visual.StartAnimation("Offset", offset);
+                FrameworkElement fe = panel as FrameworkElement;
+                if (fe != null && fe.ActualWidth > 10 && fe.ActualHeight > 10)
+                {
+                    visual.CenterPoint = new Vector3((float)(fe.ActualWidth * 0.5), (float)(fe.ActualHeight * 0.5), 0f);
+                    Vector3KeyFrameAnimation sc = _compositor.CreateVector3KeyFrameAnimation();
+                    sc.InsertKeyFrame(0f, new Vector3(0.97f, 0.97f, 1.0f));
+                    sc.InsertKeyFrame(1f, new Vector3(1.0f, 1.0f, 1.0f), _easeOut);
+                    sc.Duration = TimeSpan.FromMilliseconds(200);
+                    visual.StartAnimation("Scale", sc);
+                }
             }
             catch { }
         }

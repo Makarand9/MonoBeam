@@ -28,9 +28,9 @@
                         <Canvas x:Name="OledVectorCanvas" IsHitTestVisible="False" Visibility="Collapsed" />
                         <Canvas x:Name="TrafficLayerCanvas" UseLayoutRounding="True" IsHitTestVisible="False" />
                         <Canvas x:Name="RouteOverlayCanvas" IsHitTestVisible="False">
-                            <Polyline x:Name="NativeRouteCasing" Stroke="#E0000000" StrokeThickness="8.5"
+                            <Polyline x:Name="NativeRouteCasing" Stroke="#E0000000" StrokeThickness="7.5"
                                       StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
-                            <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.6"
+                            <Polyline x:Name="NativeRouteLine" Stroke="White" StrokeThickness="4.0"
                                       StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
                             <Ellipse x:Name="NativeGpsHalo" Width="34" Height="34" Fill="#55FFFFFF" IsHitTestVisible="False" Visibility="Collapsed" />
                             <Ellipse x:Name="NativeGpsDot" Width="16" Height="16" Fill="White" Stroke="#111316" StrokeThickness="3" />
@@ -45,49 +45,61 @@
 
             <!-- Top Search Bar (Idle) + Borderless Quick-Search Strip -->
             <StackPanel x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0">
-                <Border Background="#EC0A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="8,4">
+                <Border Background="#E80D1014" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="12" Padding="6,2">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <Button Grid.Column="0" Click="OpenTimeline_Click"
-                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="6,4,6,4" VerticalAlignment="Center">
-                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE81C;" FontSize="17" Foreground="#CCFFFFFF" />
+                                Background="Transparent" BorderThickness="0" Padding="8,6" VerticalAlignment="Center">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE81C;" FontSize="16" Foreground="#B8FFFFFF" />
                         </Button>
-                        <Button Grid.Column="1" Click="SearchIcon_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped"
-                                Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" Padding="6,4,6,4" VerticalAlignment="Center">
-                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="16" Foreground="#CCFFFFFF" />
+                        <Button Grid.Column="1" Click="SearchGo_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped"
+                                Background="Transparent" BorderThickness="0" Padding="6,6" VerticalAlignment="Center">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE721;" FontSize="15" Foreground="#B8FFFFFF" />
                         </Button>
                         <TextBox Grid.Column="2" x:Name="SearchBox" PlaceholderText="where to?" Background="Transparent"
-                                 BorderThickness="0" Foreground="White" FontSize="15" KeyDown="SearchBox_KeyDown" />
-                        <Button Grid.Column="3" Content="Go" Click="SearchGo_Click" Holding="OpenNearbyPopup_Holding" RightTapped="OpenNearbyPopup_RightTapped" Background="#262A30" Foreground="White" Margin="4,0,0,0" />
-                        <Button Grid.Column="4" Content="Mic" Click="VoiceSearch_Click" Background="#262A30" Foreground="White" Margin="4,0,0,0" />
+                                 BorderThickness="0" Foreground="White" FontSize="15" VerticalAlignment="Center" KeyDown="SearchBox_KeyDown" />
+                        <Button Grid.Column="3" Click="VoiceSearch_Click" Background="Transparent" BorderThickness="0" Padding="8,6" VerticalAlignment="Center">
+                            <FontIcon FontFamily="Segoe MDL2 Assets" Glyph="&#xE720;" FontSize="16" Foreground="#CCFFFFFF" />
+                        </Button>
                     </Grid>
                 </Border>
                 <ScrollViewer x:Name="QuickSearchStrip" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Margin="0,6,0,0">
                     <StackPanel Orientation="Horizontal">
                         <Button Tag="Restaurants" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
-                                <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" />
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7E8;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Border>
                         </Button>
                         <Button Tag="Petrol" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
-                                <TextBlock Text="petrol" Foreground="White" FontSize="12" FontWeight="Light" />
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE7EC;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="petrol" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Border>
                         </Button>
                         <Button Tag="Hotels" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
-                                <TextBlock Text="hotels" Foreground="White" FontSize="12" FontWeight="Light" />
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="hotels" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Border>
                         </Button>
                         <Button Click="OpenNearbyPopup_Click" Background="Transparent" BorderThickness="0" Padding="0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="16" Padding="12,5">
-                                <TextBlock Text="&#x22EF; more" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" />
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" Foreground="#B8FFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="more" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                                </StackPanel>
                             </Border>
                         </Button>
                     </StackPanel>
@@ -95,7 +107,7 @@
             </StackPanel>
 
             <!-- Subtle GPS Status Pill -->
-            <Border x:Name="MapStatusPill" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="12,62,12,0"
+            <Border x:Name="MapStatusPill" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="12,96,12,0"
                     Background="#DC0A0C0F" BorderThickness="0" Padding="10,4" Visibility="Collapsed">
                 <TextBlock x:Name="MapStatusText" Text="Finding where you are — just a moment" Foreground="#D0D4DA" FontSize="12" />
             </Border>
@@ -194,26 +206,69 @@
 
             <!-- Right-Hand Rail: OLED + Light/Dark + GPS + Quick Mute/Chime/Voice -->
             
-            <!-- SYMMETRICAL LANDSCAPE LEFT EDGE: ⋮ [🔍] -->
-            <StackPanel x:Name="LandscapeLeftHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="8,0,0,0" Visibility="Collapsed">
-                <StackPanel VerticalAlignment="Center" Padding="6,10" Tapped="OpenLandscapeLeftDrawer_Tapped">
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" />
+            <!-- COMPACT FLOATING LANDSCAPE NAVIGATION CARD (Exact Match to Android 1000106793.png!) -->
+            <Border x:Name="LandscapeNavCard" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="14,12,0,0"
+                    Width="296" Background="#EB0C0F14" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="12"
+                    Padding="14,10" Visibility="Collapsed">
+                <StackPanel>
+                    <Grid Margin="0,0,0,8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LandscapeNavArrowText" Text="&#x21B0;" Foreground="White" FontSize="20" FontWeight="Light"
+                                   VerticalAlignment="Center" Margin="0,0,10,0" />
+                        <TextBlock x:Name="LandscapeNavTopText" Grid.Column="1" Text="150 m · Continue on route" Foreground="White"
+                                   FontSize="15" FontWeight="Light" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </Grid>
+                    <Border Height="1" Background="#1FFFFFFF" Margin="0,0,0,8" />
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="LandscapeNavSpeedText" Grid.Column="0" Text="0 km/h" Foreground="White" FontSize="14" FontWeight="Light" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LandscapeNavDistText" Grid.Column="1" Text="0.0 km" Foreground="#9FA6B0" FontSize="14" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LandscapeNavEtaText" Grid.Column="2" Text="--:--" Foreground="White" FontSize="14" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Button Grid.Column="3" Click="EndActiveNav_Click" Width="32" Height="32" Background="Transparent" BorderThickness="0" Padding="0">
+                            <TextBlock Text="&#x2715;" Foreground="#CCFFFFFF" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Button>
+                    </Grid>
                 </StackPanel>
-                <Button Content="&#xE721;" FontFamily="Segoe MDL2 Assets" Click="OpenLandscapeLeftDrawer_Click"
-                        Width="40" Height="40" Background="#EC101216" Foreground="White" BorderThickness="0" FontSize="16" Margin="4,0,0,0" />
+            </Border>
+
+            <!-- SYMMETRICAL LANDSCAPE LEFT EDGE: ⋮ [🔍] (Real 32x44 hit-testable Button + Android circular icon!) -->
+            <StackPanel x:Name="LandscapeLeftHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="6,0,0,0" Visibility="Collapsed">
+                <Button Click="OpenLandscapeLeftDrawer_Click" Width="32" Height="44" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" Margin="0,0,0,5" />
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" Margin="0,0,0,5" />
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" />
+                    </StackPanel>
+                </Button>
+                <Button Click="OpenLandscapeLeftDrawer_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="2,0,0,0">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
             </StackPanel>
 
-            <!-- SYMMETRICAL LANDSCAPE RIGHT EDGE: [⌖] ⋮ -->
-            <StackPanel x:Name="LandscapeRightHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0" Visibility="Collapsed">
-                <Button Content="&#xE81D;" FontFamily="Segoe MDL2 Assets" Click="LocateMe_Click"
-                        Width="40" Height="40" Background="#EC101216" Foreground="White" BorderThickness="0" FontSize="16" Margin="0,0,4,0" />
-                <StackPanel VerticalAlignment="Center" Padding="6,10" Tapped="OpenLandscapeRightFan_Tapped">
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" Margin="0,0,0,5" />
-                    <Ellipse Width="3.5" Height="3.5" Fill="#99FFFFFF" />
-                </StackPanel>
+            <!-- SYMMETRICAL LANDSCAPE RIGHT EDGE: [⌖] ⋮ (Real 32x44 hit-testable Button + Android circular icon!) -->
+            <StackPanel x:Name="LandscapeRightHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0" Visibility="Collapsed">
+                <Button Click="LocateMe_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,2,0">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock Text="&#xE81D;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <Button Click="OpenLandscapeRightFan_Click" Width="32" Height="44" Background="Transparent" BorderThickness="0" Padding="0" VerticalAlignment="Center">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" Margin="0,0,0,5" />
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" Margin="0,0,0,5" />
+                        <Ellipse Width="3.5" Height="3.5" Fill="#B8FFFFFF" />
+                    </StackPanel>
+                </Button>
             </StackPanel>
 
             <!-- FLOATING BORDERLESS LANDSCAPE METRO DRAWER -->
@@ -280,6 +335,12 @@
                         </Border>
                     </Button>
                 </StackPanel>
+                <Button x:Name="LandscapeRightCloseBtn" Click="CloseLandscapeDrawers_Click" Visibility="Collapsed"
+                        Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,7,0,0" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <TextBlock Text="&#x2715;" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
             </StackPanel>
 
             <!-- Floating Borderless Monochrome Directions (↱) Button -->
@@ -661,18 +722,46 @@
             </Grid>
         </Grid>
 
-        <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (Exact Parity with Android) -->
-        <Grid x:Name="BottomNavBar" CacheMode="BitmapCache" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="46" Background="#F5000000">
+        <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (1:1 Android Icon + Active Pill) -->
+        <Grid x:Name="BottomNavBar" CacheMode="BitmapCache" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="48" Background="#F5000000" Padding="8,4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button Grid.Column="0" Content="map" x:Name="TabMapBtn" Click="TabMap_Click" FontWeight="SemiBold" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="White" BorderThickness="0" />
-            <Button Grid.Column="1" Content="offline" x:Name="TabOfflineBtn" Click="TabOffline_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
-            <Button Grid.Column="2" Content="saved" x:Name="TabSavedBtn" Click="TabSaved_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
-            <Button Grid.Column="3" Content="settings" x:Name="TabSettingsBtn" Click="TabSettings_Click" FontWeight="Light" FontSize="13" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" Foreground="#88FFFFFF" BorderThickness="0" />
+            <Button Grid.Column="0" x:Name="TabMapBtn" Click="TabMap_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="0">
+                <Border x:Name="TabMapPill" Background="#1A1D24" CornerRadius="8" Padding="8,5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TabMapIcon" Text="&#xE707;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock x:Name="TabMapLabel" Text="map" Foreground="White" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Button>
+            <Button Grid.Column="1" x:Name="TabOfflineBtn" Click="TabOffline_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="0">
+                <Border x:Name="TabOfflinePill" Background="Transparent" CornerRadius="8" Padding="8,5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TabOfflineIcon" Text="&#xE753;" FontFamily="Segoe MDL2 Assets" Foreground="#7A808A" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock x:Name="TabOfflineLabel" Text="offline" Foreground="#7A808A" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Button>
+            <Button Grid.Column="2" x:Name="TabSavedBtn" Click="TabSaved_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="0">
+                <Border x:Name="TabSavedPill" Background="Transparent" CornerRadius="8" Padding="8,5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TabSavedIcon" Text="&#xE8A4;" FontFamily="Segoe MDL2 Assets" Foreground="#7A808A" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock x:Name="TabSavedLabel" Text="saved" Foreground="#7A808A" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Button>
+            <Button Grid.Column="3" x:Name="TabSettingsBtn" Click="TabSettings_Click" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Background="Transparent" BorderThickness="0" Padding="0">
+                <Border x:Name="TabSettingsPill" Background="Transparent" CornerRadius="8" Padding="8,5" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock x:Name="TabSettingsIcon" Text="&#xE713;" FontFamily="Segoe MDL2 Assets" Foreground="#7A808A" FontSize="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                        <TextBlock x:Name="TabSettingsLabel" Text="settings" Foreground="#7A808A" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+            </Button>
         </Grid>
 
         <!-- BORDERLESS DIRECTIONS PLANNER OVERLAY (Online + Offline From -> To) -->

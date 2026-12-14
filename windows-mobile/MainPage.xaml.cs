@@ -194,10 +194,24 @@ namespace MonoBeamW10M
             BottomNavBar.Background = new SolidColorBrush(barBg);
             var tabFg = new SolidColorBrush(barFg);
             var tabMuted = new SolidColorBrush(_isDark ? Color.FromArgb(255, 165, 172, 180) : Color.FromArgb(255, 70, 74, 80));
-            TabMapBtn.Foreground = MapTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
-            TabOfflineBtn.Foreground = OfflineTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
-            TabSavedBtn.Foreground = SavedTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
-            TabSettingsBtn.Foreground = SettingsTab.Visibility == Visibility.Visible ? tabFg : tabMuted;
+            var pillOn = new SolidColorBrush(Color.FromArgb(255, 24, 29, 36));
+            var pillOff = new SolidColorBrush(Colors.Transparent);
+            bool mOn = MapTab.Visibility == Visibility.Visible;
+            bool oOn = OfflineTab.Visibility == Visibility.Visible;
+            bool sOn = SavedTab.Visibility == Visibility.Visible;
+            bool gOn = SettingsTab.Visibility == Visibility.Visible;
+            if (TabMapPill != null) TabMapPill.Background = mOn ? pillOn : pillOff;
+            if (TabOfflinePill != null) TabOfflinePill.Background = oOn ? pillOn : pillOff;
+            if (TabSavedPill != null) TabSavedPill.Background = sOn ? pillOn : pillOff;
+            if (TabSettingsPill != null) TabSettingsPill.Background = gOn ? pillOn : pillOff;
+            if (TabMapIcon != null) TabMapIcon.Foreground = mOn ? tabFg : tabMuted;
+            if (TabMapLabel != null) TabMapLabel.Foreground = mOn ? tabFg : tabMuted;
+            if (TabOfflineIcon != null) TabOfflineIcon.Foreground = oOn ? tabFg : tabMuted;
+            if (TabOfflineLabel != null) TabOfflineLabel.Foreground = oOn ? tabFg : tabMuted;
+            if (TabSavedIcon != null) TabSavedIcon.Foreground = sOn ? tabFg : tabMuted;
+            if (TabSavedLabel != null) TabSavedLabel.Foreground = sOn ? tabFg : tabMuted;
+            if (TabSettingsIcon != null) TabSettingsIcon.Foreground = gOn ? tabFg : tabMuted;
+            if (TabSettingsLabel != null) TabSettingsLabel.Foreground = gOn ? tabFg : tabMuted;
             if (ThemeToggleIcon != null) ThemeToggleIcon.Text = _isDark ? "\uE706" : "\uE708";
 
             if (_oledActive)
@@ -289,7 +303,7 @@ namespace MonoBeamW10M
                                     Width = 256,
                                     Height = 256,
                                     Stretch = Stretch.Fill,
-                                    Source = new BitmapImage(new Uri(localUri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 }
+                                    Source = new BitmapImage(new Uri(localUri)) { DecodePixelWidth = 512, DecodePixelHeight = 512 }
                                 };
                                 Canvas.SetLeft(img, left);
                                 Canvas.SetTop(img, top);
@@ -363,7 +377,7 @@ namespace MonoBeamW10M
                                 string localHill = _tiles.GetCachedHillshadeTileUri(tz, wtx, ty);
                                 if (localHill != null)
                                 {
-                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
+                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) { DecodePixelWidth = 512, DecodePixelHeight = 512 } };
                                     Canvas.SetLeft(tpImg, left);
                                     Canvas.SetTop(tpImg, top);
                                     TopoLayerCanvas.Children.Add(tpImg);
@@ -447,23 +461,36 @@ namespace MonoBeamW10M
             var pts = new PointCollection();
             if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count >= 2)
             {
-                var routeSourcePts = SimplifyRoutePointsIfLong(_currentRoute.Points, 350);
-                // Keep Polyline coordinates within Direct2D's safe range so long routes ALWAYS render at high zoom!
-                double minX = -3000.0, maxX = w + 3000.0;
-                double minY = -3000.0, maxY = h + 3000.0;
-                double prevPx = double.NaN, prevPy = double.NaN;
-                for (int i = 0; i < routeSourcePts.Count; i++)
+                // Exact viewport-clipped route polyline: preserves 100% of every local road curve & intersection
+                // even on 1000+ km routes, while clipping off-screen segments cleanly along the exact road angle!
+                double minX = -320.0, maxX = w + 320.0;
+                double minY = -320.0, maxY = h + 320.0;
+                double prevAddX = double.NaN, prevAddY = double.NaN;
+                var rawPts = _currentRoute.Points;
+                double x0 = OfflineTileEngine.LonToTileXDouble(rawPts[0].Longitude, _zoom) * 256.0 - ox;
+                double y0 = OfflineTileEngine.LatToTileYDouble(rawPts[0].Latitude, _zoom) * 256.0 - oy;
+                for (int i = 1; i < rawPts.Count; i++)
                 {
-                    var p = routeSourcePts[i];
-                    double px = OfflineTileEngine.LonToTileXDouble(p.Longitude, _zoom) * 256.0 - ox;
-                    double py = OfflineTileEngine.LatToTileYDouble(p.Latitude, _zoom) * 256.0 - oy;
-                    // Clamp extreme far-off coordinates to safe Direct2D bounds while preserving exact direction
-                    double cxp = Math.Max(minX, Math.Min(maxX, px));
-                    double cyp = Math.Max(minY, Math.Min(maxY, py));
-                    if (!double.IsNaN(prevPx) && Math.Abs(cxp - prevPx) < 0.5 && Math.Abs(cyp - prevPy) < 0.5) continue;
-                    pts.Add(new Point(cxp, cyp));
-                    prevPx = cxp;
-                    prevPy = cyp;
+                    double x1 = OfflineTileEngine.LonToTileXDouble(rawPts[i].Longitude, _zoom) * 256.0 - ox;
+                    double y1 = OfflineTileEngine.LatToTileYDouble(rawPts[i].Latitude, _zoom) * 256.0 - oy;
+                    double cx0 = x0, cy0 = y0, cx1 = x1, cy1 = y1;
+                    if (ClipSegmentToBox(ref cx0, ref cy0, ref cx1, ref cy1, minX, minY, maxX, maxY))
+                    {
+                        if (double.IsNaN(prevAddX) || Math.Abs(cx0 - prevAddX) > 0.6 || Math.Abs(cy0 - prevAddY) > 0.6)
+                        {
+                            pts.Add(new Point(cx0, cy0));
+                            prevAddX = cx0;
+                            prevAddY = cy0;
+                        }
+                        if (Math.Abs(cx1 - prevAddX) > 0.6 || Math.Abs(cy1 - prevAddY) > 0.6)
+                        {
+                            pts.Add(new Point(cx1, cy1));
+                            prevAddX = cx1;
+                            prevAddY = cy1;
+                        }
+                    }
+                    x0 = x1;
+                    y0 = y1;
                 }
             }
             var casingPts = new PointCollection();
@@ -628,7 +655,7 @@ namespace MonoBeamW10M
                         double h = NativeMapHost.ActualHeight > 0 ? NativeMapHost.ActualHeight : 600.0;
                         double ox = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - w / 2.0;
                         double oy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - h / 2.0;
-                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
+                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 512, DecodePixelHeight = 512 } };
                         Canvas.SetLeft(img, Math.Round(gridX * (double)tilePx - ox));
                         Canvas.SetTop(img, Math.Round(ty * (double)tilePx - oy));
                         TopoLayerCanvas.Children.Add(img);
@@ -670,7 +697,7 @@ namespace MonoBeamW10M
                                 Height = 256,
                                 Stretch = Stretch.Fill,
                                 UseLayoutRounding = true,
-                                Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256, CreateOptions = BitmapCreateOptions.IgnoreImageCache }
+                                Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 512, DecodePixelHeight = 512, CreateOptions = BitmapCreateOptions.IgnoreImageCache }
                             };
                             Canvas.SetLeft(img, liveLeft);
                             Canvas.SetTop(img, liveTop);
@@ -688,21 +715,42 @@ namespace MonoBeamW10M
             }
         }
 
-        private static List<BasicGeoposition> SimplifyRoutePointsIfLong(IList<BasicGeoposition> points, int maxPoints)
+        private static bool ClipSegmentToBox(ref double x0, ref double y0, ref double x1, ref double y1,
+            double minX, double minY, double maxX, double maxY)
         {
-            if (points == null || points.Count <= maxPoints)
+            // Liang-Barsky exact line-rectangle clipping (preserves exact road entry/exit angle)
+            double dx = x1 - x0;
+            double dy = y1 - y0;
+            double t0 = 0.0, t1 = 1.0;
+            double[] p = { -dx, dx, -dy, dy };
+            double[] q = { x0 - minX, maxX - x0, y0 - minY, maxY - y0 };
+            for (int k = 0; k < 4; k++)
             {
-                return points as List<BasicGeoposition> ?? new List<BasicGeoposition>(points);
+                if (Math.Abs(p[k]) < 1e-9)
+                {
+                    if (q[k] < 0.0) return false;
+                }
+                else
+                {
+                    double r = q[k] / p[k];
+                    if (p[k] < 0.0)
+                    {
+                        if (r > t1) return false;
+                        if (r > t0) t0 = r;
+                    }
+                    else
+                    {
+                        if (r < t0) return false;
+                        if (r < t1) t1 = r;
+                    }
+                }
             }
-            var result = new List<BasicGeoposition>(maxPoints + 2);
-            double step = (double)(points.Count - 1) / (maxPoints - 1);
-            for (int i = 0; i < maxPoints - 1; i++)
-            {
-                int idx = (int)Math.Round(i * step);
-                if (idx >= 0 && idx < points.Count) result.Add(points[idx]);
-            }
-            result.Add(points[points.Count - 1]);
-            return result;
+            double nx0 = x0 + t0 * dx;
+            double ny0 = y0 + t0 * dy;
+            double nx1 = x0 + t1 * dx;
+            double ny1 = y0 + t1 * dy;
+            x0 = nx0; y0 = ny0; x1 = nx1; y1 = ny1;
+            return true;
         }
 
         private void NativeMap_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -823,10 +871,10 @@ namespace MonoBeamW10M
         {
             try
             {
-                if (TabMapBtn != null) TabMapBtn.Content = LocalizationService.T("map");
-                if (TabOfflineBtn != null) TabOfflineBtn.Content = LocalizationService.T("offline");
-                if (TabSavedBtn != null) TabSavedBtn.Content = LocalizationService.T("saved");
-                if (TabSettingsBtn != null) TabSettingsBtn.Content = LocalizationService.T("settings");
+                if (TabMapLabel != null) TabMapLabel.Text = LocalizationService.T("map");
+                if (TabOfflineLabel != null) TabOfflineLabel.Text = LocalizationService.T("offline");
+                if (TabSavedLabel != null) TabSavedLabel.Text = LocalizationService.T("saved");
+                if (TabSettingsLabel != null) TabSettingsLabel.Text = LocalizationService.T("settings");
                 if (SearchBox != null) SearchBox.PlaceholderText = LocalizationService.T("where_to");
                 if (StartNavBtn != null && !_navigating) StartNavBtn.Content = LocalizationService.T("start_nav");
                 if (ModeDriveRadio != null) ModeDriveRadio.Content = LocalizationService.T("car");
@@ -1451,6 +1499,7 @@ namespace MonoBeamW10M
             var txtBrush = new SolidColorBrush(over ? Color.FromArgb(255, 255, 90, 77) : Colors.White);
 
             HomeSpeedValue.Text = dispSpd.ToString("0");
+            if (LandscapeNavSpeedText != null) LandscapeNavSpeedText.Text = dispSpd.ToString("0") + " " + unitLbl;
             HomeSpeedUnit.Text = unitLbl;
             HomeSpeedValue.Foreground = txtBrush;
             HomeSpeedBadge.BorderBrush = ringBrush;
@@ -1557,6 +1606,7 @@ namespace MonoBeamW10M
             if (AltitudeBadge != null) AltitudeBadge.Visibility = _topoEnabled ? Visibility.Visible : Visibility.Collapsed;
             if (AltitudeBadgeText != null) AltitudeBadgeText.Text = _altitudeMeters.HasValue ? ("▲ " + _altitudeMeters.Value + " m") : "▲ topo";
             ApplyThemeAndLoadMap();
+            ApplyOrientationChrome();
         }
 
         private void ToggleTheme_Click(object sender, RoutedEventArgs e)
@@ -1972,6 +2022,9 @@ namespace MonoBeamW10M
             ActiveNavBottomBar.Visibility = Visibility.Collapsed;
             HomeSpeedBadge.Visibility = Visibility.Collapsed;
             NavTopBanner.Visibility = Visibility.Collapsed;
+            if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+            if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+            if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
             BottomNavBar.Visibility = Visibility.Visible;
             SearchBarPanel.Visibility = Visibility.Visible;
             RouteCard.Visibility = Visibility.Collapsed;
@@ -1981,6 +2034,7 @@ namespace MonoBeamW10M
             StartLocationLabel.Text = "From: Your location";
             StartLocationPanel.Visibility = Visibility.Collapsed;
             ResetOledIdleText();
+            ApplyOrientationChrome();
             PushLiveTileUpdate();
             SyncMapStateToJs();
         }
@@ -2031,6 +2085,12 @@ namespace MonoBeamW10M
                 UpdateTurnArrows(firstStep != null ? firstStep.Modifier : "straight", firstInstr);
                 ActiveNavEtaText.Text = etaStr;
                 ActiveNavSubText.Text = totDistStr + " · " + arrTime + " · " + spdStr;
+                if (LandscapeNavArrowText != null) LandscapeNavArrowText.Text = NavTurnArrowText.Text;
+                if (LandscapeNavTopText != null) LandscapeNavTopText.Text = FormatDistanceClean(firstDist) + " · " + firstInstr;
+                if (LandscapeNavSpeedText != null) LandscapeNavSpeedText.Text = spdStr;
+                if (LandscapeNavDistText != null) LandscapeNavDistText.Text = totDistStr;
+                if (LandscapeNavEtaText != null) LandscapeNavEtaText.Text = arrTime;
+                ApplyOrientationChrome();
 
                 OledDistText.Text = FormatDistanceClean(firstDist);
                 OledStreetText.Text = firstInstr;
@@ -2356,6 +2416,11 @@ namespace MonoBeamW10M
             UpdateTurnArrows(steps != null && steps.Count > 0 ? steps[_stepIndex].Modifier : "straight", instr);
             ActiveNavEtaText.Text = etaFormatted;
             ActiveNavSubText.Text = remDistLabel + " · " + arrClock + " · " + curSpd;
+            if (LandscapeNavArrowText != null) LandscapeNavArrowText.Text = NavTurnArrowText.Text;
+            if (LandscapeNavTopText != null) LandscapeNavTopText.Text = distLabel + " · " + NavInstructionText.Text;
+            if (LandscapeNavSpeedText != null) LandscapeNavSpeedText.Text = curSpd;
+            if (LandscapeNavDistText != null) LandscapeNavDistText.Text = remDistLabel;
+            if (LandscapeNavEtaText != null) LandscapeNavEtaText.Text = arrClock;
             OledEtaText.Text = etaFormatted;
             OledSubText.Text = remDistLabel + " · " + arrClock;
             if ((DateTime.UtcNow - _lastTilePushUtc).TotalSeconds >= 15)
@@ -2764,31 +2829,64 @@ namespace MonoBeamW10M
 
         private void ApplyOrientationChrome()
         {
-            bool onMap = MapTab.Visibility == Visibility.Visible;
+            bool onMap = MapTab.Visibility == Visibility.Visible && !_oledActive;
             if (!onMap)
             {
-                LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-                LandscapeRightHandle.Visibility = Visibility.Collapsed;
-                LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
                 return;
             }
             if (_isLandscapeMode)
             {
                 BottomNavBar.Visibility = Visibility.Collapsed;
                 SearchBarPanel.Visibility = Visibility.Collapsed;
-                LandscapeLeftHandle.Visibility = LandscapeLeftDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
-                LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
+                if (_navigating)
+                {
+                    // Exact Android 1000106793.png: single compact floating top-left card, zero full-width bars!
+                    NavTopBanner.Visibility = Visibility.Collapsed;
+                    ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+                    HomeSpeedBadge.Visibility = Visibility.Collapsed;
+                    if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Visible;
+                    if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                    if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+                    if (LandscapeLeftHandle != null)
+                        LandscapeLeftHandle.Visibility = LandscapeLeftDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                }
+                if (LandscapeRightHandle != null)
+                    LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
                 RightRailPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeRightCloseBtn != null)
+                    LandscapeRightCloseBtn.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
             }
             else
             {
-                LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-                LandscapeRightHandle.Visibility = Visibility.Collapsed;
-                LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+                if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
                 _rightFanExpanded = false;
                 RightRailPanel.Visibility = Visibility.Visible;
-                if (ActiveNavBottomBar.Visibility != Visibility.Visible)
+                if (_navigating)
                 {
+                    NavTopBanner.Visibility = Visibility.Visible;
+                    ActiveNavBottomBar.Visibility = Visibility.Visible;
+                    HomeSpeedBadge.Visibility = Visibility.Visible;
+                    BottomNavBar.Visibility = Visibility.Collapsed;
+                    SearchBarPanel.Visibility = Visibility.Collapsed;
+                }
+                else
+                {
+                    NavTopBanner.Visibility = Visibility.Collapsed;
+                    ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+                    HomeSpeedBadge.Visibility = Visibility.Collapsed;
                     BottomNavBar.Visibility = Visibility.Visible;
                     SearchBarPanel.Visibility = Visibility.Visible;
                 }
@@ -2819,6 +2917,12 @@ namespace MonoBeamW10M
         }
 
         private void OpenLandscapeRightFan_Tapped(object sender, Windows.UI.Xaml.Input.TappedRoutedEventArgs e)
+        {
+            _rightFanExpanded = true;
+            ApplyOrientationChrome();
+        }
+
+        private void OpenLandscapeRightFan_Click(object sender, RoutedEventArgs e)
         {
             _rightFanExpanded = true;
             ApplyOrientationChrome();

@@ -41,6 +41,49 @@ namespace MonoBeamW10M.Services
         private readonly HttpClient _http;
         public string TomTomApiKey { get; set; }
         private bool _tomTomQuotaExhausted = false;
+        private static readonly byte[] _darkMonoLut = BuildDarkMonoLut();
+        private static readonly byte[] _lightMonoLut = BuildLightMonoLut();
+
+        private static byte[] BuildDarkMonoLut()
+        {
+            // Smooth, continuous anti-aliased dark monochrome curve (ZERO hard cutoff cliff!)
+            // Keeps pure #000000 background while preserving sub-pixel smooth road edges & crisp labels.
+            byte[] lut = new byte[256];
+            for (int v = 0; v < 256; v++)
+            {
+                int inv = 255 - v;
+                if (inv <= 38)
+                {
+                    // Crush OSM grey land/village polygon fills cleanly to pure AMOLED #000000 (matching Android!)
+                    lut[v] = 0;
+                }
+                else
+                {
+                    double t = (inv - 38) / 217.0;
+                    // Continuous smooth toe (zero step cliff!) so road borders & labels stay silky smooth
+                    double curved = Math.Pow(t, 1.25);
+                    int outV = (int)Math.Round(curved * 240.0);
+                    if (outV < 0) outV = 0;
+                    if (outV > 240) outV = 240;
+                    lut[v] = (byte)outV;
+                }
+            }
+            return lut;
+        }
+
+        private static byte[] BuildLightMonoLut()
+        {
+            byte[] lut = new byte[256];
+            for (int v = 0; v < 256; v++)
+            {
+                double t = v / 255.0;
+                int outV = (int)Math.Round(12.0 + Math.Pow(t, 0.96) * 238.0);
+                if (outV < 12) outV = 12;
+                if (outV > 250) outV = 250;
+                lut[v] = (byte)outV;
+            }
+            return lut;
+        }
         private readonly string _tilesRootPath;
         private readonly string _manifestsRootPath;
 
@@ -61,9 +104,9 @@ namespace MonoBeamW10M.Services
             try
             {
                 var settings = ApplicationData.Current.LocalSettings.Values;
-                if (settings.ContainsKey("purged_carto_0052")) return;
-                settings["purged_carto_0052"] = true;
-                DateTime cutoff = new DateTime(2026, 12, 14, 7, 0, 0, DateTimeKind.Utc);
+                if (settings.ContainsKey("purged_lut_0070")) return;
+                settings["purged_lut_0070"] = true;
+                DateTime cutoff = new DateTime(2026, 12, 14, 0, 0, 0, DateTimeKind.Utc);
                 foreach (string sub in new[] { "dark", "light" })
                 {
                     string dir = Path.Combine(_tilesRootPath, sub);
@@ -232,29 +275,11 @@ namespace MonoBeamW10M.Services
                         ExifOrientationMode.IgnoreExifOrientation,
                         ColorManagementMode.DoNotColorManage);
                     byte[] pixels = provider.DetachPixelData();
+                    byte[] lut = darkMode ? _darkMonoLut : _lightMonoLut;
                     for (int i = 0; i < pixels.Length; i += 4)
                     {
                         int gray = (pixels[i + 2] * 77 + pixels[i + 1] * 150 + pixels[i] * 29) >> 8;
-                        if (darkMode)
-                        {
-                            // Proven crisp monochrome dark formula (preserves white/yellow rural roads + pure black background)
-                            gray = 255 - gray;
-                            if (gray < 46)
-                            {
-                                gray = 0;
-                            }
-                            else
-                            {
-                                gray = (int)((gray - 46) * 1.18 + 30);
-                                if (gray > 240) gray = 240;
-                            }
-                        }
-                        else
-                        {
-                            if (gray < 10) gray = 10;
-                            if (gray > 248) gray = 248;
-                        }
-                        byte g = (byte)gray;
+                        byte g = lut[gray];
                         pixels[i] = g;
                         pixels[i + 1] = g;
                         pixels[i + 2] = g;
@@ -358,7 +383,7 @@ namespace MonoBeamW10M.Services
                 try
                 {
                     string ttStyle = darkMode ? "night" : "main";
-                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}&tileSize=256", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
+                    string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}&tileSize=512", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
                     var ttResp = await _http.GetAsync(ttUrl);
                     if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
                     byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
@@ -784,7 +809,7 @@ namespace MonoBeamW10M.Services
         {
             if (string.IsNullOrWhiteSpace(tomTomKey)) return null;
             string url = string.Format(
-                "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{0}/{1}/{2}.png?key={3}&tileSize=256&thickness=4",
+                "https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{0}/{1}/{2}.png?key={3}&tileSize=512&thickness=4",
                 z, x, y, Uri.EscapeDataString(tomTomKey.Trim()));
             try
             {
