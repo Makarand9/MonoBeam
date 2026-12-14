@@ -163,7 +163,12 @@ namespace MonoBeamW10M
                 catch { }
             }
             if (local.ContainsKey("TomTomKey")) TomTomKeyBox.Text = local["TomTomKey"] as string ?? "";
-            if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null) SyncRoomBox.Text = local["SyncRoomCode"] as string ?? "";
+            if (local.ContainsKey("SyncRoomCode") && SyncRoomBox != null)
+            {
+                string savedRoom = local["SyncRoomCode"] as string ?? "";
+                SyncRoomBox.Text = savedRoom;
+                if (SyncRoomActiveText != null) SyncRoomActiveText.Text = string.IsNullOrWhiteSpace(savedRoom) ? "" : ("active: " + savedRoom);
+            }
             if (local.ContainsKey("KeepScreenOnMode")) _keepScreenOnMode = Convert.ToInt32(local["KeepScreenOnMode"]);
             if (KeepScreenComboBox != null) KeepScreenComboBox.SelectedIndex = Math.Max(0, Math.Min(2, _keepScreenOnMode));
             InitLanguageAndDynamicsUi();
@@ -1008,7 +1013,9 @@ namespace MonoBeamW10M
         private void SaveSyncRoom_Click(object sender, RoutedEventArgs e)
         {
             string raw = (SyncRoomBox != null ? SyncRoomBox.Text : "") ?? "";
-            ApplicationData.Current.LocalSettings.Values["SyncRoomCode"] = raw.Trim().ToLowerInvariant();
+            string cleanRoom = raw.Trim().ToLowerInvariant();
+            ApplicationData.Current.LocalSettings.Values["SyncRoomCode"] = cleanRoom;
+            if (SyncRoomActiveText != null) SyncRoomActiveText.Text = string.IsNullOrWhiteSpace(cleanRoom) ? "" : ("active: " + cleanRoom);
             StartSyncRoomPolling();
         }
 
@@ -1647,7 +1654,9 @@ namespace MonoBeamW10M
             _voiceModeIdx = (VoiceMutedRadio != null && VoiceMutedRadio.IsChecked == true) ? 2 : ((VoiceChimesRadio != null && VoiceChimesRadio.IsChecked == true) ? 1 : 0);
             _audio.Muted = (_voiceModeIdx == 2);
             _audio.ChimesOnly = (_voiceModeIdx == 1);
-            if (QuickMuteIcon != null) QuickMuteIcon.Text = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
+            string vGlyph = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
+            if (QuickMuteIcon != null) QuickMuteIcon.Text = vGlyph;
+            if (LandscapeVoiceIcon != null) LandscapeVoiceIcon.Text = vGlyph;
         }
 
         private void QuickMute_Click(object sender, RoutedEventArgs e)
@@ -1655,10 +1664,37 @@ namespace MonoBeamW10M
             _voiceModeIdx = (_voiceModeIdx + 1) % 3;
             _audio.Muted = (_voiceModeIdx == 2);
             _audio.ChimesOnly = (_voiceModeIdx == 1);
-            if (QuickMuteIcon != null) QuickMuteIcon.Text = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
+            string vGlyph = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
+            if (QuickMuteIcon != null) QuickMuteIcon.Text = vGlyph;
+            if (LandscapeVoiceIcon != null) LandscapeVoiceIcon.Text = vGlyph;
             if (VoiceBothRadio != null) VoiceBothRadio.IsChecked = (_voiceModeIdx == 0);
             if (VoiceChimesRadio != null) VoiceChimesRadio.IsChecked = (_voiceModeIdx == 1);
             if (VoiceMutedRadio != null) VoiceMutedRadio.IsChecked = (_voiceModeIdx == 2);
+        }
+
+        private void SelectUnitKm_Click(object sender, RoutedEventArgs e)
+        {
+            if (UnitKmRadio != null) UnitKmRadio.IsChecked = true;
+            UpdateUnitPillVisuals();
+        }
+
+        private void SelectUnitMi_Click(object sender, RoutedEventArgs e)
+        {
+            if (UnitMiRadio != null) UnitMiRadio.IsChecked = true;
+            UpdateUnitPillVisuals();
+        }
+
+        private void UpdateUnitPillVisuals()
+        {
+            var activeBg = new SolidColorBrush(Colors.White);
+            var idleBg = new SolidColorBrush(Color.FromArgb(255, 18, 21, 26));
+            var activeFg = new SolidColorBrush(Colors.Black);
+            var idleFg = new SolidColorBrush(Color.FromArgb(255, 122, 128, 138));
+            if (UnitKmPill != null) UnitKmPill.Background = _useMiles ? idleBg : activeBg;
+            if (UnitKmPillText != null) UnitKmPillText.Foreground = _useMiles ? idleFg : activeFg;
+            if (UnitMiPill != null) UnitMiPill.Background = _useMiles ? activeBg : idleBg;
+            if (UnitMiPillText != null) UnitMiPillText.Foreground = _useMiles ? activeFg : idleFg;
+            if (SpeedLimitSubText != null) SpeedLimitSubText.Text = "highlight speed above " + _speedLimitKmh + (_useMiles ? " mph" : " km/h");
         }
 
         private void UnitRadio_Checked(object sender, RoutedEventArgs e)
@@ -1667,10 +1703,17 @@ namespace MonoBeamW10M
             string u = _useMiles ? "mph" : "km/h";
             if (HomeSpeedUnit != null) HomeSpeedUnit.Text = u;
             if (OledSpeedUnit != null) OledSpeedUnit.Text = u;
+            UpdateUnitPillVisuals();
         }
 
         private void SpeedAlertToggle_Toggled(object sender, RoutedEventArgs e) { _speedAlertEnabled = SpeedAlertToggle.IsOn; }
-        private void SpeedLimitSlider_ValueChanged(object sender, Windows.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e) { _speedLimitKmh = (int)e.NewValue; }
+        private void SpeedLimitSlider_ValueChanged(object sender, Windows.UI.Xaml.Controls.Primitives.RangeBaseValueChangedEventArgs e)
+        {
+            _speedLimitKmh = (int)e.NewValue;
+            if (SpeedLimitSubText != null) SpeedLimitSubText.Text = "highlight speed above " + _speedLimitKmh + (_useMiles ? " mph" : " km/h");
+        }
+
+        private void RefreshOffline_Click(object sender, RoutedEventArgs e) { RefreshOfflineList(); }
         private void WifiAutoUpdateToggle_Toggled(object sender, RoutedEventArgs e) { ApplicationData.Current.LocalSettings.Values["WifiAutoUpdate"] = WifiAutoUpdateToggle.IsOn; }
 
         private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) await RunSearchAsync(); }
@@ -2129,8 +2172,8 @@ namespace MonoBeamW10M
                 var local = ApplicationData.Current.LocalSettings.Values;
                 string hName = local.ContainsKey("home_name") ? (local["home_name"] as string) : null;
                 string wName = local.ContainsKey("work_name") ? (local["work_name"] as string) : null;
-                if (HomeShortcutBtn != null) HomeShortcutBtn.Content = !string.IsNullOrEmpty(hName) ? ("home · " + hName.ToLowerInvariant()) : "set home · hold";
-                if (WorkShortcutBtn != null) WorkShortcutBtn.Content = !string.IsNullOrEmpty(wName) ? ("work · " + wName.ToLowerInvariant()) : "set work · hold";
+                if (HomeShortcutSubText != null) HomeShortcutSubText.Text = !string.IsNullOrEmpty(hName) ? hName.ToLowerInvariant() : "hold to set here";
+                if (WorkShortcutSubText != null) WorkShortcutSubText.Text = !string.IsNullOrEmpty(wName) ? wName.ToLowerInvariant() : "hold to set here";
             }
             catch { }
         }
@@ -2847,6 +2890,7 @@ namespace MonoBeamW10M
                 if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
                 if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
                 return;
             }
             if (_isLandscapeMode)
@@ -2871,9 +2915,12 @@ namespace MonoBeamW10M
                 }
                 if (LandscapeRightHandle != null)
                     LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
-                RightRailPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
-                if (LandscapeRightCloseBtn != null)
-                    LandscapeRightCloseBtn.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
+                RightRailPanel.Visibility = Visibility.Collapsed;
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeVoiceBtn != null) LandscapeVoiceBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeHudBtn != null) LandscapeHudBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
             }
             else
             {
@@ -2882,6 +2929,7 @@ namespace MonoBeamW10M
                 if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
                 if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
                 _rightFanExpanded = false;
                 RightRailPanel.Visibility = Visibility.Visible;
                 if (_navigating)
