@@ -43,6 +43,9 @@ namespace MonoBeamW10M
         private bool _isDark = true;
         private bool _navigating = false;
         private bool _oledActive;
+        private bool _hudActive;
+        private bool _hudMirrored = true;
+        private int _hudDimLevel = 0;
         private bool _topoEnabled = false;
         private int? _altitudeMeters = null;
         private int _stepIndex;
@@ -960,7 +963,7 @@ namespace MonoBeamW10M
 
         private void UpdateDisplayRequestState()
         {
-            bool shouldKeepOn = (_keepScreenOnMode == 0 && _oledActive) || (_keepScreenOnMode == 1 && (_navigating || _oledActive));
+            bool shouldKeepOn = (_keepScreenOnMode == 0 && (_oledActive || _hudActive)) || (_keepScreenOnMode == 1 && (_navigating || _oledActive || _hudActive));
             try
             {
                 if (shouldKeepOn)
@@ -970,7 +973,7 @@ namespace MonoBeamW10M
                         _displayRequest = new DisplayRequest();
                         _displayRequest.RequestActive();
                     }
-                    if (_oledActive) StartOledBurnInTimer();
+                    if (_oledActive || _hudActive) StartOledBurnInTimer();
                     else StopOledBurnInTimer();
                 }
                 else
@@ -994,12 +997,12 @@ namespace MonoBeamW10M
                 _oledBurnInTimer.Interval = TimeSpan.FromSeconds(60);
                 _oledBurnInTimer.Tick += (s, ev) =>
                 {
-                    if (!_oledActive || OledBurnInShift == null) return;
+                    if (!_oledActive && !_hudActive) return;
                     double[] dx = new double[] { 0, 2, 2, 0, -2, -2, -2, 0 };
                     double[] dy = new double[] { 0, 0, 2, 2, 2, 0, -2, -2 };
                     _oledBurnInStep = (_oledBurnInStep + 1) % 8;
-                    OledBurnInShift.X = dx[_oledBurnInStep];
-                    OledBurnInShift.Y = dy[_oledBurnInStep];
+                    if (_oledActive && OledBurnInShift != null) { OledBurnInShift.X = dx[_oledBurnInStep]; OledBurnInShift.Y = dy[_oledBurnInStep]; }
+                    if (_hudActive && HudBurnInShift != null) { HudBurnInShift.X = dx[_oledBurnInStep]; HudBurnInShift.Y = dy[_oledBurnInStep]; }
                 };
             }
             if (!_oledBurnInTimer.IsEnabled) _oledBurnInTimer.Start();
@@ -1009,6 +1012,7 @@ namespace MonoBeamW10M
         {
             if (_oledBurnInTimer != null && _oledBurnInTimer.IsEnabled) _oledBurnInTimer.Stop();
             if (OledBurnInShift != null) { OledBurnInShift.X = 0; OledBurnInShift.Y = 0; }
+            if (HudBurnInShift != null) { HudBurnInShift.X = 0; HudBurnInShift.Y = 0; }
         }
 
         private void ResetDynamics_Click(object sender, RoutedEventArgs e)
@@ -1551,6 +1555,17 @@ namespace MonoBeamW10M
             OledSpeedUnit.Text = unitLbl;
             OledSpeedValue.Foreground = txtBrush;
             OledSpeedBadge.BorderBrush = ringBrush;
+            if (HudSpeedValue != null)
+            {
+                HudSpeedValue.Text = dispSpd.ToString("0");
+                HudSpeedValue.Foreground = txtBrush;
+            }
+            if (HudSpeedUnit != null) HudSpeedUnit.Text = unitLbl;
+            if (HudSpeedLimitText != null)
+            {
+                int dispLim = _useMiles ? (int)Math.Round(_speedLimitKmh * 0.621371) : _speedLimitKmh;
+                HudSpeedLimitText.Text = dispLim.ToString();
+            }
 
             if (!_navigating)
             {
@@ -1996,6 +2011,7 @@ namespace MonoBeamW10M
                 StartLocationLabel.Text = "From: " + _customStartPlace.Name;
                 StartLocationPanel.Visibility = Visibility.Collapsed;
             if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Collapsed;
+            if (HudToggleBtn != null) HudToggleBtn.Visibility = Visibility.Collapsed;
             if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Collapsed;
                 await RecalculateActiveRouteAsync();
             }
@@ -2115,6 +2131,7 @@ namespace MonoBeamW10M
             UpdateDisplayRequestState();
             if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Visible;
             if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Collapsed;
+            if (HudToggleBtn != null) HudToggleBtn.Visibility = Visibility.Collapsed;
             if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Collapsed;
             StartNavBtn.Content = "Start navigation";
             ActiveNavBottomBar.Visibility = Visibility.Collapsed;
@@ -2147,6 +2164,7 @@ namespace MonoBeamW10M
                 _stepIndex = 0;
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
                 if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Visible;
+            if (HudToggleBtn != null) HudToggleBtn.Visibility = Visibility.Visible;
                 if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Visible;
                 UpdateDisplayRequestState();
                 DrivingDynamicsService.StartTripTelemetry(_currentRoute.TotalDurationSeconds, _altitudeMeters.HasValue ? (double?)_altitudeMeters.Value : null);
@@ -2188,6 +2206,7 @@ namespace MonoBeamW10M
                 if (LandscapeNavSpeedText != null) LandscapeNavSpeedText.Text = spdStr;
                 if (LandscapeNavDistText != null) LandscapeNavDistText.Text = totDistStr;
                 if (LandscapeNavEtaText != null) LandscapeNavEtaText.Text = arrTime;
+                SyncHudDisplay();
                 ApplyOrientationChrome();
 
                 OledDistText.Text = FormatDistanceClean(firstDist);
@@ -2444,6 +2463,85 @@ namespace MonoBeamW10M
             if (_displayRequest != null) { _displayRequest.RequestRelease(); _displayRequest = null; }
             if (_geolocator != null) try { _geolocator.MovementThreshold = 8; } catch { }
             ApplyThemeAndLoadMap();
+            ApplyOrientationChrome();
+        }
+
+        private void EnterHud_Click(object sender, RoutedEventArgs e)
+        {
+            _hudActive = true;
+            _oledActive = false;
+            OledOverlay.Visibility = Visibility.Collapsed;
+            _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, false);
+            _gpu.StopGpsHaloPulse(NativeGpsHalo);
+            if (NativeGpsHalo != null) NativeGpsHalo.Visibility = Visibility.Collapsed;
+            if (HudOverlay != null)
+            {
+                HudOverlay.Visibility = Visibility.Visible;
+                _gpu.AnimatePanelEntrance(HudOverlay, 0f);
+            }
+            BottomNavBar.Visibility = Visibility.Collapsed;
+            RightRailPanel.Visibility = Visibility.Collapsed;
+            if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
+            if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+            if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+            if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+            if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+            HomeSpeedBadge.Visibility = Visibility.Collapsed;
+            MapStatusPill.Visibility = Visibility.Collapsed;
+            SearchBarPanel.Visibility = Visibility.Collapsed;
+            RouteCard.Visibility = Visibility.Collapsed;
+            ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+            NavTopBanner.Visibility = Visibility.Collapsed;
+            _audio.PlayChime("mb_oled_toggle.wav");
+            SyncHudDisplay();
+            UpdateDisplayRequestState();
+        }
+
+        private void ExitHud_Click(object sender, RoutedEventArgs e)
+        {
+            _hudActive = false;
+            if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed;
+            StopOledBurnInTimer();
+            UpdateDisplayRequestState();
+            if (_navigating)
+            {
+                _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, true);
+            }
+            ApplyOrientationChrome();
+        }
+
+        private void ToggleHudMirror_Click(object sender, RoutedEventArgs e)
+        {
+            _hudMirrored = !_hudMirrored;
+            if (HudMirrorTransform != null) HudMirrorTransform.ScaleY = _hudMirrored ? -1.0 : 1.0;
+            if (HudMirrorBtnText != null) HudMirrorBtnText.Text = _hudMirrored ? "WINDSHIELD MIRROR" : "UPRIGHT VIEW";
+        }
+
+        private void CycleHudDim_Click(object sender, RoutedEventArgs e)
+        {
+            _hudDimLevel = (_hudDimLevel + 1) % 3;
+            if (HudDimScrim != null) HudDimScrim.Opacity = _hudDimLevel == 0 ? 0.0 : (_hudDimLevel == 1 ? 0.35 : 0.62);
+            if (HudDimText != null) HudDimText.Text = _hudDimLevel == 0 ? "B" : (_hudDimLevel == 1 ? "M" : "D");
+        }
+
+        private void SyncHudDisplay()
+        {
+            if (HudTurnArrowText != null && NavTurnArrowText != null) HudTurnArrowText.Text = NavTurnArrowText.Text;
+            if (HudDistText != null && NavDistanceText != null) HudDistText.Text = NavDistanceText.Text;
+            if (HudStreetText != null && NavInstructionText != null) HudStreetText.Text = NavInstructionText.Text;
+            if (HudLaneLeft != null && LaneLeftIcon != null) HudLaneLeft.Foreground = LaneLeftIcon.Foreground;
+            if (HudLaneStraight != null && LaneStraightIcon != null) HudLaneStraight.Foreground = LaneStraightIcon.Foreground;
+            if (HudLaneRight != null && LaneRightIcon != null) HudLaneRight.Foreground = LaneRightIcon.Foreground;
+            if (HudSpeedLimitText != null)
+            {
+                int dispLim = _useMiles ? (int)Math.Round(_speedLimitKmh * 0.621371) : _speedLimitKmh;
+                HudSpeedLimitText.Text = dispLim.ToString();
+            }
+            if (HudSpeedUnit != null) HudSpeedUnit.Text = _useMiles ? "mph" : "km/h";
+            if (HudEtaText != null && LandscapeNavEtaText != null && LandscapeNavDistText != null)
+            {
+                HudEtaText.Text = LandscapeNavEtaText.Text + " · " + LandscapeNavDistText.Text;
+            }
         }
 
         private async void UpdateLiveGuidance(double lat, double lon)
@@ -2467,6 +2565,7 @@ namespace MonoBeamW10M
             if (distDest < 40.0)
             {
                 _navigating = false;
+                if (_hudActive) { _hudActive = false; if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed; }
                 UpdateDisplayRequestState();
                 if (_navStartedAtMs > 0)
                 {
@@ -2519,6 +2618,7 @@ namespace MonoBeamW10M
             if (LandscapeNavSpeedText != null) LandscapeNavSpeedText.Text = curSpd;
             if (LandscapeNavDistText != null) LandscapeNavDistText.Text = remDistLabel;
             if (LandscapeNavEtaText != null) LandscapeNavEtaText.Text = arrClock;
+            SyncHudDisplay();
             OledEtaText.Text = etaFormatted;
             OledSubText.Text = remDistLabel + " · " + arrClock;
             if ((DateTime.UtcNow - _lastTilePushUtc).TotalSeconds >= 15)
@@ -2927,7 +3027,7 @@ namespace MonoBeamW10M
 
         private void ApplyOrientationChrome()
         {
-            bool onMap = MapTab.Visibility == Visibility.Visible && !_oledActive;
+            bool onMap = MapTab.Visibility == Visibility.Visible && !_oledActive && !_hudActive;
             if (!onMap)
             {
                 if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
@@ -2965,6 +3065,7 @@ namespace MonoBeamW10M
                 if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
                 if (LandscapeVoiceBtn != null) LandscapeVoiceBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
                 if (LandscapeHudBtn != null) LandscapeHudBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeHudModeBtn != null) LandscapeHudModeBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
                 if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 12, 12);
                 if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 12);
@@ -3054,6 +3155,12 @@ namespace MonoBeamW10M
 
         private void MainPage_BackRequested(object sender, Windows.UI.Core.BackRequestedEventArgs e)
         {
+            if (HudOverlay != null && HudOverlay.Visibility == Visibility.Visible)
+            {
+                ExitHud_Click(this, null);
+                e.Handled = true;
+                return;
+            }
             if (OledOverlay.Visibility == Visibility.Visible)
             {
                 ExitOled_Click(this, null);

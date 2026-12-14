@@ -330,6 +330,11 @@
                         </Grid>
                     </Border>
                 </Button>
+                <Button x:Name="HudToggleBtn" Click="EnterHud_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="1">
+                        <TextBlock Text="HUD" Foreground="White" FontSize="11" FontWeight="SemiBold" CharacterSpacing="60" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
                 <Button x:Name="QuickMuteBtn" Click="QuickMute_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
                     <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
                         <TextBlock x:Name="QuickMuteIcon" Text="&#xE767;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -386,6 +391,11 @@
                                 <Ellipse Width="16" Height="16" Stroke="#FFB000" StrokeThickness="1.5" />
                                 <Path Data="M 8,0 A 8,8 0 0 1 8,16 Z" Fill="#FFB000" />
                             </Grid>
+                        </Border>
+                    </Button>
+                    <Button x:Name="LandscapeHudModeBtn" Click="EnterHud_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="7,0,0,0">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="1">
+                            <TextBlock Text="HUD" Foreground="White" FontSize="11" FontWeight="SemiBold" CharacterSpacing="60" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                 </StackPanel>
@@ -1007,6 +1017,91 @@
                         Width="38" Height="38" Background="Transparent" BorderThickness="0" Padding="0">
                     <Border Width="38" Height="38" CornerRadius="19" Background="#22FFFFFF">
                         <TextBlock x:Name="OledDimText" Text="A" Foreground="White" Opacity="0.78" FontSize="13" FontWeight="Light" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+            </Grid>
+        </Grid>
+
+        <!-- VOLVO EX90 TRUE WINDSHIELD HEADS-UP DISPLAY (HUD) — Pure #000000 Mirrored Projection -->
+        <Grid x:Name="HudOverlay" Visibility="Collapsed" Background="#000000">
+            <!-- Mirrored Projection Container (ScaleY=-1 by default for dashboard-to-windshield reflection) -->
+            <Grid x:Name="HudProjectionHost" RenderTransformOrigin="0.5,0.5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Padding="20,24,20,76">
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="HudMirrorTransform" ScaleX="1" ScaleY="-1" />
+                        <TranslateTransform x:Name="HudBurnInShift" X="0" Y="0" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <!-- Main Volvo EX90 Horizontal Core: [Limit Ring + Giant Speed]   [Turn Arrow + Distance + 3 Lanes] -->
+                    <Grid HorizontalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="34" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left Zone: Red Speed-Limit Ring + Giant White Speed -->
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border x:Name="HudSpeedLimitRing" Width="46" Height="46" CornerRadius="23"
+                                    Background="#000000" BorderBrush="#E53935" BorderThickness="3.5"
+                                    VerticalAlignment="Center" Margin="0,0,12,10">
+                                <TextBlock x:Name="HudSpeedLimitText" Text="80" Foreground="White" FontSize="17" FontWeight="SemiBold"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="HudSpeedValue" Text="0" Foreground="White" FontSize="74" FontWeight="Light"
+                                           LineHeight="74" LineStackingStrategy="BlockLineHeight" HorizontalAlignment="Center" />
+                                <TextBlock x:Name="HudSpeedUnit" Text="km/h" Foreground="#9FA6B0" FontSize="14" FontWeight="Light"
+                                           HorizontalAlignment="Center" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </StackPanel>
+
+                        <!-- Right Zone: Volvo Turn Fork Arrow + Distance + 3-Lane Guidance -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="HudTurnArrowText" Text="&#x2191;" Foreground="White" FontSize="64" FontWeight="Light"
+                                       VerticalAlignment="Center" Margin="0,0,14,4" />
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock x:Name="HudDistText" Text="300 m" Foreground="White" FontSize="30" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <TextBlock x:Name="HudLaneLeft" Text="&#x21B0;" Foreground="#4A5058" FontSize="22" FontWeight="Light" Margin="0,0,14,0" />
+                                    <TextBlock x:Name="HudLaneStraight" Text="&#x2191;" Foreground="White" FontSize="22" FontWeight="SemiBold" Margin="0,0,14,0" />
+                                    <TextBlock x:Name="HudLaneRight" Text="&#x21B1;" Foreground="#4A5058" FontSize="22" FontWeight="Light" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Clean Volvo Street + ETA Strip Below Core -->
+                    <TextBlock x:Name="HudStreetText" Text="Continue on route" Foreground="#B8BFC8" FontSize="16" FontWeight="Light"
+                               HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="440" Margin="0,18,0,0" />
+                    <TextBlock x:Name="HudEtaText" Text="--:-- · 0.0 km" Foreground="White" FontSize="15" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0,4,0,0" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Dimness Scrim for Night Glare Control -->
+            <Grid x:Name="HudDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
+
+            <!-- Unmirrored Edge Controls: Exit X · Mirror/Upright Toggle · Brightness B/M/D -->
+            <Grid VerticalAlignment="Bottom" Margin="16,0,16,14">
+                <Button Click="ExitHud_Click" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Width="38" Height="38" Background="Transparent" BorderThickness="0" Padding="0">
+                    <Border Width="38" Height="38" CornerRadius="19" Background="#22FFFFFF">
+                        <TextBlock Text="&#x2715;" Foreground="White" Opacity="0.8" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Button>
+                <Button Click="ToggleHudMirror_Click" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Background="Transparent" BorderThickness="0" Padding="0">
+                    <Border Background="#1EFFFFFF" CornerRadius="16" Padding="14,7">
+                        <TextBlock x:Name="HudMirrorBtnText" Text="WINDSHIELD MIRROR" Foreground="#D0D4DA" FontSize="11" FontWeight="SemiBold" CharacterSpacing="100" />
+                    </Border>
+                </Button>
+                <Button Click="CycleHudDim_Click" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Width="38" Height="38" Background="Transparent" BorderThickness="0" Padding="0">
+                    <Border Width="38" Height="38" CornerRadius="19" Background="#22FFFFFF">
+                        <TextBlock x:Name="HudDimText" Text="B" Foreground="White" Opacity="0.8" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
             </Grid>
