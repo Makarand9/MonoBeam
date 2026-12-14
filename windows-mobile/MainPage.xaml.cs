@@ -1758,7 +1758,7 @@ namespace MonoBeamW10M
             if (SpeedLimitSubText != null) SpeedLimitSubText.Text = "highlight speed above " + _speedLimitKmh + (_useMiles ? " mph" : " km/h");
         }
 
-        private void RefreshOffline_Click(object sender, RoutedEventArgs e) { RefreshOfflineList(); }
+        private void RefreshOffline_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(_offlineLevel); }
         private void WifiAutoUpdateToggle_Toggled(object sender, RoutedEventArgs e) { ApplicationData.Current.LocalSettings.Values["WifiAutoUpdate"] = WifiAutoUpdateToggle.IsOn; }
 
         private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) await RunSearchAsync(); }
