@@ -12,8 +12,8 @@ android {
         applicationId = "com.monobeam.app"
         minSdk = 30
         targetSdk = 35
-        versionCode = 200500
-        versionName = "0.0.5"
+        versionCode = 201000
+        versionName = "0.0.10"
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")

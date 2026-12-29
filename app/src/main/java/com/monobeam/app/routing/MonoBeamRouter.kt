@@ -7,7 +7,10 @@ import com.graphhopper.config.CHProfile
 import com.graphhopper.config.Profile
 import com.graphhopper.routing.WeightingFactory
 import com.graphhopper.routing.weighting.TurnCostProvider
+import com.graphhopper.routing.ev.RoadClass
+import com.graphhopper.routing.ev.Surface
 import com.graphhopper.routing.weighting.custom.CustomWeighting
+import com.graphhopper.util.RoundaboutInstruction
 import com.monobeam.app.offline.WorldOfflineEngine
 import com.monobeam.app.data.DrivingDynamicsEngine
 import com.monobeam.app.data.LatLon
@@ -23,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -181,13 +185,24 @@ class MonoBeamRouter(
                     val path = rsp.best
                     val pl = path.points
                     val pts = (0 until pl.size()).map { i -> LatLon(pl.getLat(i), pl.getLon(i)) }
-                    val steps = path.instructions.map { inst ->
+                    val rawSteps = path.instructions.map { inst ->
                         val firstPt = if (inst.points.size() > 0) LatLon(inst.points.getLat(0), inst.points.getLon(0)) else to
-                        val mType = if (inst.sign == 4) "arrive" else "turn"
+                        val mType = when (inst.sign) {
+                            4 -> "arrive"
+                            6 -> "roundabout"
+                            else -> "turn"
+                        }
                         val mod = signToModifier(inst.sign)
                         val road = inst.name.orEmpty()
+                        val exitNum = if (inst is RoundaboutInstruction) inst.exitNumber else 0
+                        val instructionText = if (mType == "roundabout" && exitNum > 0) {
+                            val roadPart = if (road.isNotBlank()) " onto $road" else ""
+                            "Take exit $exitNum at roundabout$roadPart"
+                        } else {
+                            buildHumanInstruction(mType, mod, road)
+                        }
                         RouteStep(
-                            instruction = buildHumanInstruction(mType, mod, road),
+                            instruction = instructionText,
                             roadName = road,
                             maneuverType = mType,
                             modifier = mod,
@@ -196,6 +211,7 @@ class MonoBeamRouter(
                             location = firstPt
                         )
                     }
+                    val steps = collapseNoisySteps(rawSteps)
                     val calSec = dynamics.calibrateRouteDurationSeconds(
                         distanceMeters = path.distance,
                         rawDurationSeconds = path.time / 1000.0,
@@ -250,6 +266,8 @@ class MonoBeamRouter(
                     "bike" -> if (em.hasEncodedValue("bike_priority")) em.getDecimalEncodedValue("bike_priority") else null
                     else -> null
                 }
+                val roadClassEnc = if (em.hasEncodedValue("road_class")) em.getEnumEncodedValue("road_class", RoadClass::class.java) else null
+                val surfaceEnc = if (em.hasEncodedValue("surface")) em.getEnumEncodedValue("surface", Surface::class.java) else null
                 val distInfluence = if (name == "car") 90.0 / 1000.0 else 0.0
                 val maxSpeed = speedEnc.maxStorableDecimal
                 val maxPrio = priorityEnc?.maxStorableDecimal ?: 1.0
@@ -261,7 +279,31 @@ class MonoBeamRouter(
                     CustomWeighting.MaxCalc { maxSpeed },
                     CustomWeighting.EdgeToDoubleMapping { edge, reverse ->
                         val ok = if (reverse) edge.getReverse(accessEnc) else edge.get(accessEnc)
-                        if (!ok) 0.0 else if (priorityEnc == null) 1.0 else if (reverse) edge.getReverse(priorityEnc) else edge.get(priorityEnc)
+                        if (!ok) {
+                            0.0
+                        } else if (priorityEnc != null) {
+                            if (reverse) edge.getReverse(priorityEnc) else edge.get(priorityEnc)
+                        } else {
+                            // Arterial-first paved-road priority for car & Indian two-wheelers (strictly <= 1.0)
+                            var p = when (roadClassEnc?.let { edge.get(it) }) {
+                                RoadClass.MOTORWAY, RoadClass.TRUNK -> 1.0
+                                RoadClass.PRIMARY -> 0.95
+                                RoadClass.SECONDARY -> 0.86
+                                RoadClass.TERTIARY -> 0.74
+                                RoadClass.RESIDENTIAL, RoadClass.UNCLASSIFIED -> 0.56
+                                RoadClass.SERVICE -> 0.30
+                                RoadClass.TRACK -> 0.16
+                                else -> 0.65
+                            }
+                            val surf = surfaceEnc?.let { edge.get(it) }
+                            if (surf == Surface.UNPAVED || surf == Surface.DIRT || surf == Surface.SAND ||
+                                surf == Surface.GRASS || surf == Surface.GROUND || surf == Surface.GRAVEL ||
+                                surf == Surface.MUD
+                            ) {
+                                p *= 0.55
+                            }
+                            p.coerceIn(0.05, 1.0)
+                        }
                     },
                     CustomWeighting.MaxCalc { maxPrio },
                     distInfluence,
@@ -305,6 +347,8 @@ class MonoBeamRouter(
     }
 
     private fun signToModifier(sign: Int): String = when (sign) {
+        -98, -8, 8 -> "uturn"
+        -7 -> "slight left"
         -3 -> "sharp left"
         -2 -> "left"
         -1 -> "slight left"
@@ -312,16 +356,95 @@ class MonoBeamRouter(
         2 -> "right"
         3 -> "sharp right"
         6 -> "roundabout"
+        7 -> "slight right"
         else -> "straight"
+    }
+
+    private fun collapseNoisySteps(steps: List<RouteStep>): List<RouteStep> {
+        if (steps.size <= 2) return steps
+        val out = ArrayList<RouteStep>(steps.size)
+        for (st in steps) {
+            val prev = out.lastOrNull()
+            val isStraightNoise = st.maneuverType != "arrive" &&
+                st.maneuverType != "roundabout" &&
+                st.modifier == "straight" &&
+                st.distanceMeters < 35.0 &&
+                prev != null &&
+                prev.roadName.equals(st.roadName, ignoreCase = true)
+            if (isStraightNoise && prev != null) {
+                out[out.lastIndex] = prev.copy(
+                    distanceMeters = prev.distanceMeters + st.distanceMeters,
+                    durationSeconds = prev.durationSeconds + st.durationSeconds
+                )
+            } else {
+                out.add(st)
+            }
+        }
+        return out
+    }
+
+    /**
+     * Google Maps-style route alternative scoring:
+     * Combines travel duration with turn-count & zigzag penalties so we pick the clean,
+     * continuous arterial highway route over tiny side-street shortcuts.
+     */
+    private fun selectBestOsrmRoute(routes: JSONArray): JSONObject {
+        var bestObj = routes.getJSONObject(0)
+        var bestScore = Double.POSITIVE_INFINITY
+        for (rIdx in 0 until routes.length()) {
+            val r = routes.getJSONObject(rIdx)
+            val dur = r.optDouble("duration", 1e9)
+            val legs = r.optJSONArray("legs")
+            var turnPenalty = 0.0
+            if (legs != null && legs.length() > 0) {
+                val steps = legs.getJSONObject(0).optJSONArray("steps")
+                if (steps != null) {
+                    for (si in 0 until steps.length()) {
+                        val s = steps.getJSONObject(si)
+                        val m = s.optJSONObject("maneuver")
+                        val type = m?.optString("type", "") ?: ""
+                        val mod = m?.optString("modifier", "") ?: ""
+                        val sDist = s.optDouble("distance", 0.0)
+                        if (type == "turn" || type == "end of road" || type == "fork") {
+                            turnPenalty += when {
+                                mod.contains("uturn") -> 20.0
+                                mod.contains("sharp") -> 14.0
+                                mod.contains("left") || mod.contains("right") -> 9.0
+                                else -> 3.0
+                            }
+                            if (sDist in 1.0..120.0) turnPenalty += 6.0
+                        }
+                    }
+                }
+            }
+            val score = dur + turnPenalty
+            if (score < bestScore) {
+                bestScore = score
+                bestObj = r
+            }
+        }
+        return bestObj
     }
 
     private fun routeViaTomTom(from: LatLon, to: LatLon, mode: TravelMode, key: String): NavRoute? {
         val langTag = toTomTomLanguage(store.appLanguage.value)
         val url = "https://api.tomtom.com/routing/1/calculateRoute/${from.lat},${from.lon}:${to.lat},${to.lon}/json" +
-            "?travelMode=${mode.tomTomMode}&traffic=true&instructionsType=text&language=$langTag&key=$key"
-        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
+            "?travelMode=${mode.tomTomMode}&routeType=fastest&maxAlternatives=2&traffic=true&instructionsType=text&language=$langTag&key=$key"
+        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/0.0.10").build()
         val body = executeBodyWithRetry(req) ?: return null
-        val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+        val ttRoutes = JSONObject(body).getJSONArray("routes")
+        var routeObj = ttRoutes.getJSONObject(0)
+        var bestTtScore = Double.POSITIVE_INFINITY
+        for (ri in 0 until ttRoutes.length()) {
+            val cand = ttRoutes.getJSONObject(ri)
+            val cDur = cand.optJSONObject("summary")?.optDouble("travelTimeInSeconds", 1e9) ?: 1e9
+            val cTurns = cand.optJSONObject("guidance")?.optJSONArray("instructions")?.length() ?: 0
+            val cScore = cDur + cTurns * 6.0
+            if (cScore < bestTtScore) {
+                bestTtScore = cScore
+                routeObj = cand
+            }
+        }
         val summary = routeObj.getJSONObject("summary")
         val leg = routeObj.getJSONArray("legs").getJSONObject(0)
         val ptsArr = leg.getJSONArray("points")
@@ -363,22 +486,37 @@ class MonoBeamRouter(
             turnCount = steps.size,
             hasLiveTraffic = true
         )
-        return NavRoute(
+        val nav = NavRoute(
             points = pts,
-            steps = steps.ifEmpty { listOf(RouteStep("Head toward destination", "", "straight", "straight", distM, calSec, to)) },
+            steps = collapseNoisySteps(steps).ifEmpty { listOf(RouteStep("Head toward destination", "", "straight", "straight", distM, calSec, to)) },
             totalDistanceMeters = distM,
             totalDurationSeconds = calSec,
             sourceLabel = "Live traffic",
             trafficDelaySeconds = summary.optInt("trafficDelayInSeconds", 0)
         )
+        WorldOfflineEngine.saveRouteToCache(packManager.appContext, from, to, mode, nav)
+        return nav
     }
 
     private fun routeViaOsrm(from: LatLon, to: LatLon, mode: TravelMode): NavRoute? {
-        val url = "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/" +
-            "${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true"
-        val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/1.0").build()
-        val body = executeBodyWithRetry(req) ?: return null
-        val routeObj = JSONObject(body).getJSONArray("routes").getJSONObject(0)
+        val servers = listOf(
+            "https://routing.openstreetmap.de/routed-${if (mode == TravelMode.BIKE) "bike" else "car"}/route/v1/driving/",
+            "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/"
+        )
+        var body: String? = null
+        for (base in servers) {
+            val url = "$base${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true&alternatives=true"
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/0.0.10").build()
+            val candidate = runCatching { executeBodyWithRetry(req) }.getOrNull()
+            if (!candidate.isNullOrBlank() && candidate.contains("\"routes\"")) {
+                body = candidate
+                break
+            }
+        }
+        if (body == null) return null
+        val routesArr = JSONObject(body).getJSONArray("routes")
+        if (routesArr.length() == 0) return null
+        val routeObj = selectBestOsrmRoute(routesArr)
         val coords = routeObj.getJSONObject("geometry").getJSONArray("coordinates")
         val pts = (0 until coords.length()).map { i ->
             val c = coords.getJSONArray(i)
@@ -386,14 +524,20 @@ class MonoBeamRouter(
         }
         val leg = routeObj.getJSONArray("legs").getJSONObject(0)
         val stepsArr = leg.getJSONArray("steps")
-        val steps = (0 until stepsArr.length()).map { i ->
+        val rawSteps = (0 until stepsArr.length()).map { i ->
             val s = stepsArr.getJSONObject(i)
             val m = s.getJSONObject("maneuver")
             val loc = m.getJSONArray("location")
             val type = m.optString("type", "turn")
             val mod = m.optString("modifier", "straight")
-            val road = s.optString("name", "")
-            val text = buildHumanInstruction(type, mod, road)
+            val road = s.optString("name", "").ifBlank { s.optString("ref", "") }
+            val exitNum = m.optInt("exit", 0)
+            val text = if ((type == "roundabout" || type == "rotary") && exitNum > 0) {
+                val roadPart = if (road.isNotBlank()) " onto $road" else ""
+                "Take exit $exitNum at roundabout$roadPart"
+            } else {
+                buildHumanInstruction(type, mod, road)
+            }
             RouteStep(
                 instruction = text,
                 roadName = road,
@@ -404,6 +548,7 @@ class MonoBeamRouter(
                 location = LatLon(loc.getDouble(1), loc.getDouble(0))
             )
         }
+        val steps = collapseNoisySteps(rawSteps)
         val distM = routeObj.getDouble("distance")
         val rawSec = routeObj.getDouble("duration")
         val calSec = dynamics.calibrateRouteDurationSeconds(
@@ -413,13 +558,15 @@ class MonoBeamRouter(
             turnCount = steps.size,
             hasLiveTraffic = false
         )
-        return NavRoute(
+        val nav = NavRoute(
             points = pts,
             steps = steps,
             totalDistanceMeters = distM,
             totalDurationSeconds = calSec,
             sourceLabel = "OpenStreetMap"
         )
+        WorldOfflineEngine.saveRouteToCache(packManager.appContext, from, to, mode, nav)
+        return nav
     }
 
     private fun toTomTomLanguage(code: String): String = when (code.lowercase()) {

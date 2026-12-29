@@ -58,7 +58,7 @@ data class WorldDownloadStatus(
     val progress: Float = 0f
 )
 
-private data class RoadEdge(val to: Int, val cost: Double, val road: String)
+private data class RoadEdge(val to: Int, val cost: Double, val road: String, val isRoundabout: Boolean = false)
 
 object WorldOfflineEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -280,7 +280,18 @@ object WorldOfflineEngine {
                 val name = (tags?.optString("name").orEmpty().ifBlank { tags?.optString("ref").orEmpty() })
                     .replace("|", " ").replace("\n", "")
                 val hw = tags?.optString("highway", "road").orEmpty().replace("|", "")
-                val sb = StringBuilder("W|$name|$hw|")
+                val onewayRaw = tags?.optString("oneway", "").orEmpty().lowercase(Locale.US)
+                val junctionRaw = tags?.optString("junction", "").orEmpty().lowercase(Locale.US)
+                val surfaceRaw = tags?.optString("surface", "").orEmpty().lowercase(Locale.US)
+                val isRoundabout = junctionRaw == "roundabout" || junctionRaw == "circular"
+                val onewayFlag = when {
+                    onewayRaw == "-1" || onewayRaw == "reverse" -> "B"
+                    onewayRaw == "yes" || onewayRaw == "1" || onewayRaw == "true" || isRoundabout || hw == "motorway" || hw.endsWith("_link") -> "F"
+                    else -> "0"
+                }
+                val unpavedFlag = if (surfaceRaw in setOf("unpaved", "dirt", "mud", "sand", "grass", "ground", "gravel", "earth")) "U" else ""
+                val flags = onewayFlag + (if (isRoundabout) "R" else "") + unpavedFlag
+                val sb = StringBuilder("W|$name|$hw|$flags|")
                 for (k in 0 until geom.length()) {
                     val pt = geom.getJSONObject(k)
                     if (k > 0) sb.append(';')
@@ -358,9 +369,18 @@ object WorldOfflineEngine {
                         val p = line.split("|")
                         if (p.size < 4) continue
                         val road = p[1]
-                        val speed = speedWeight(p[2], mode)
+                        val hw = p[2]
+                        val hasFlags = p.size >= 5
+                        val flags = if (hasFlags) p[3] else ""
+                        val coordsStr = if (hasFlags) p[4] else p[3]
+                        val isRoundabout = flags.contains('R')
+                        val isUnpaved = flags.contains('U')
+                        val forwardOnly = mode != TravelMode.WALK && flags.startsWith("F")
+                        val reverseOnly = mode != TravelMode.WALK && flags.startsWith("B")
+                        var speed = speedWeight(hw, mode)
+                        if (isUnpaved && mode != TravelMode.WALK) speed *= 0.55
                         var prev = -1
-                        for (pair in p[3].split(';')) {
+                        for (pair in coordsStr.split(';')) {
                             val ll = pair.split(',')
                             if (ll.size != 2) continue
                             val lat = ll[0].toDouble(); val lon = ll[1].toDouble()
@@ -373,8 +393,8 @@ object WorldOfflineEngine {
                             if (prev >= 0 && prev != nid) {
                                 val d = haversine(nodeLat[prev], nodeLon[prev], lat, lon)
                                 val c = d / speed
-                                adj[prev].add(RoadEdge(nid, c, road))
-                                adj[nid].add(RoadEdge(prev, c, road))
+                                if (!reverseOnly) adj[prev].add(RoadEdge(nid, c, road, isRoundabout))
+                                if (!forwardOnly) adj[nid].add(RoadEdge(prev, c, road, isRoundabout))
                             }
                             prev = nid
                         }
@@ -410,9 +430,26 @@ object WorldOfflineEngine {
                     closed[cur] = true
                     expanded++
                     if (cur == goalNode) { found = true; break }
+                    val prevNode = cameFrom[cur]
+                    val prevRoadName = cameRoad[cur].orEmpty()
                     for (e in adj[cur]) {
                         if (closed[e.to]) continue
-                        val tg = gScore[cur] + e.cost
+                        var turnPen = 0.0
+                        if (prevNode >= 0 && mode != TravelMode.WALK) {
+                            val b1 = bearing(LatLon(nodeLat[prevNode], nodeLon[prevNode]), LatLon(nodeLat[cur], nodeLon[cur]))
+                            val b2 = bearing(LatLon(nodeLat[cur], nodeLon[cur]), LatLon(nodeLat[e.to], nodeLon[e.to]))
+                            val ang = abs(((b2 - b1 + 540.0) % 360.0) - 180.0)
+                            turnPen += when {
+                                ang >= 125.0 -> 18.0
+                                ang >= 55.0 -> 10.0
+                                ang >= 32.0 -> 5.0
+                                else -> 0.0
+                            }
+                            if (prevRoadName.isNotEmpty() && e.road.isNotEmpty() && !prevRoadName.equals(e.road, ignoreCase = true)) {
+                                turnPen += 3.5
+                            }
+                        }
+                        val tg = gScore[cur] + e.cost + turnPen
                         if (tg < gScore[e.to]) {
                             gScore[e.to] = tg
                             cameFrom[e.to] = cur
@@ -492,10 +529,30 @@ object WorldOfflineEngine {
             val nextB = bearing(pts[i], pts[i + 1])
             val delta = ((nextB - prevB + 540.0) % 360.0) - 180.0
             val curRoad = roads?.getOrNull(i).orEmpty()
-            if (abs(delta) >= 38.0 || (curRoad.isNotEmpty() && curRoad != prevRoad && acc >= 180.0)) {
-                val mod = if (delta <= -38.0) "left" else if (delta >= 38.0) "right" else "straight"
-                val txt = (if (mod == "left") "Turn left" else if (mod == "right") "Turn right" else "Continue") +
-                    (if (curRoad.isNotEmpty()) " onto $curRoad" else "")
+            val absD = abs(delta)
+            val roadChanged = curRoad.isNotEmpty() && !curRoad.equals(prevRoad, ignoreCase = true)
+            if ((absD >= 36.0 && acc >= 35.0) || (roadChanged && acc >= 180.0)) {
+                val mod = when {
+                    absD >= 145.0 -> "uturn"
+                    delta <= -115.0 -> "sharp left"
+                    delta <= -42.0 -> "left"
+                    delta <= -25.0 -> "slight left"
+                    delta >= 115.0 -> "sharp right"
+                    delta >= 42.0 -> "right"
+                    delta >= 25.0 -> "slight right"
+                    else -> "straight"
+                }
+                val action = when (mod) {
+                    "uturn" -> "Make a U-turn"
+                    "sharp left" -> "Turn sharp left"
+                    "left" -> "Turn left"
+                    "slight left" -> "Keep left"
+                    "sharp right" -> "Turn sharp right"
+                    "right" -> "Turn right"
+                    "slight right" -> "Keep right"
+                    else -> "Continue"
+                }
+                val txt = action + (if (curRoad.isNotEmpty()) " onto $curRoad" else "")
                 steps.add(RouteStep(txt, curRoad, "turn", mod, max(30.0, acc), max(5.0, acc / 11.0), pts[i]))
                 acc = 0.0
                 prevRoad = curRoad

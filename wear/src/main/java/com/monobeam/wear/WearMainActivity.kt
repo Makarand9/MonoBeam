@@ -16,6 +16,7 @@ import android.hardware.SensorEvent
 import android.hardware.Sensor
 import android.speech.RecognizerIntent
 import android.text.format.DateFormat
+import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
@@ -38,6 +39,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -107,6 +109,30 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 
 private enum class WatchScreen { HUB, MAP, OFFLINE, SETTINGS }
+
+private object WearRotaryController {
+    @Volatile
+    var onScroll: ((Float) -> Unit)? = null
+}
+
+@Composable
+private fun BindWearRotaryScroll(scrollState: ScrollState) {
+    val scope = rememberCoroutineScope()
+    DisposableEffect(scrollState) {
+        val handler: (Float) -> Unit = { delta ->
+            scope.launch {
+                val target = (scrollState.value + (delta * 115f).toInt()).coerceIn(0, scrollState.maxValue)
+                scrollState.animateScrollTo(target)
+            }
+        }
+        WearRotaryController.onScroll = handler
+        onDispose {
+            if (WearRotaryController.onScroll === handler) {
+                WearRotaryController.onScroll = null
+            }
+        }
+    }
+}
 private enum class WatchMapMode(val label: String) { DARK("Dark"), LIGHT("Light"), OLED("") }
 
 class WearMainActivity : ComponentActivity(), LocationListener {
@@ -205,10 +231,16 @@ class WearMainActivity : ComponentActivity(), LocationListener {
         }
     }
 
-    // Samsung Galaxy Watch FE Touch Bezel / Rotary Zoom Support
+    // Universal Wear OS Rotary Support (Samsung Galaxy Watch FE Touch Bezel + Physical Rotating Crowns)
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.action == MotionEvent.ACTION_SCROLL && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)) {
             val delta = -event.getAxisValue(MotionEvent.AXIS_SCROLL)
+            val scrollHandler = WearRotaryController.onScroll
+            if (scrollHandler != null) {
+                scrollHandler(delta)
+                runCatching { window.decorView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                return true
+            }
             val m = activeMap
             if (m != null) {
                 val nextZoom = (m.cameraPosition.zoom + delta * 0.85).coerceIn(3.0, 19.0)
@@ -500,10 +532,12 @@ private fun WearMonoBeamRoot(
         when (currentScreen) {
             // Exact Google Maps Wear OS Home Screen layout in MonoBeam Monochrome!
             WatchScreen.HUB -> {
+                val hubScroll = rememberScrollState()
+                BindWearRotaryScroll(hubScroll)
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(hubScroll)
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -831,10 +865,12 @@ private fun WearMonoBeamRoot(
                 }
                 val freeMb = remember(packRefresh, dlState.activeSlug) { WatchOfflineDownloader.freeSpaceMb(context) }
 
+                val offlineScroll = rememberScrollState()
+                BindWearRotaryScroll(offlineScroll)
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(offlineScroll)
                         .padding(horizontal = 16.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1053,10 +1089,12 @@ private fun WearMonoBeamRoot(
             }
 
             WatchScreen.SETTINGS -> {
+                val settingsScroll = rememberScrollState()
+                BindWearRotaryScroll(settingsScroll)
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(settingsScroll)
                         .padding(horizontal = 18.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1653,6 +1691,7 @@ private fun WatchMapScreen(
             // Fullscreen Turn-by-Turn Card + Scroll-down Trip Controls (arc auto-hides on scroll so zero overlap!)
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 val subScroll = rememberScrollState()
+                BindWearRotaryScroll(subScroll)
                 val clockNow = DateFormat.format("HH:mm", System.currentTimeMillis()).toString()
                 val baseArc = if (nav.remaining.isNotBlank()) "${nav.remaining} · $clockNow" else clockNow
                 val arcLabel = if (!phoneConnected) "\u2601\u0338 $baseArc" else baseArc
@@ -1748,10 +1787,12 @@ private fun WatchMapScreen(
         } else if (nav.navigating && navViewMode == 2) {
             // "See all steps" full scrollable list
             Box(Modifier.fillMaxSize().background(Color.Black)) {
+                val stepsScroll = rememberScrollState()
+                BindWearRotaryScroll(stepsScroll)
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
+                        .verticalScroll(stepsScroll)
                         .padding(horizontal = 16.dp, vertical = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {

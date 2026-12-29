@@ -1,4 +1,9 @@
 package com.monobeam.app.ui
+import com.monobeam.app.bt.LumiaBluetoothBridgeService
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.Manifest
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -184,7 +189,7 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
             OutlinedTextField(
                 value = keyDraft,
                 onValueChange = { keyDraft = it },
-                placeholder = { Text("paste TomTom API key", fontSize = 13.sp) },
+                placeholder = { Text("enter TomTom API key", fontSize = 13.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -401,6 +406,52 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                 primary = false,
                 onClick = { app.drivingDynamics.reset() }
             )
+        }
+
+
+        // UNIVERSAL BLUETOOTH BRIDGE (ANY LUMIA / W10M)
+        run {
+            val ctx = LocalContext.current
+            val btState = LumiaBluetoothBridgeService.state.collectAsState().value
+            val btPermLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                if (granted) LumiaBluetoothBridgeService.start(ctx)
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "UNIVERSAL BLUETOOTH BRIDGE",
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+                )
+                Text(
+                    "shares this phone's internet with any paired Lumia running MonoBeam over Bluetooth RFCOMM — supports search, routing, live tiles & offline maps with zero Wi-Fi or SIM.",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Light,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)
+                )
+                Text(
+                    "status · ${btState.statusMessage}",
+                    fontSize = 13.sp,
+                    color = Color(0xFFFFB000)
+                )
+                MetroFlatButton(
+                    label = if (btState.running) "stop bluetooth bridge" else "start bluetooth bridge",
+                    primary = !btState.running,
+                    onClick = {
+                        if (btState.running) {
+                            LumiaBluetoothBridgeService.stop(ctx)
+                        } else {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !LumiaBluetoothBridgeService.hasBluetoothPermission(ctx)) {
+                                btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            } else {
+                                LumiaBluetoothBridgeService.start(ctx)
+                            }
+                        }
+                    }
+                )
+            }
         }
 
         Spacer(Modifier.height(28.dp))
