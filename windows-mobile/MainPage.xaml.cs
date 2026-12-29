@@ -2978,7 +2978,35 @@ namespace MonoBeamW10M
                 }
                 catch { HudBatteryWarnText.Visibility = Visibility.Collapsed; }
             }
+            ApplyHudOrientation();
             RenderHudVectorMap(_curLat, _curLon, _lastHeadingDeg);
+        }
+
+        private void ApplyHudOrientation()
+        {
+            if (HudLeftZone == null || HudCenterZone == null || HudRightZone == null) return;
+            if (_isLandscapeMode)
+            {
+                // 3-column horizontal automotive HUD (fits 640px wide comfortably)
+                Grid.SetRow(HudLeftZone, 0); Grid.SetColumn(HudLeftZone, 0); Grid.SetColumnSpan(HudLeftZone, 1);
+                Grid.SetRow(HudCenterZone, 0); Grid.SetColumn(HudCenterZone, 1); Grid.SetColumnSpan(HudCenterZone, 1);
+                Grid.SetRow(HudRightZone, 0); Grid.SetColumn(HudRightZone, 2); Grid.SetColumnSpan(HudRightZone, 1);
+                HudLeftZone.Margin = new Thickness(0, 0, 14, 0);
+                HudCenterZone.Margin = new Thickness(0);
+                HudRightZone.Margin = new Thickness(14, 0, 0, 0);
+                HudRightZone.HorizontalAlignment = HorizontalAlignment.Left;
+            }
+            else
+            {
+                // Stacked vertical Portrait HUD (zero horizontal overflow on 360px phones!)
+                Grid.SetRow(HudLeftZone, 0); Grid.SetColumn(HudLeftZone, 0); Grid.SetColumnSpan(HudLeftZone, 1);
+                Grid.SetRow(HudRightZone, 0); Grid.SetColumn(HudRightZone, 2); Grid.SetColumnSpan(HudRightZone, 1);
+                Grid.SetRow(HudCenterZone, 1); Grid.SetColumn(HudCenterZone, 0); Grid.SetColumnSpan(HudCenterZone, 3);
+                HudLeftZone.Margin = new Thickness(0, 0, 8, 8);
+                HudCenterZone.Margin = new Thickness(0, 4, 0, 4);
+                HudRightZone.Margin = new Thickness(8, 0, 0, 8);
+                HudRightZone.HorizontalAlignment = HorizontalAlignment.Right;
+            }
         }
 
         private async void UpdateLiveGuidance(double lat, double lon)
@@ -3264,7 +3292,8 @@ namespace MonoBeamW10M
             if (OfflineFreeSpaceText == null) return;
             try
             {
-                var props = await ApplicationData.Current.LocalFolder.Properties.RetrievePropertiesAsync(new string[] { "System.FreeSpace" });
+                var basicProps = await ApplicationData.Current.LocalFolder.GetBasicPropertiesAsync();
+                var props = await basicProps.RetrievePropertiesAsync(new string[] { "System.FreeSpace" });
                 if (props != null && props.ContainsKey("System.FreeSpace") && props["System.FreeSpace"] != null)
                 {
                     ulong freeBytes = Convert.ToUInt64(props["System.FreeSpace"]);
@@ -3638,6 +3667,7 @@ namespace MonoBeamW10M
                 if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 12, 12);
                 if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 12);
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(12, 0, 0, 50);
             }
             else
             {
@@ -3649,6 +3679,7 @@ namespace MonoBeamW10M
                 if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
                 _rightFanExpanded = false;
                 RightRailPanel.Visibility = Visibility.Visible;
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(12, 0, 0, 142);
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 10, 68);
                 if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 84);
                 if (_navigating)

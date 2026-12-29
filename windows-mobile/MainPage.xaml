@@ -309,7 +309,7 @@
                 </StackPanel>
             </Border>
 
-            <Button x:Name="NorthCompassBtn" Click="ResetNorth_Click" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="12,0,0,122"
+            <Button x:Name="NorthCompassBtn" Click="ResetNorth_Click" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="12,0,0,142"
                     Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0">
                 <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#40FFB000" BorderThickness="1">
                     <Grid Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
@@ -1019,32 +1019,32 @@
             <!-- Full-screen static shield: blocks map scroll/pan; tapping anywhere exits OLED back to Normal mode -->
             <Grid x:Name="OledDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
 
-            <!-- Minimalist HUD Top Turn Pill -->
-            <Border VerticalAlignment="Top" Margin="14,12,14,0" Background="#E60A0A0A"
-                    BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="14,12" IsHitTestVisible="False">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="&#x2191;" Foreground="White" FontSize="26" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Margin="2,0,14,0" />
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                        <TextBlock x:Name="OledDistText" Text="HUD active" Foreground="White" FontSize="22" FontWeight="Bold" />
-                        <TextBlock x:Name="OledStreetText" Text="Minimalist navigation display" Foreground="#9E9E9E" FontSize="13" TextWrapping="Wrap" />
+            <!-- Minimalist HUD Top Turn Pill + Secondary "Then" Pill (stacked so wrapped streets never overlap) -->
+            <StackPanel VerticalAlignment="Top" Margin="14,12,14,0" IsHitTestVisible="False">
+                <Border Background="#E60A0A0A"
+                        BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="14,12">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="&#x2191;" Foreground="White" FontSize="26" FontWeight="SemiBold"
+                                   VerticalAlignment="Center" Margin="2,0,14,0" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock x:Name="OledDistText" Text="HUD active" Foreground="White" FontSize="22" FontWeight="Bold" />
+                            <TextBlock x:Name="OledStreetText" Text="Minimalist navigation display" Foreground="#9E9E9E" FontSize="13" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border x:Name="OledThenPill" Visibility="Collapsed" HorizontalAlignment="Left" Margin="6,6,0,0"
+                        Background="#E6121212" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,6">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Then " Foreground="#9E9E9E" FontSize="12" VerticalAlignment="Center" />
+                        <TextBlock x:Name="OledThenArrowText" Text="&#x2191;" Foreground="White" FontSize="14" FontWeight="SemiBold" Margin="2,0,6,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="OledThenText" Text="" Foreground="#D0D0D0" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="220" VerticalAlignment="Center" />
                     </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Android-parity secondary "Then" next maneuver pill -->
-            <Border x:Name="OledThenPill" Visibility="Collapsed" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="20,98,14,0"
-                    Background="#E6121212" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,6" IsHitTestVisible="False">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Then " Foreground="#9E9E9E" FontSize="12" VerticalAlignment="Center" />
-                    <TextBlock x:Name="OledThenArrowText" Text="&#x2191;" Foreground="White" FontSize="14" FontWeight="SemiBold" Margin="2,0,6,0" VerticalAlignment="Center" />
-                    <TextBlock x:Name="OledThenText" Text="" Foreground="#D0D0D0" FontSize="12" TextTrimming="CharacterEllipsis" MaxWidth="220" VerticalAlignment="Center" />
-                </StackPanel>
-            </Border>
+                </Border>
+            </StackPanel>
 
             <!-- Minimalist HUD Speedometer (Visible in bottom-left above Exit X so center map/route stay clear) -->
             <Border x:Name="OledSpeedBadge" Visibility="Visible" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="16,0,0,76"
@@ -1089,7 +1089,12 @@
                     </TransformGroup>
                 </Grid.RenderTransform>
 
-                <Grid VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="620">
+                <Grid x:Name="HudCoreGrid" VerticalAlignment="Center" HorizontalAlignment="Stretch" MaxWidth="620">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
@@ -1097,7 +1102,7 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- LEFT ZONE: Thick Speed-Limit Ring + Giant Tabular Speed -->
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,14,0">
+                    <StackPanel x:Name="HudLeftZone" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,14,0">
                         <Border x:Name="HudSpeedLimitRing" Width="50" Height="50" CornerRadius="25"
                                 Background="#000000" BorderBrush="#E53935" BorderThickness="4"
                                 HorizontalAlignment="Center" Margin="0,0,0,6">
@@ -1113,7 +1118,7 @@
                     </StackPanel>
 
                     <!-- CENTER ZONE: Pure #000000 Heading-Up Live Vector Route Ribbon + Turn Countdown Bar -->
-                    <Grid Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Height="210">
+                    <Grid x:Name="HudCenterZone" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Stretch" Height="210">
                         <Canvas x:Name="HudVectorMapCanvas" Width="210" Height="186" HorizontalAlignment="Center" VerticalAlignment="Top" Background="#000000">
                             <Canvas.Clip>
                                 <RectangleGeometry Rect="0,0,210,186" />
@@ -1127,7 +1132,7 @@
                     </Grid>
 
                     <!-- RIGHT ZONE: Oversized Next-Turn Arrow + Distance + 3 Lanes + Then + ETA -->
-                    <StackPanel Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="14,0,0,0" MaxWidth="195">
+                    <StackPanel x:Name="HudRightZone" Grid.Row="0" Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="14,0,0,0" MaxWidth="195">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock x:Name="HudTurnArrowText" Text="&#x2191;" Foreground="White" FontSize="60" FontWeight="Light"
                                        VerticalAlignment="Center" Margin="0,0,10,0" />
