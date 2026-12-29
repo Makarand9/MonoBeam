@@ -384,9 +384,17 @@ namespace MonoBeamW10M.Services
                 {
                     string ttStyle = darkMode ? "night" : "main";
                     string ttUrl = string.Format("https://api.tomtom.com/map/1/tile/basic/{0}/{1}/{2}/{3}.png?key={4}&tileSize=512", ttStyle, z, x, y, Uri.EscapeDataString(TomTomApiKey.Trim()));
-                    var ttResp = await _http.GetAsync(ttUrl);
-                    if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
-                    byte[] ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
+                    byte[] ttBytes = null;
+                    if (BluetoothBridgeClient.Instance.IsConnected)
+                    {
+                        ttBytes = await BluetoothBridgeClient.Instance.GetBytesAsync(ttUrl);
+                    }
+                    else
+                    {
+                        var ttResp = await _http.GetAsync(ttUrl);
+                        if ((int)ttResp.StatusCode == 403 || (int)ttResp.StatusCode == 429) { _tomTomQuotaExhausted = true; }
+                        ttBytes = ttResp.IsSuccessStatusCode ? await ttResp.Content.ReadAsByteArrayAsync() : null;
+                    }
                     if (ttBytes != null && ttBytes.Length > 100)
                     {
                         byte[] monoTt = await ConvertPngToMonochromeAsync(ttBytes, false);
@@ -407,7 +415,7 @@ namespace MonoBeamW10M.Services
 
             try
             {
-                byte[] rawBytes = await _http.GetByteArrayAsync(url);
+                byte[] rawBytes = BluetoothBridgeClient.Instance.IsConnected ? await BluetoothBridgeClient.Instance.GetBytesAsync(url) : await _http.GetByteArrayAsync(url);
                 if (rawBytes != null && rawBytes.Length > 100)
                 {
                     byte[] monoBytes = await ConvertPngToMonochromeAsync(rawBytes, darkMode);
@@ -785,9 +793,17 @@ namespace MonoBeamW10M.Services
             string url = string.Format("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{0}/{1}/{2}.png", z, x, y);
             try
             {
-                var resp = await _http.GetAsync(url, ct);
-                if (!resp.IsSuccessStatusCode) return null;
-                byte[] raw = await resp.Content.ReadAsByteArrayAsync();
+                byte[] raw = null;
+                if (BluetoothBridgeClient.Instance.IsConnected)
+                {
+                    raw = await BluetoothBridgeClient.Instance.GetBytesAsync(url, ct);
+                }
+                else
+                {
+                    var resp = await _http.GetAsync(url, ct);
+                    if (!resp.IsSuccessStatusCode) return null;
+                    raw = await resp.Content.ReadAsByteArrayAsync();
+                }
                 if (raw != null && raw.Length > 100)
                 {
                     byte[] shaded = await RenderTerrariumHillshadeAsync(raw, z, y);
@@ -813,7 +829,7 @@ namespace MonoBeamW10M.Services
                 z, x, y, Uri.EscapeDataString(tomTomKey.Trim()));
             try
             {
-                byte[] raw = await _http.GetByteArrayAsync(url);
+                byte[] raw = BluetoothBridgeClient.Instance.IsConnected ? await BluetoothBridgeClient.Instance.GetBytesAsync(url) : await _http.GetByteArrayAsync(url);
                 if (raw != null && raw.Length > 80)
                 {
                     byte[] tinted = await TintTrafficTileAmberAsync(raw);

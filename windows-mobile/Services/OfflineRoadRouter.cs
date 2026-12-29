@@ -116,7 +116,7 @@ namespace MonoBeamW10M.Services
                     if (ct.IsCancellationRequested) return false;
                     try
                     {
-                        raw = await _http.GetStringAsync(url);
+                        raw = BluetoothBridgeClient.Instance.IsConnected ? await BluetoothBridgeClient.Instance.GetStringAsync(url) : await _http.GetStringAsync(url);
                         if (!string.IsNullOrEmpty(raw) && raw.Contains("\"elements\"")) break;
                         raw = null;
                     }
@@ -146,6 +146,9 @@ namespace MonoBeamW10M.Services
 
                     string roadName = "";
                     string hwType = "road";
+                    string onewayRaw = "";
+                    string junctionRaw = "";
+                    string surfaceRaw = "";
                     if (el.ContainsKey("tags") && el["tags"].ValueType == JsonValueType.Object)
                     {
                         JsonObject tags = el.GetNamedObject("tags");
@@ -155,10 +158,22 @@ namespace MonoBeamW10M.Services
                             roadName = tags.GetNamedString("ref").Replace("|", " ").Replace("\r", "").Replace("\n", "");
                         if (tags.ContainsKey("highway") && tags["highway"].ValueType == JsonValueType.String)
                             hwType = tags.GetNamedString("highway").Replace("|", "");
+                        if (tags.ContainsKey("oneway") && tags["oneway"].ValueType == JsonValueType.String)
+                            onewayRaw = tags.GetNamedString("oneway").ToLowerInvariant();
+                        if (tags.ContainsKey("junction") && tags["junction"].ValueType == JsonValueType.String)
+                            junctionRaw = tags.GetNamedString("junction").ToLowerInvariant();
+                        if (tags.ContainsKey("surface") && tags["surface"].ValueType == JsonValueType.String)
+                            surfaceRaw = tags.GetNamedString("surface").ToLowerInvariant();
                     }
+                    bool isRoundabout = (junctionRaw == "roundabout" || junctionRaw == "circular");
+                    string onewayFlag = "0";
+                    if (onewayRaw == "-1" || onewayRaw == "reverse") onewayFlag = "B";
+                    else if (onewayRaw == "yes" || onewayRaw == "1" || onewayRaw == "true" || isRoundabout || hwType == "motorway" || hwType.EndsWith("_link")) onewayFlag = "F";
+                    bool isUnpaved = (surfaceRaw == "unpaved" || surfaceRaw == "dirt" || surfaceRaw == "mud" || surfaceRaw == "sand" || surfaceRaw == "grass" || surfaceRaw == "ground" || surfaceRaw == "gravel" || surfaceRaw == "earth");
+                    string flags = onewayFlag + (isRoundabout ? "R" : "") + (isUnpaved ? "U" : "");
 
                     var sb = new System.Text.StringBuilder();
-                    sb.Append("W|").Append(roadName).Append("|").Append(hwType).Append("|");
+                    sb.Append("W|").Append(roadName).Append("|").Append(hwType).Append("|").Append(flags).Append("|");
                     for (uint k = 0; k < geom.Count; k++)
                     {
                         JsonObject pt = geom.GetObjectAt(k);
@@ -286,6 +301,7 @@ namespace MonoBeamW10M.Services
             public double Cost;
             public double Dist;
             public string Road;
+            public bool IsRoundabout;
         }
 
         /// <summary>
@@ -348,7 +364,14 @@ namespace MonoBeamW10M.Services
                         if (parts.Length < 4) continue;
                         string roadName = parts[1];
                         string hw = parts[2];
-                        string[] coordPairs = parts[3].Split(';');
+                        bool hasFlags = parts.Length >= 5;
+                        string flags = hasFlags ? parts[3] : "";
+                        string coordsRaw = hasFlags ? parts[4] : parts[3];
+                        bool isRoundabout = flags.IndexOf('R') >= 0;
+                        bool isUnpaved = flags.IndexOf('U') >= 0;
+                        bool forwardOnly = (mode != "Walk") && flags.StartsWith("F");
+                        bool reverseOnly = (mode != "Walk") && flags.StartsWith("B");
+                        string[] coordPairs = coordsRaw.Split(';');
                         if (coordPairs.Length < 2) continue;
                         string[] firstPair = coordPairs[0].Split(',');
                         if (firstPair.Length != 2) continue;
@@ -362,6 +385,7 @@ namespace MonoBeamW10M.Services
                             if (!nearStart && !nearEnd) continue;
                         }
                         double speedWeight = GetSpeedWeight(hw, mode);
+                        if (isUnpaved && mode != "Walk") speedWeight *= 0.55;
 
                         int prevId = -1;
                         for (int ci = 0; ci < coordPairs.Length; ci++)
@@ -389,8 +413,8 @@ namespace MonoBeamW10M.Services
                             {
                                 double dist = HaversineMeters(nodeLat[prevId], nodeLon[prevId], lat, lon);
                                 double cost = dist / speedWeight;
-                                adj[prevId].Add(new Edge { To = nid, Cost = cost, Dist = dist, Road = roadName });
-                                adj[nid].Add(new Edge { To = prevId, Cost = cost, Dist = dist, Road = roadName });
+                                if (!reverseOnly) adj[prevId].Add(new Edge { To = nid, Cost = cost, Dist = dist, Road = roadName, IsRoundabout = isRoundabout });
+                                if (!forwardOnly) adj[nid].Add(new Edge { To = prevId, Cost = cost, Dist = dist, Road = roadName, IsRoundabout = isRoundabout });
                             }
                             prevId = nid;
                         }
@@ -404,6 +428,7 @@ namespace MonoBeamW10M.Services
                 double bestStart = 12000.0, bestGoal = 12000.0;
                 for (int i = 0; i < n; i++)
                 {
+                    if (adj[i].Count == 0) continue;
                     double ds = HaversineMeters(fLat, fLon, nodeLat[i], nodeLon[i]);
                     if (ds < bestStart) { bestStart = ds; startNode = i; }
                     double dg = HaversineMeters(tLat, tLon, nodeLat[i], nodeLon[i]);
@@ -415,6 +440,7 @@ namespace MonoBeamW10M.Services
                 double[] gScore = new double[n];
                 int[] cameFrom = new int[n];
                 string[] cameRoad = new string[n];
+                bool[] cameRoundabout = new bool[n];
                 bool[] closed = new bool[n];
                 for (int i = 0; i < n; i++) { gScore[i] = double.PositiveInfinity; cameFrom[i] = -1; }
 
@@ -425,7 +451,7 @@ namespace MonoBeamW10M.Services
 
                 int expanded = 0;
                 bool found = false;
-                while (heap.Count > 0 && expanded < 35000)
+                while (heap.Count > 0 && expanded < 40000)
                 {
                     int cur = heap.Pop();
                     if (closed[cur]) continue;
@@ -434,17 +460,35 @@ namespace MonoBeamW10M.Services
 
                     if (cur == goalNode) { found = true; break; }
 
+                    int prevNode = cameFrom[cur];
+                    string prevRoadName = cameRoad[cur] ?? "";
                     var edges = adj[cur];
                     for (int ei = 0; ei < edges.Count; ei++)
                     {
                         Edge e = edges[ei];
                         if (closed[e.To]) continue;
-                        double tentativeG = gScore[cur] + e.Cost;
+                        double turnPen = 0.0;
+                        if (prevNode >= 0 && mode != "Walk")
+                        {
+                            double b1 = BearingDegrees(nodeLat[prevNode], nodeLon[prevNode], nodeLat[cur], nodeLon[cur]);
+                            double b2 = BearingDegrees(nodeLat[cur], nodeLon[cur], nodeLat[e.To], nodeLon[e.To]);
+                            double ang = Math.Abs(((b2 - b1 + 540.0) % 360.0) - 180.0);
+                            if (ang >= 125.0) turnPen += 18.0;
+                            else if (ang >= 55.0) turnPen += 10.0;
+                            else if (ang >= 32.0) turnPen += 5.0;
+                            if (!string.IsNullOrEmpty(prevRoadName) && !string.IsNullOrEmpty(e.Road) &&
+                                !string.Equals(prevRoadName, e.Road, StringComparison.OrdinalIgnoreCase))
+                            {
+                                turnPen += 3.5;
+                            }
+                        }
+                        double tentativeG = gScore[cur] + e.Cost + turnPen;
                         if (tentativeG < gScore[e.To])
                         {
                             gScore[e.To] = tentativeG;
                             cameFrom[e.To] = cur;
                             cameRoad[e.To] = e.Road;
+                            cameRoundabout[e.To] = e.IsRoundabout;
                             double h = HaversineMeters(nodeLat[e.To], nodeLon[e.To], nodeLat[goalNode], nodeLon[goalNode]) / maxSpeed;
                             heap.Push(e.To, tentativeG + h);
                         }
@@ -522,11 +566,20 @@ namespace MonoBeamW10M.Services
                 string curRoad = (roadNames != null && i < roadNames.Count) ? roadNames[i] : "";
                 bool roadChanged = !string.IsNullOrEmpty(curRoad) && curRoad != prevRoad;
 
-                if (Math.Abs(delta) >= 38.0 || (roadChanged && accumDist >= 180.0))
+                double absD = Math.Abs(delta);
+                if ((absD >= 36.0 && accumDist >= 35.0) || (roadChanged && accumDist >= 180.0))
                 {
-                    string mod = delta <= -38.0 ? "left" : (delta >= 38.0 ? "right" : "straight");
-                    string txt = LocalizationService.FormatManeuver("turn", mod, "");
-                    if (!string.IsNullOrEmpty(curRoad)) txt += " onto " + curRoad;
+                    string mod;
+                    if (absD >= 145.0) mod = "uturn";
+                    else if (delta <= -115.0) mod = "sharp left";
+                    else if (delta <= -42.0) mod = "left";
+                    else if (delta <= -25.0) mod = "slight left";
+                    else if (delta >= 115.0) mod = "sharp right";
+                    else if (delta >= 42.0) mod = "right";
+                    else if (delta >= 25.0) mod = "slight right";
+                    else mod = "straight";
+
+                    string txt = LocalizationService.FormatManeuver("turn", mod, curRoad);
                     steps.Add(new RouteStepItem
                     {
                         Instruction = txt,

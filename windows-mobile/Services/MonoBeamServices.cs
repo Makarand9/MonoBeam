@@ -1,3 +1,4 @@
+using System.Reflection;
 using System;
 using System.Globalization;
 using System.Collections.Generic;
@@ -127,9 +128,18 @@ namespace MonoBeamW10M.Services
                     var vibType = Type.GetType("Windows.Phone.Devices.Notification.VibrationDevice, Windows.Phone.PhoneContract, ContentType=WindowsRuntime");
                     if (vibType != null)
                     {
-                        var getDefault = vibType.GetMethod("GetDefault", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                        var ti = vibType.GetTypeInfo();
+                        var getDefault = ti.GetDeclaredMethod("GetDefault");
                         if (getDefault != null) _vibrationDevice = getDefault.Invoke(null, null);
-                        _vibrateMethod = vibType.GetMethod("Vibrate", new Type[] { typeof(TimeSpan) });
+                        foreach (var m in ti.GetDeclaredMethods("Vibrate"))
+                        {
+                            var ps = m.GetParameters();
+                            if (ps != null && ps.Length == 1 && ps[0].ParameterType == typeof(TimeSpan))
+                            {
+                                _vibrateMethod = m;
+                                break;
+                            }
+                        }
                     }
                 }
                 if (_vibrationDevice != null && _vibrateMethod != null)
@@ -184,6 +194,47 @@ namespace MonoBeamW10M.Services
     {
         private readonly HttpClient _http = new HttpClient();
 
+        private async Task<string> FetchStringSmartAsync(string url)
+        {
+            if (BluetoothBridgeClient.Instance.IsConnected)
+            {
+                string bt = await BluetoothBridgeClient.Instance.GetStringAsync(url);
+                if (bt != null) return bt;
+            }
+            return await FetchStringSmartAsync(url);
+        }
+
+        private async Task<bool> DownloadToFileSmartAsync(string url, string destPath, Action<long, long> onProgress = null)
+        {
+            if (BluetoothBridgeClient.Instance.IsConnected)
+            {
+                return await BluetoothBridgeClient.Instance.DownloadToFileAsync(url, destPath, onProgress);
+            }
+            using (HttpResponseMessage resp = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead))
+            {
+                if (!resp.IsSuccessStatusCode) return false;
+                long total = resp.Content.Headers.ContentLength ?? -1L;
+                string tmp = destPath + ".tmp";
+                using (var src = await resp.Content.ReadAsStreamAsync())
+                using (var dst = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 32768))
+                {
+                    byte[] buf = new byte[32768];
+                    long copied = 0;
+                    int n;
+                    while ((n = await src.ReadAsync(buf, 0, buf.Length)) > 0)
+                    {
+                        await dst.WriteAsync(buf, 0, n);
+                        copied += n;
+                        onProgress?.Invoke(copied, total);
+                    }
+                    await dst.FlushAsync();
+                }
+                if (File.Exists(destPath)) File.Delete(destPath);
+                File.Move(tmp, destPath);
+                return true;
+            }
+        }
+
         public MonoBeamNetworkService()
         {
             _http.Timeout = TimeSpan.FromSeconds(20);
@@ -194,6 +245,10 @@ namespace MonoBeamW10M.Services
         {
             try
             {
+                if (BluetoothBridgeClient.Instance.IsConnected)
+                {
+                    return await BluetoothBridgeClient.Instance.GetBytesAsync(url);
+                }
                 using (HttpResponseMessage resp = await _http.GetAsync(url))
                 {
                     if (!resp.IsSuccessStatusCode) return null;
@@ -246,7 +301,7 @@ namespace MonoBeamW10M.Services
                 string url = string.Format(
                     "https://photon.komoot.io/api/?q={0}&limit=8&lat={1}&lon={2}",
                     Uri.EscapeDataString(query), lat.ToString(CultureInfo.InvariantCulture), lon.ToString(CultureInfo.InvariantCulture));
-                string raw = await _http.GetStringAsync(url);
+                string raw = await FetchStringSmartAsync(url);
                 JsonObject root = JsonObject.Parse(raw);
                 JsonArray feats = root.GetNamedArray("features");
                 for (uint i = 0; i < feats.Count; i++)
@@ -403,7 +458,7 @@ namespace MonoBeamW10M.Services
             {
                 try
                 {
-                    return await _http.GetStringAsync(url);
+                    return await FetchStringSmartAsync(url);
                 }
                 catch
                 {
@@ -431,11 +486,22 @@ namespace MonoBeamW10M.Services
                     string ttLang = DrivingDynamicsService.ToTomTomLanguage(DrivingDynamicsService.SelectedLanguageCode);
                     string url = string.Format(
                         CultureInfo.InvariantCulture,
-                        "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}{5}&instructionsType=text&language={6}&key={7}",
+                        "https://api.tomtom.com/routing/1/calculateRoute/{0},{1}:{2},{3}/json?travelMode={4}{5}&routeType=fastest&maxAlternatives=2&instructionsType=text&language={6}&key={7}",
                         fLatS, fLonS, tLatS, tLonS, ttMode, trafficParam, ttLang, Uri.EscapeDataString(tomTomKey));
                     string raw = await GetStringWithRetryAsync(url);
                     JsonObject root = JsonObject.Parse(raw);
-                    JsonObject r0 = root.GetNamedArray("routes").GetObjectAt(0);
+                    JsonArray ttRoutes = root.GetNamedArray("routes");
+                    JsonObject r0 = ttRoutes.GetObjectAt(0);
+                    double bestTtScore = double.PositiveInfinity;
+                    for (uint ri = 0; ri < ttRoutes.Count; ri++)
+                    {
+                        JsonObject cand = ttRoutes.GetObjectAt(ri);
+                        double cDur = cand.GetNamedObject("summary").GetNamedNumber("travelTimeInSeconds");
+                        uint cTurns = (cand.ContainsKey("guidance") && cand.GetNamedObject("guidance").ContainsKey("instructions"))
+                            ? cand.GetNamedObject("guidance").GetNamedArray("instructions").Count : 0;
+                        double cScore = cDur + cTurns * 6.0;
+                        if (cScore < bestTtScore) { bestTtScore = cScore; r0 = cand; }
+                    }
                     JsonObject summary = r0.GetNamedObject("summary");
                     JsonArray ptsArr = r0.GetNamedArray("legs").GetObjectAt(0).GetNamedArray("points");
                     var pts = new List<BasicGeoposition>();
@@ -487,10 +553,10 @@ namespace MonoBeamW10M.Services
             string deProf = mode == "Walk" ? "routed-foot" : (mode == "Bike" ? "routed-bike" : "routed-car");
             string[] osrmUrls = new string[]
             {
-                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", prof, fLonS, fLatS, tLonS, tLatS),
-                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true", deProf, fLonS, fLatS, tLonS, tLatS)
+                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=true", deProf, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=true", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=true", deProf, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=true", prof, fLonS, fLatS, tLonS, tLatS)
             };
 
             foreach (string url in osrmUrls)
@@ -503,6 +569,39 @@ namespace MonoBeamW10M.Services
                     JsonArray routes = root.GetNamedArray("routes");
                     if (routes.Count == 0) continue;
                     JsonObject r0 = routes.GetObjectAt(0);
+                    double bestScore = double.PositiveInfinity;
+                    for (uint ri = 0; ri < routes.Count; ri++)
+                    {
+                        JsonObject cand = routes.GetObjectAt(ri);
+                        double dur = cand.ContainsKey("duration") ? cand.GetNamedNumber("duration") : 1e9;
+                        double turnPen = 0.0;
+                        if (cand.ContainsKey("legs") && cand["legs"].ValueType == JsonValueType.Array)
+                        {
+                            JsonArray cLegs = cand.GetNamedArray("legs");
+                            if (cLegs.Count > 0 && cLegs.GetObjectAt(0).ContainsKey("steps"))
+                            {
+                                JsonArray cSteps = cLegs.GetObjectAt(0).GetNamedArray("steps");
+                                for (uint si = 0; si < cSteps.Count; si++)
+                                {
+                                    JsonObject cs = cSteps.GetObjectAt(si);
+                                    JsonObject cm = cs.GetNamedObject("maneuver");
+                                    string ct = (cm.ContainsKey("type") && cm["type"].ValueType == JsonValueType.String) ? cm.GetNamedString("type") : "";
+                                    string cmod = (cm.ContainsKey("modifier") && cm["modifier"].ValueType == JsonValueType.String) ? cm.GetNamedString("modifier") : "";
+                                    double cd = (cs.ContainsKey("distance") && cs["distance"].ValueType == JsonValueType.Number) ? cs.GetNamedNumber("distance") : 0.0;
+                                    if (ct == "turn" || ct == "end of road" || ct == "fork")
+                                    {
+                                        if (cmod.Contains("uturn")) turnPen += 20.0;
+                                        else if (cmod.Contains("sharp")) turnPen += 14.0;
+                                        else if (cmod.Contains("left") || cmod.Contains("right")) turnPen += 9.0;
+                                        else turnPen += 3.0;
+                                        if (cd > 1.0 && cd < 120.0) turnPen += 6.0;
+                                    }
+                                }
+                            }
+                        }
+                        double score = dur + turnPen;
+                        if (score < bestScore) { bestScore = score; r0 = cand; }
+                    }
                     JsonArray coords = r0.GetNamedObject("geometry").GetNamedArray("coordinates");
                     var pts = new List<BasicGeoposition>();
                     for (uint i = 0; i < coords.Count; i++)
@@ -525,13 +624,26 @@ namespace MonoBeamW10M.Services
                                 string mod = (m.ContainsKey("modifier") && m["modifier"].ValueType == JsonValueType.String) ? m.GetNamedString("modifier") : "straight";
                                 string mtype = (m.ContainsKey("type") && m["type"].ValueType == JsonValueType.String) ? m.GetNamedString("type") : "";
                                 string road = (s.ContainsKey("name") && s["name"].ValueType == JsonValueType.String) ? s.GetNamedString("name") : "";
-                                string txt = mtype == "arrive" ? "Arrive at destination"
-                                    : (mtype == "roundabout" || mtype == "rotary") ? "Enter roundabout"
-                                    : mod.Contains("left") ? "Turn left"
-                                    : mod.Contains("right") ? "Turn right"
-                                    : "Continue straight";
-                                if (!string.IsNullOrEmpty(road) && mtype != "arrive") txt += " onto " + road;
+                                if (string.IsNullOrEmpty(road) && s.ContainsKey("ref") && s["ref"].ValueType == JsonValueType.String)
+                                    road = s.GetNamedString("ref");
+                                int exitNum = (m.ContainsKey("exit") && m["exit"].ValueType == JsonValueType.Number) ? (int)m.GetNamedNumber("exit") : 0;
+                                string txt;
+                                if ((mtype == "roundabout" || mtype == "rotary") && exitNum > 0)
+                                {
+                                    txt = "Take exit " + exitNum.ToString(CultureInfo.InvariantCulture) + " at roundabout";
+                                    if (!string.IsNullOrEmpty(road)) txt += " onto " + road;
+                                }
+                                else
+                                {
+                                    txt = LocalizationService.FormatManeuver(string.IsNullOrEmpty(mtype) ? "turn" : mtype, mod, road);
+                                }
                                 double sDist = (s.ContainsKey("distance") && s["distance"].ValueType == JsonValueType.Number) ? s.GetNamedNumber("distance") : 0.0;
+                                if (steps.Count > 0 && mtype != "arrive" && mtype != "roundabout" && mod == "straight" && sDist < 35.0 &&
+                                    string.Equals(steps[steps.Count - 1].Road, road, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    steps[steps.Count - 1].DistanceMeters += sDist;
+                                    continue;
+                                }
                                 steps.Add(new RouteStepItem
                                 {
                                     Instruction = txt,
@@ -597,7 +709,7 @@ namespace MonoBeamW10M.Services
             // 1. Fetch static world-catalog.json FIRST (zero api.github.com rate limit, all continents & subdivisions!)
             try
             {
-                string catRaw = await _http.GetStringAsync("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json");
+                string catRaw = await FetchStringSmartAsync("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json");
                 JsonObject catObj;
                 if (JsonObject.TryParse(catRaw, out catObj) && catObj.ContainsKey("packs"))
                 {
@@ -637,9 +749,9 @@ namespace MonoBeamW10M.Services
             try
             {
                 string raw = null;
-                try { raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs"); } catch { }
+                try { raw = await FetchStringSmartAsync("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs"); } catch { }
                 if (string.IsNullOrWhiteSpace(raw))
-                    raw = await _http.GetStringAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
+                    raw = await FetchStringSmartAsync("https://api.github.com/repos/Makarand9/QuestMap/releases/tags/map-packs");
                 JsonObject root = JsonObject.Parse(raw);
                 JsonArray assets = root.GetNamedArray("assets");
                 for (uint i = 0; i < assets.Count; i++)
@@ -689,6 +801,24 @@ namespace MonoBeamW10M.Services
                 string fileName = item.Slug + "-tiles.pmtiles";
                 StorageFile file = await folder.CreateFileAsync(fileName, CreationCollisionOption.ReplaceExisting);
 
+                if (BluetoothBridgeClient.Instance.IsConnected)
+                {
+                    long totalEst = item.SizeBytes > 0 ? item.SizeBytes : 1;
+                    using (Stream fileStream = await file.OpenStreamForWriteAsync())
+                    {
+                        bool btOk = await BluetoothBridgeClient.Instance.DownloadToStreamAsync(
+                            item.DownloadUrl,
+                            fileStream,
+                            (rec, tot) =>
+                            {
+                                long denom = tot > 0 ? tot : totalEst;
+                                double pct = Math.Min(100.0, (rec * 100.0) / Math.Max(1, denom));
+                                onProgress?.Invoke(pct, rec, denom);
+                            });
+                        if (!btOk) return false;
+                    }
+                }
+                else
                 using (HttpResponseMessage resp = await _http.GetAsync(item.DownloadUrl, HttpCompletionOption.ResponseHeadersRead))
                 {
                     if (!resp.IsSuccessStatusCode) return false;
@@ -719,6 +849,12 @@ namespace MonoBeamW10M.Services
                 try
                 {
                     string gUrl = !string.IsNullOrWhiteSpace(item.GraphUrl) ? item.GraphUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-w10m-graph.txt");
+                    string gPathBt = OfflineRoadRouter.GetGraphPath(item.Slug);
+                    if (BluetoothBridgeClient.Instance.IsConnected)
+                    {
+                        await BluetoothBridgeClient.Instance.DownloadToFileAsync(gUrl, gPathBt);
+                    }
+                    else
                     using (HttpResponseMessage gResp = await _http.GetAsync(gUrl, HttpCompletionOption.ResponseHeadersRead))
                     {
                         if (gResp.IsSuccessStatusCode)
@@ -737,6 +873,13 @@ namespace MonoBeamW10M.Services
                 try
                 {
                     string pUrl = !string.IsNullOrWhiteSpace(item.PlacesUrl) ? item.PlacesUrl : ("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/" + item.Slug + "-places.gz");
+                    if (BluetoothBridgeClient.Instance.IsConnected)
+                    {
+                        string pDirBt = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "offline_places");
+                        Directory.CreateDirectory(pDirBt);
+                        await BluetoothBridgeClient.Instance.DownloadToFileAsync(pUrl, Path.Combine(pDirBt, item.Slug + "-places.gz"));
+                    }
+                    else
                     using (HttpResponseMessage pResp = await _http.GetAsync(pUrl, HttpCompletionOption.ResponseHeadersRead))
                     {
                         if (pResp.IsSuccessStatusCode)
@@ -782,7 +925,7 @@ namespace MonoBeamW10M.Services
                     lat.ToString(CultureInfo.InvariantCulture),
                     lon.ToString(CultureInfo.InvariantCulture),
                     Uri.EscapeDataString(tomTomKey.Trim()));
-                string body = await _http.GetStringAsync(url);
+                string body = await FetchStringSmartAsync(url);
                 JsonObject root;
                 if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("results")) return results;
                 JsonArray arr = root.GetNamedArray("results");
@@ -879,7 +1022,7 @@ namespace MonoBeamW10M.Services
                     lat.ToString(CultureInfo.InvariantCulture),
                     fields,
                     Uri.EscapeDataString(tomTomKey.Trim()));
-                string body = await _http.GetStringAsync(url);
+                string body = await FetchStringSmartAsync(url);
                 JsonObject root;
                 if (!JsonObject.TryParse(body, out root) || !root.ContainsKey("route")) return 0;
                 JsonArray routeArr = root.GetNamedArray("route");

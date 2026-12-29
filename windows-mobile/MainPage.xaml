@@ -52,7 +52,7 @@
 
             <!-- Top Search Bar (Idle) + Borderless Quick-Search Strip -->
             <StackPanel x:Name="SearchBarPanel" VerticalAlignment="Top" Margin="12,8,12,0">
-                <Border Background="#E80D1014" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="12" Padding="6,2">
+                <Border Background="#A60A0C0F" BorderThickness="0" CornerRadius="10" Padding="4,1">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -81,7 +81,7 @@
                 <ScrollViewer x:Name="QuickSearchStrip" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled" Margin="0,6,0,0">
                     <StackPanel Orientation="Horizontal">
                         <Button Tag="Restaurants" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="0" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xED56;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="restaurants" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
@@ -89,7 +89,7 @@
                             </Border>
                         </Button>
                         <Button Tag="Petrol" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="0" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE7EC;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="petrol" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
@@ -97,7 +97,7 @@
                             </Border>
                         </Button>
                         <Button Tag="Hotels" Click="NearbyCategory_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,6,0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="0" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE80F;" FontFamily="Segoe MDL2 Assets" Foreground="#CCFFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="hotels" Foreground="White" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
@@ -105,7 +105,7 @@
                             </Border>
                         </Button>
                         <Button Click="OpenNearbyPopup_Click" Background="Transparent" BorderThickness="0" Padding="0">
-                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="1" CornerRadius="18" Padding="11,5">
+                            <Border Background="#DC0A0C0F" BorderBrush="#1AFFFFFF" BorderThickness="0" CornerRadius="18" Padding="11,5">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE712;" FontFamily="Segoe MDL2 Assets" Foreground="#B8FFFFFF" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="more" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" VerticalAlignment="Center" />
@@ -192,7 +192,7 @@
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
             <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="12,10,12,0" Visibility="Collapsed"
-                    Background="#F00A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14,12">
+                    Background="#F00A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="18" Padding="14,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -218,7 +218,7 @@
             
             <!-- COMPACT FLOATING LANDSCAPE NAVIGATION CARD (Exact Match to Android 1000106793.png!) -->
             <Border x:Name="LandscapeNavCard" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="14,12,0,0"
-                    Width="296" Background="#EB0C0F14" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="12"
+                    Width="296" Background="#EB0C0F14" BorderBrush="#22FFFFFF" BorderThickness="0" CornerRadius="12"
                     Padding="14,10" Visibility="Collapsed">
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
@@ -259,7 +259,7 @@
                     </StackPanel>
                 </Button>
                 <Button Click="OpenLandscapeLeftDrawer_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="2,0,0,0">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
@@ -268,7 +268,7 @@
             <!-- SYMMETRICAL LANDSCAPE RIGHT EDGE: [⌖] ⋮ (Real 32x44 hit-testable Button + Android circular icon!) -->
             <StackPanel x:Name="LandscapeRightHandle" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,6,0" Visibility="Collapsed">
                 <Button Click="LocateMe_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,2,0">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock Text="&#xE81D;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
@@ -283,7 +283,7 @@
 
             <!-- FLOATING LANDSCAPE DRAWER (1:1 Android 1000106792.png) -->
             <Border x:Name="LandscapeLeftDrawer" VerticalAlignment="Center" HorizontalAlignment="Left" Margin="14,0,0,0"
-                    Width="226" Background="#EB000000" BorderBrush="#1FFFFFFF" BorderThickness="1" CornerRadius="12" Padding="16,12" Visibility="Collapsed">
+                    Width="226" Background="#EB000000" BorderBrush="#1FFFFFFF" BorderThickness="0" CornerRadius="12" Padding="16,12" Visibility="Collapsed">
                 <StackPanel>
                     <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
@@ -311,7 +311,7 @@
 
             <Button x:Name="NorthCompassBtn" Click="ResetNorth_Click" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="12,0,0,142"
                     Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0">
-                <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#40FFB000" BorderThickness="1">
+                <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#40FFB000" BorderThickness="0">
                     <Grid Width="24" Height="24" RenderTransformOrigin="0.5,0.5">
                         <Grid.RenderTransform>
                             <RotateTransform x:Name="NorthCompassRotate" Angle="0" />
@@ -328,22 +328,22 @@
 
             <StackPanel x:Name="RightRailPanel" CacheMode="BitmapCache" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0">
                 <Button x:Name="ThemeToggleBtn" Click="ToggleTheme_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock x:Name="ThemeToggleIcon" Text="&#xE706;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
                 <Button x:Name="TopoToggleBtn" Click="ToggleTopo_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock x:Name="TopoToggleIcon" Text="&#xE81E;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
                 <Button x:Name="GpsLocateBtn" Click="LocateMe_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock x:Name="GpsLocateIcon" Text="&#xE81D;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
                 <Button x:Name="OledToggleBtn" Click="EnterOled_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="0">
                         <Grid Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                             <Ellipse Width="16" Height="16" Stroke="#FFB000" StrokeThickness="1.5" />
                             <Path Data="M 8,0 A 8,8 0 0 1 8,16 Z" Fill="#FFB000" />
@@ -351,30 +351,30 @@
                     </Border>
                 </Button>
                 <Button x:Name="HudToggleBtn" Click="EnterHud_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="0">
                         <TextBlock Text="HUD" Foreground="White" FontSize="11" FontWeight="SemiBold" CharacterSpacing="60" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
                 <Button x:Name="QuickMuteBtn" Click="QuickMute_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,0,7" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock x:Name="QuickMuteIcon" Text="&#xE767;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                     <Button Click="ZoomOut_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Margin="0,0,4,0" Padding="0">
-                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="-" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button Click="ZoomIn_Click" Width="28" Height="28" Background="Transparent" BorderThickness="0" Padding="0">
-                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="28" Height="28" CornerRadius="14" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="+" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                 </StackPanel>
                 <Button x:Name="LandscapeRightCloseBtn" Click="CloseLandscapeDrawers_Click" Visibility="Collapsed"
                         Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,7,0,0" HorizontalAlignment="Center">
-                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                    <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                         <TextBlock Text="&#x2715;" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
                     </Border>
                 </Button>
@@ -384,29 +384,29 @@
             <StackPanel x:Name="LandscapeRightFanPanel" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,10,0" Visibility="Collapsed">
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,7">
                     <Button Click="ToggleTheme_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,7,0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock x:Name="LandscapeThemeIcon" Text="&#xE706;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button Click="ToggleTopo_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock x:Name="LandscapeTopoIcon" Text="&#xE81E;" FontFamily="Segoe MDL2 Assets" Foreground="#FFB000" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,7">
                     <Button Click="LocateMe_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="&#xE81D;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button x:Name="LandscapeVoiceBtn" Click="QuickMute_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="7,0,0,0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock x:Name="LandscapeVoiceIcon" Text="&#xE767;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="17" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button x:Name="LandscapeHudBtn" Click="EnterOled_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="7,0,0,0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#40FFB000" BorderThickness="0">
                             <Grid Width="16" Height="16" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Ellipse Width="16" Height="16" Stroke="#FFB000" StrokeThickness="1.5" />
                                 <Path Data="M 8,0 A 8,8 0 0 1 8,16 Z" Fill="#FFB000" />
@@ -414,24 +414,24 @@
                         </Border>
                     </Button>
                     <Button x:Name="LandscapeHudModeBtn" Click="EnterHud_Click" Visibility="Collapsed" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0" Margin="7,0,0,0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D9000000" BorderBrush="#66FFFFFF" BorderThickness="0">
                             <TextBlock Text="HUD" Foreground="White" FontSize="11" FontWeight="SemiBold" CharacterSpacing="60" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Button Click="ZoomOut_Click" Width="30" Height="30" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,5,0" VerticalAlignment="Center">
-                        <Border Width="30" Height="30" CornerRadius="15" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="30" Height="30" CornerRadius="15" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="-" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button Click="ZoomIn_Click" Width="30" Height="30" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,7,0" VerticalAlignment="Center">
-                        <Border Width="30" Height="30" CornerRadius="15" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="30" Height="30" CornerRadius="15" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="+" Foreground="White" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button Click="CloseLandscapeDrawers_Click" Width="40" Height="40" Background="Transparent" BorderThickness="0" Padding="0">
-                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="1">
+                        <Border Width="40" Height="40" CornerRadius="20" Background="#D90A0C0F" BorderBrush="#38FFB000" BorderThickness="0">
                             <TextBlock Text="&#x2715;" Foreground="White" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                     </Button>
@@ -442,7 +442,7 @@
             <Button x:Name="DirectionsFabBtn" Click="OpenDirectionsPlanner_Click"
                     VerticalAlignment="Bottom" HorizontalAlignment="Right" Margin="0,0,10,68"
                     Width="46" Height="46" Background="Transparent" BorderThickness="0" Padding="0">
-                <Border x:Name="DirectionsFabBorder" Width="46" Height="46" CornerRadius="12" Background="#E60A0C0F" BorderBrush="#40FFB000" BorderThickness="1">
+                <Border x:Name="DirectionsFabBorder" Width="46" Height="46" CornerRadius="12" Background="#E60A0C0F" BorderBrush="#40FFB000" BorderThickness="0">
                     <Grid Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Border Width="18" Height="18" CornerRadius="3" Background="#FFB000" RenderTransformOrigin="0.5,0.5">
                             <Border.RenderTransform>
@@ -465,7 +465,7 @@
 
             <!-- Route Preview / Active Nav Footer -->
             <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="10,0,10,56" Visibility="Collapsed"
-                    Background="#F50A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14">
+                    Background="#F50A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="18" Padding="14">
                 <StackPanel>
                     <!-- Choose Start Location Row (like Google Maps) -->
                     <Grid Margin="0,0,0,6">
@@ -483,7 +483,7 @@
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <TextBox x:Name="StartLocationBox" PlaceholderText="Choose start location..." Background="#1B1F24" Foreground="White" BorderThickness="1" BorderBrush="#33FFFFFF" FontSize="13" />
+                        <TextBox x:Name="StartLocationBox" PlaceholderText="Choose start location..." Background="#1B1F24" Foreground="White" BorderThickness="0" BorderBrush="#33FFFFFF" FontSize="13" />
                         <Button Grid.Column="1" Content="Set" Click="SetCustomStart_Click" Background="#FFB000" Foreground="Black" FontWeight="Light" FontSize="12" Margin="6,0,0,0" Padding="10,5" />
                         <Button Grid.Column="2" Content="GPS" Click="ResetStartToGps_Click" Background="#262A30" Foreground="White" FontSize="12" Margin="4,0,0,0" Padding="8,5" />
                     </Grid>
@@ -526,7 +526,7 @@
 
             <!-- Active Turn-by-Turn Bottom Bar (Replaces RouteCard & BottomNavBar during Navigation!) -->
             <Border x:Name="ActiveNavBottomBar" VerticalAlignment="Bottom" Margin="10,0,10,10" Visibility="Collapsed"
-                    Background="#F20A0C0F" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="18" Padding="14,10">
+                    Background="#F20A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="18" Padding="14,10">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -620,7 +620,7 @@
                         </Border>
                     </Button>
                     <Button Click="SaveCurrentAreaOffline_Click" Background="Transparent" BorderThickness="0" Padding="0">
-                        <Border Background="#12151A" BorderBrush="#26FFB000" BorderThickness="1" CornerRadius="10" Padding="12,7">
+                        <Border Background="#12151A" BorderBrush="#26FFB000" BorderThickness="0" CornerRadius="10" Padding="12,7">
                             <TextBlock Text="Save current map area" Foreground="#FFB000" FontSize="12" FontWeight="Light" />
                         </Border>
                     </Button>
@@ -868,7 +868,7 @@
                 <TextBlock Text="LIVE AMBER-GOLD TRAFFIC" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
                 <TextBlock Text="add your free TomTom API key to display real-time amber-gold slowdowns on phone and watch."
                            Foreground="#7A808A" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <TextBox x:Name="TomTomKeyBox" PlaceholderText="TomTom API key" Background="#000000" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" Padding="12,10" FontSize="14" Margin="0,0,0,10" />
+                <TextBox x:Name="TomTomKeyBox" PlaceholderText="TomTom API key" Background="#000000" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="0" Padding="12,10" FontSize="14" Margin="0,0,0,10" />
                 <Grid Margin="0,0,0,24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -906,7 +906,7 @@
                 <!-- 3-DEVICE SYNC ROOM -->
                 <TextBlock Text="3-DEVICE SYNC ROOM" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
                 <TextBlock Text="enter the same short private room code on Android and Windows 10 Mobile (Wear OS syncs automatically) to hand off active trips between devices." Foreground="#7A808A" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,10" />
-                <TextBox x:Name="SyncRoomBox" PlaceholderText="e.g. makarand99" Background="#000000" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="1" Padding="12,10" FontSize="14" Margin="0,0,0,10" />
+                <TextBox x:Name="SyncRoomBox" PlaceholderText="e.g. makarand99" Background="#000000" Foreground="White" BorderBrush="#66FFFFFF" BorderThickness="0" Padding="12,10" FontSize="14" Margin="0,0,0,10" />
                 <Grid Margin="0,0,0,24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -936,7 +936,44 @@
                     </Button>
                 </Grid>
                 <TextBox x:Name="LanguageSearchBox" PlaceholderText="search 30 world languages" Background="#12151A" Foreground="White" BorderThickness="0" FontSize="13" Padding="10,7" Margin="0,0,0,6" TextChanged="LanguageSearchBox_TextChanged" />
-                <ComboBox x:Name="LanguageComboBox" Visibility="Collapsed" HorizontalAlignment="Stretch" Background="#12151A" Foreground="White" BorderBrush="#26FFFFFF" BorderThickness="1" SelectionChanged="LanguageComboBox_SelectionChanged" Margin="0,0,0,24" />
+                <ComboBox x:Name="LanguageComboBox" Visibility="Collapsed" HorizontalAlignment="Stretch" Background="#12151A" Foreground="White" BorderBrush="#26FFFFFF" BorderThickness="0" SelectionChanged="LanguageComboBox_SelectionChanged" Margin="0,0,0,24" />
+
+                <!-- UNIVERSAL BLUETOOTH BRIDGE (ANY ANDROID PHONE) -->
+                <TextBlock Text="UNIVERSAL BLUETOOTH BRIDGE (ANY ANDROID)" Foreground="#7A808A" FontSize="11" CharacterSpacing="120" Margin="0,18,0,6" />
+                <Border Background="#12151A" BorderThickness="0" CornerRadius="10" Padding="14,12" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="shares internet from any paired Android phone running MonoBeam over Bluetooth RFCOMM — works for search, routing, live tiles &amp; offline maps without Wi-Fi or SIM."
+                                   Foreground="#8A909A" FontSize="12" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <TextBlock x:Name="BtBridgeStatusText" Text="status · disconnected" Foreground="#FFB000" FontSize="13" FontWeight="Light" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <ComboBox x:Name="BtBridgeDeviceCombo" PlaceholderText="tap scan to list paired phones..." HorizontalAlignment="Stretch"
+                                  Background="#1B1F26" Foreground="White" BorderThickness="0" Margin="0,0,0,8" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button Click="ScanBtBridges_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,8,0">
+                                <Border Background="#1B1F26" BorderThickness="0" CornerRadius="6" Padding="12,8">
+                                    <TextBlock Text="scan phones" Foreground="White" FontSize="12" />
+                                </Border>
+                            </Button>
+                            <Button Click="ConnectBtBridge_Click" Background="Transparent" BorderThickness="0" Padding="0" Margin="0,0,8,0">
+                                <Border Background="#FFB000" BorderThickness="0" CornerRadius="6" Padding="14,8">
+                                    <TextBlock Text="connect" Foreground="Black" FontSize="12" FontWeight="SemiBold" />
+                                </Border>
+                            </Button>
+                            <Button Click="DisconnectBtBridge_Click" Background="Transparent" BorderThickness="0" Padding="0">
+                                <Border Background="#2A1616" BorderThickness="0" CornerRadius="6" Padding="12,8">
+                                    <TextBlock Text="disconnect" Foreground="#FF8A8A" FontSize="12" />
+                                </Border>
+                            </Button>
+                        </StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="auto-connect bridge on launch" Foreground="#C8CFD8" FontSize="13" FontWeight="Light" VerticalAlignment="Center" />
+                            <ToggleSwitch Grid.Column="1" x:Name="BtBridgeAutoToggle" OnContent="" OffContent="" MinWidth="0" Toggled="BtBridgeAutoToggle_Toggled" VerticalAlignment="Center" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
 
                 <!-- DRIVING DYNAMICS -->
                 <TextBlock Text="DEVICE PERFORMANCE (LUMIA 1020 ECO)" Foreground="#7A808A" FontSize="11" CharacterSpacing="120" Margin="0,18,0,6" />
@@ -1022,7 +1059,7 @@
             <!-- Minimalist HUD Top Turn Pill + Secondary "Then" Pill (stacked so wrapped streets never overlap) -->
             <StackPanel VerticalAlignment="Top" Margin="14,12,14,0" IsHitTestVisible="False">
                 <Border Background="#E60A0A0A"
-                        BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="22" Padding="14,12">
+                        BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="22" Padding="14,12">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
@@ -1037,7 +1074,7 @@
                     </Grid>
                 </Border>
                 <Border x:Name="OledThenPill" Visibility="Collapsed" HorizontalAlignment="Left" Margin="6,6,0,0"
-                        Background="#E6121212" BorderBrush="#22FFFFFF" BorderThickness="1" CornerRadius="14" Padding="10,6">
+                        Background="#E6121212" BorderBrush="#22FFFFFF" BorderThickness="0" CornerRadius="14" Padding="10,6">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Then " Foreground="#9E9E9E" FontSize="12" VerticalAlignment="Center" />
                         <TextBlock x:Name="OledThenArrowText" Text="&#x2191;" Foreground="White" FontSize="14" FontWeight="SemiBold" Margin="2,0,6,0" VerticalAlignment="Center" />
@@ -1048,7 +1085,7 @@
 
             <!-- Minimalist HUD Speedometer (Visible in bottom-left above Exit X so center map/route stay clear) -->
             <Border x:Name="OledSpeedBadge" Visibility="Visible" VerticalAlignment="Bottom" HorizontalAlignment="Left" Margin="16,0,0,76"
-                    Width="64" Height="64" CornerRadius="32" Background="#E60A0A0A" BorderBrush="#44FFFFFF" BorderThickness="2" IsHitTestVisible="False">
+                    Width="64" Height="64" CornerRadius="32" Background="#E60A0A0A" BorderBrush="#44FFFFFF" BorderThickness="0" IsHitTestVisible="False">
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <TextBlock x:Name="OledSpeedValue" Text="0" Foreground="White" FontSize="21" FontWeight="Light" HorizontalAlignment="Center" />
                     <TextBlock x:Name="OledSpeedUnit" Text="km/h" Foreground="#9E9E9E" FontSize="10" HorizontalAlignment="Center" />
@@ -1104,7 +1141,7 @@
                     <!-- LEFT ZONE: Thick Speed-Limit Ring + Giant Tabular Speed -->
                     <StackPanel x:Name="HudLeftZone" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,14,0">
                         <Border x:Name="HudSpeedLimitRing" Width="50" Height="50" CornerRadius="25"
-                                Background="#000000" BorderBrush="#E53935" BorderThickness="4"
+                                Background="#000000" BorderBrush="#E53935" BorderThickness="0"
                                 HorizontalAlignment="Center" Margin="0,0,0,6">
                             <TextBlock x:Name="HudSpeedLimitText" Text="80" Foreground="White" FontSize="18" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -1185,7 +1222,7 @@
         </Grid>
 
         <!-- 4-TAB BOTTOM METRO NAVIGATION BAR (1:1 Android Icon + Active Pill) -->
-        <Grid x:Name="BottomNavBar" CacheMode="BitmapCache" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="48" Background="#F5000000" Padding="8,4">
+        <Grid x:Name="BottomNavBar" CacheMode="BitmapCache" ManipulationMode="TranslateX,System" ManipulationCompleted="TabSwipe_ManipulationCompleted" VerticalAlignment="Bottom" Height="44" Background="#B3000000" Padding="6,2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="*" />

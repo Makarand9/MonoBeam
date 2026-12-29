@@ -58,6 +58,8 @@ namespace MonoBeamW10M
         private long _lastHudMapDrawMs = 0;
         private bool _ecoModeEnabled = false;
         private bool _ecoModeLoaded = false;
+        private bool _btBridgeAutoLoaded = false;
+        private List<BridgeDeviceItem> _discoveredBtBridges = new List<BridgeDeviceItem>();
         private DispatcherTimer _searchDebounceTimer;
         private List<WorldLanguageItem> _filteredLanguages = new List<WorldLanguageItem>();
         private bool _timelineTabPlacesTappable = true;
@@ -207,6 +209,7 @@ namespace MonoBeamW10M
                 catch { _ecoModeEnabled = false; }
             }
             _ecoModeLoaded = true;
+            InitUniversalBluetoothBridge();
             if (EcoModeToggle != null) EcoModeToggle.IsOn = _ecoModeEnabled;
             DarkThemeToggle.IsOn = _isDark;
             if (ThemeToggleIcon != null) ThemeToggleIcon.Text = _isDark ? "\uE706" : "\uE708";
@@ -1080,6 +1083,88 @@ namespace MonoBeamW10M
                     (w.Code ?? "").ToLowerInvariant().Contains(q)).ToList();
             PopulateLanguageCombo(_filteredLanguages);
             if (LanguageComboBox != null) LanguageComboBox.Visibility = Visibility.Visible;
+        }
+
+        private void InitUniversalBluetoothBridge()
+        {
+            try
+            {
+                var local = ApplicationData.Current.LocalSettings.Values;
+                bool autoConn = local.ContainsKey("BtBridgeAutoConnect") && (bool)local["BtBridgeAutoConnect"];
+                if (BtBridgeAutoToggle != null) BtBridgeAutoToggle.IsOn = autoConn;
+                _btBridgeAutoLoaded = true;
+
+                BluetoothBridgeClient.Instance.StatusChanged += async () =>
+                {
+                    try
+                    {
+                        await Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () =>
+                        {
+                            if (BtBridgeStatusText != null)
+                                BtBridgeStatusText.Text = "status · " + BluetoothBridgeClient.Instance.LastStatus;
+                        });
+                    }
+                    catch { }
+                };
+
+                if (autoConn)
+                {
+                    string lastId = local.ContainsKey("BtBridgeLastDeviceId") ? (local["BtBridgeLastDeviceId"] as string) : null;
+                    var _ = Task.Run(async () => await BluetoothBridgeClient.Instance.ConnectAsync(lastId));
+                }
+            }
+            catch { }
+        }
+
+        private void BtBridgeAutoToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_btBridgeAutoLoaded || BtBridgeAutoToggle == null) return;
+            try { ApplicationData.Current.LocalSettings.Values["BtBridgeAutoConnect"] = BtBridgeAutoToggle.IsOn; } catch { }
+        }
+
+        private async void ScanBtBridges_Click(object sender, RoutedEventArgs e)
+        {
+            if (BtBridgeStatusText != null) BtBridgeStatusText.Text = "status · scanning all paired Android phones...";
+            try
+            {
+                _discoveredBtBridges = await BluetoothBridgeClient.Instance.DiscoverBridgesAsync();
+                if (BtBridgeDeviceCombo != null)
+                {
+                    BtBridgeDeviceCombo.Items.Clear();
+                    foreach (var d in _discoveredBtBridges)
+                        BtBridgeDeviceCombo.Items.Add(d.Name);
+                    if (_discoveredBtBridges.Count > 0) BtBridgeDeviceCombo.SelectedIndex = 0;
+                }
+                if (BtBridgeStatusText != null)
+                {
+                    BtBridgeStatusText.Text = _discoveredBtBridges.Count > 0
+                        ? ("status · found " + _discoveredBtBridges.Count + " paired bridge phone(s) — tap connect")
+                        : "status · none found (pair in Bluetooth Settings & turn Bridge ON in MonoBeam Android)";
+                }
+            }
+            catch (Exception ex)
+            {
+                if (BtBridgeStatusText != null) BtBridgeStatusText.Text = "status · scan error: " + ex.Message;
+            }
+        }
+
+        private async void ConnectBtBridge_Click(object sender, RoutedEventArgs e)
+        {
+            string selectedId = null;
+            if (BtBridgeDeviceCombo != null && BtBridgeDeviceCombo.SelectedIndex >= 0 && BtBridgeDeviceCombo.SelectedIndex < _discoveredBtBridges.Count)
+                selectedId = _discoveredBtBridges[BtBridgeDeviceCombo.SelectedIndex].Id;
+
+            if (BtBridgeStatusText != null) BtBridgeStatusText.Text = "status · connecting over Bluetooth RFCOMM...";
+            bool ok = await BluetoothBridgeClient.Instance.ConnectAsync(selectedId);
+            if (BtBridgeStatusText != null)
+                BtBridgeStatusText.Text = "status · " + BluetoothBridgeClient.Instance.LastStatus;
+            if (ok) ShowToast("Bluetooth Bridge connected: " + BluetoothBridgeClient.Instance.ConnectedDeviceName);
+        }
+
+        private void DisconnectBtBridge_Click(object sender, RoutedEventArgs e)
+        {
+            BluetoothBridgeClient.Instance.Disconnect();
+            if (BtBridgeStatusText != null) BtBridgeStatusText.Text = "status · disconnected";
         }
 
         private void EcoModeToggle_Toggled(object sender, RoutedEventArgs e)
@@ -3625,63 +3710,76 @@ namespace MonoBeamW10M
 
         private void ApplyOrientationChrome()
         {
+            // Always hide legacy opaque edge-handles so nothing is hidden or trapped in landscape
+            if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+            if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+            if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
+            if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+            if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
+            _rightFanExpanded = false;
+
             bool onMap = MapTab.Visibility == Visibility.Visible && !_oledActive && !_hudActive;
             if (!onMap)
             {
-                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
-                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
-                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
-                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
+                // Keep BottomNavBar visible on Offline / Saved / Settings tabs in BOTH orientations!
+                if (!_oledActive && !_hudActive && BottomNavBar != null)
+                {
+                    BottomNavBar.Visibility = Visibility.Visible;
+                    BottomNavBar.Height = _isLandscapeMode ? 36 : 44;
+                }
                 return;
             }
+
             if (_isLandscapeMode)
             {
-                BottomNavBar.Visibility = Visibility.Collapsed;
-                SearchBarPanel.Visibility = Visibility.Collapsed;
+                // Sleek, frameless, non-hiding horizontal layout (Lumia 930 & 1020)
+                if (RightRailPanel != null)
+                {
+                    RightRailPanel.Visibility = Visibility.Visible;
+                    RightRailPanel.Margin = new Thickness(0, 0, 6, 42);
+                }
                 if (_navigating)
                 {
-                    // Exact Android 1000106793.png: single compact floating top-left card, zero full-width bars!
                     NavTopBanner.Visibility = Visibility.Collapsed;
                     ActiveNavBottomBar.Visibility = Visibility.Collapsed;
                     HomeSpeedBadge.Visibility = Visibility.Collapsed;
+                    BottomNavBar.Visibility = Visibility.Collapsed;
+                    SearchBarPanel.Visibility = Visibility.Collapsed;
                     if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Visible;
-                    if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-                    if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 }
                 else
                 {
+                    NavTopBanner.Visibility = Visibility.Collapsed;
+                    ActiveNavBottomBar.Visibility = Visibility.Collapsed;
+                    HomeSpeedBadge.Visibility = Visibility.Collapsed;
                     if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
-                    if (LandscapeLeftHandle != null)
-                        LandscapeLeftHandle.Visibility = LandscapeLeftDrawer.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+
+                    // Keep compact top-left search pill + slim bottom tab strip so map fills >85% of screen
+                    SearchBarPanel.Visibility = Visibility.Visible;
+                    SearchBarPanel.HorizontalAlignment = HorizontalAlignment.Left;
+                    SearchBarPanel.Width = 300;
+                    SearchBarPanel.Margin = new Thickness(8, 6, 0, 0);
+                    if (QuickSearchStrip != null) QuickSearchStrip.Visibility = Visibility.Collapsed;
+
+                    BottomNavBar.Visibility = Visibility.Visible;
+                    BottomNavBar.Height = 36;
                 }
-                if (LandscapeRightHandle != null)
-                    LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
-                RightRailPanel.Visibility = Visibility.Collapsed;
-                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
-                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
-                if (LandscapeVoiceBtn != null) LandscapeVoiceBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
-                if (LandscapeHudBtn != null) LandscapeHudBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
-                if (LandscapeHudModeBtn != null) LandscapeHudModeBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
-                if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
-                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 12, 12);
-                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 12);
-                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(12, 0, 0, 50);
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 8, 44);
+                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(8, 0, 0, 44);
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(8, 0, 0, 80);
             }
             else
             {
-                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
-                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
-                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
-                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
-                _rightFanExpanded = false;
-                RightRailPanel.Visibility = Visibility.Visible;
-                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(12, 0, 0, 142);
-                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 10, 68);
-                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 84);
+                if (RightRailPanel != null)
+                {
+                    RightRailPanel.Visibility = Visibility.Visible;
+                    RightRailPanel.Margin = new Thickness(0, 0, 8, 0);
+                }
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(10, 0, 0, 136);
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 10, 62);
+                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(10, 0, 0, 78);
                 if (_navigating)
                 {
                     NavTopBanner.Visibility = Visibility.Visible;
@@ -3696,7 +3794,13 @@ namespace MonoBeamW10M
                     ActiveNavBottomBar.Visibility = Visibility.Collapsed;
                     HomeSpeedBadge.Visibility = Visibility.Collapsed;
                     BottomNavBar.Visibility = Visibility.Visible;
+                    BottomNavBar.Height = 44;
+
                     SearchBarPanel.Visibility = Visibility.Visible;
+                    SearchBarPanel.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    SearchBarPanel.Width = double.NaN;
+                    SearchBarPanel.Margin = new Thickness(10, 6, 10, 0);
+                    if (QuickSearchStrip != null) QuickSearchStrip.Visibility = Visibility.Visible;
                 }
             }
         }
