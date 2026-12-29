@@ -49,6 +49,18 @@ namespace MonoBeamW10M
         private bool _topoEnabled = false;
         private int? _altitudeMeters = null;
         private int _stepIndex;
+        private double _lastHeadingDeg = 0.0;
+        private double _prevFixLat = 0.0;
+        private double _prevFixLon = 0.0;
+        private double _currentStepInitialDistM = 1.0;
+        private int _offRouteHits = 0;
+        private long _lastRerouteMs = 0;
+        private long _lastHudMapDrawMs = 0;
+        private bool _ecoModeEnabled = false;
+        private bool _ecoModeLoaded = false;
+        private DispatcherTimer _searchDebounceTimer;
+        private List<WorldLanguageItem> _filteredLanguages = new List<WorldLanguageItem>();
+        private bool _timelineTabPlacesTappable = true;
         private double _lastSpeedMps = 0.0;
         private bool _initializingLanguage = true;
         private int _keepScreenOnMode = 0;
@@ -180,6 +192,22 @@ namespace MonoBeamW10M
             if (local.ContainsKey("LiveTraffic")) TrafficToggle.IsOn = (bool)local["LiveTraffic"];
             if (local.ContainsKey("DarkTheme")) _isDark = (bool)local["DarkTheme"];
             if (local.ContainsKey("WifiAutoUpdate")) WifiAutoUpdateToggle.IsOn = (bool)local["WifiAutoUpdate"];
+            if (local.ContainsKey("EcoRenderMode"))
+            {
+                _ecoModeEnabled = (bool)local["EcoRenderMode"];
+            }
+            else
+            {
+                try
+                {
+                    var eas = new Windows.Security.ExchangeActiveSyncProvisioning.EasClientDeviceInformation();
+                    string prod = ((eas.SystemProductName ?? "") + " " + (eas.FriendlyName ?? "")).ToUpperInvariant();
+                    _ecoModeEnabled = prod.Contains("1020") || prod.Contains("RM-875") || prod.Contains("RM-876") || prod.Contains("RM-877") || prod.Contains("909");
+                }
+                catch { _ecoModeEnabled = false; }
+            }
+            _ecoModeLoaded = true;
+            if (EcoModeToggle != null) EcoModeToggle.IsOn = _ecoModeEnabled;
             DarkThemeToggle.IsOn = _isDark;
             if (ThemeToggleIcon != null) ThemeToggleIcon.Text = _isDark ? "\uE706" : "\uE708";
         }
@@ -985,16 +1013,8 @@ namespace MonoBeamW10M
             _initializingLanguage = true;
             if (LanguageComboBox != null)
             {
-                LanguageComboBox.Items.Clear();
-                string active = DrivingDynamicsService.SelectedLanguageCode;
-                int selIdx = 0;
-                for (int i = 0; i < DrivingDynamicsService.WorldLanguages.Count; i++)
-                {
-                    var item = DrivingDynamicsService.WorldLanguages[i];
-                    LanguageComboBox.Items.Add(item.DisplayLabel);
-                    if (string.Equals(item.Code, active, StringComparison.OrdinalIgnoreCase)) selIdx = i;
-                }
-                LanguageComboBox.SelectedIndex = selIdx;
+                _filteredLanguages = new List<WorldLanguageItem>(DrivingDynamicsService.WorldLanguages);
+                PopulateLanguageCombo(_filteredLanguages);
             }
             _initializingLanguage = false;
             ApplyUiLanguage();
@@ -1031,6 +1051,48 @@ namespace MonoBeamW10M
             }
         }
 
+        private void PopulateLanguageCombo(List<WorldLanguageItem> list)
+        {
+            if (LanguageComboBox == null) return;
+            _initializingLanguage = true;
+            LanguageComboBox.Items.Clear();
+            string active = DrivingDynamicsService.SelectedLanguageCode;
+            int selIdx = -1;
+            for (int i = 0; i < list.Count; i++)
+            {
+                LanguageComboBox.Items.Add(list[i].DisplayLabel);
+                if (string.Equals(list[i].Code, active, StringComparison.OrdinalIgnoreCase)) selIdx = i;
+            }
+            if (selIdx >= 0) LanguageComboBox.SelectedIndex = selIdx;
+            else if (list.Count > 0) LanguageComboBox.SelectedIndex = 0;
+            _initializingLanguage = false;
+        }
+
+        private void LanguageSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            string q = (LanguageSearchBox != null ? LanguageSearchBox.Text : "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(q))
+                _filteredLanguages = new List<WorldLanguageItem>(DrivingDynamicsService.WorldLanguages);
+            else
+                _filteredLanguages = DrivingDynamicsService.WorldLanguages.Where(w =>
+                    (w.NativeLabel ?? "").ToLowerInvariant().Contains(q) ||
+                    (w.EnglishName ?? "").ToLowerInvariant().Contains(q) ||
+                    (w.Code ?? "").ToLowerInvariant().Contains(q)).ToList();
+            PopulateLanguageCombo(_filteredLanguages);
+            if (LanguageComboBox != null) LanguageComboBox.Visibility = Visibility.Visible;
+        }
+
+        private void EcoModeToggle_Toggled(object sender, RoutedEventArgs e)
+        {
+            if (!_ecoModeLoaded || EcoModeToggle == null) return;
+            _ecoModeEnabled = EcoModeToggle.IsOn;
+            ApplicationData.Current.LocalSettings.Values["EcoRenderMode"] = _ecoModeEnabled;
+            if (_ecoModeEnabled)
+                _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, false);
+            else if (_navigating && !_oledActive && !_hudActive)
+                _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, true);
+        }
+
         private void ToggleLanguagePicker_Click(object sender, RoutedEventArgs e)
         {
             if (LanguageComboBox == null) return;
@@ -1047,9 +1109,9 @@ namespace MonoBeamW10M
             }
             if (_initializingLanguage || LanguageComboBox == null) return;
             int idx = LanguageComboBox.SelectedIndex;
-            if (idx >= 0 && idx < DrivingDynamicsService.WorldLanguages.Count)
+            if (idx >= 0 && idx < _filteredLanguages.Count)
             {
-                DrivingDynamicsService.SelectedLanguageCode = DrivingDynamicsService.WorldLanguages[idx].Code;
+                DrivingDynamicsService.SelectedLanguageCode = _filteredLanguages[idx].Code;
                 _audio.ApplySelectedLanguageVoice();
                 ApplyUiLanguage();
             }
@@ -1115,7 +1177,7 @@ namespace MonoBeamW10M
             if (_oledBurnInTimer == null)
             {
                 _oledBurnInTimer = new DispatcherTimer();
-                _oledBurnInTimer.Interval = TimeSpan.FromSeconds(60);
+                _oledBurnInTimer.Interval = TimeSpan.FromSeconds(45);
                 _oledBurnInTimer.Tick += (s, ev) =>
                 {
                     if (!_oledActive && !_hudActive) return;
@@ -1646,8 +1708,26 @@ namespace MonoBeamW10M
                     newLon = _curLon;
                 }
             }
+            if (_hasValidFix)
+            {
+                double moveCheck = HaversineMeters(_curLat, _curLon, newLat, newLon);
+                if (moveCheck >= 3.0 && kmh >= 3.0)
+                {
+                    _lastHeadingDeg = ComputeBearingDeg(_curLat, _curLon, newLat, newLon);
+                }
+                else if (coord.Heading.HasValue && !double.IsNaN(coord.Heading.Value) && !double.IsInfinity(coord.Heading.Value))
+                {
+                    _lastHeadingDeg = coord.Heading.Value;
+                }
+                _prevFixLat = _curLat;
+                _prevFixLon = _curLon;
+            }
             _curLat = newLat;
             _curLon = newLon;
+            if (NorthCompassRotate != null)
+            {
+                NorthCompassRotate.Angle = MapCompassTransform != null ? MapCompassTransform.Angle : -_lastHeadingDeg;
+            }
             try
             {
                 ApplicationData.Current.LocalSettings.Values["last_gps_lat"] = _curLat;
@@ -1743,6 +1823,8 @@ namespace MonoBeamW10M
             {
                 if (_compassHeadingMode && MapCompassTransform != null)
                     MapCompassTransform.Angle = -heading;
+                if (NorthCompassRotate != null)
+                    NorthCompassRotate.Angle = -heading;
             });
         }
 
@@ -1897,6 +1979,35 @@ namespace MonoBeamW10M
 
         private void RefreshOffline_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(_offlineLevel); }
         private void WifiAutoUpdateToggle_Toggled(object sender, RoutedEventArgs e) { ApplicationData.Current.LocalSettings.Values["WifiAutoUpdate"] = WifiAutoUpdateToggle.IsOn; }
+
+        private void ResetNorth_Click(object sender, RoutedEventArgs e)
+        {
+            DisableCompassHeadingMode();
+            if (MapCompassTransform != null) MapCompassTransform.Angle = 0;
+            if (NorthCompassRotate != null) NorthCompassRotate.Angle = 0;
+            _viewLat = _curLat;
+            _viewLon = _curLon;
+            SyncMapStateToJs();
+        }
+
+        private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            string q = (SearchBox != null ? SearchBox.Text : "").Trim();
+            if (q.Length < 3) return;
+            if (_searchDebounceTimer == null)
+            {
+                _searchDebounceTimer = new DispatcherTimer();
+                _searchDebounceTimer.Interval = TimeSpan.FromMilliseconds(350);
+                _searchDebounceTimer.Tick += async (s, ev) =>
+                {
+                    _searchDebounceTimer.Stop();
+                    if (SearchBox != null && SearchBox.Text.Trim().Length >= 3)
+                        await RunSearchAsync();
+                };
+            }
+            _searchDebounceTimer.Stop();
+            _searchDebounceTimer.Start();
+        }
 
         private async void SearchBox_KeyDown(object sender, KeyRoutedEventArgs e) { if (e.Key == Windows.System.VirtualKey.Enter) await RunSearchAsync(); }
         private async void SearchGo_Click(object sender, RoutedEventArgs e) { await RunSearchAsync(); }
@@ -2459,6 +2570,17 @@ namespace MonoBeamW10M
             SavedStatusText.Text = "Work saved to your current location.";
         }
 
+        private void DeleteSavedPlace_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string name = btn != null ? (btn.Tag as string) : null;
+            if (string.IsNullOrEmpty(name)) return;
+            _savedPlaces.RemoveAll(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+            SavedListView.ItemsSource = null;
+            SavedListView.ItemsSource = _savedPlaces;
+            SavedStatusText.Text = _savedPlaces.Count == 0 ? "Tap Save on any place to keep it here." : (_savedPlaces.Count + " saved place(s)");
+        }
+
         private void SaveCurrentPlace_Click(object sender, RoutedEventArgs e)
         {
             if (_selectedPlace == null) return;
@@ -2636,7 +2758,7 @@ namespace MonoBeamW10M
             if (HudOverlay != null) HudOverlay.Visibility = Visibility.Collapsed;
             StopOledBurnInTimer();
             UpdateDisplayRequestState();
-            if (_navigating)
+            if (_navigating && !_ecoModeEnabled)
             {
                 _gpu.SetNavigationPitch(MapPerspectiveContainer, MapPerspectiveHost, true);
             }
@@ -2652,9 +2774,176 @@ namespace MonoBeamW10M
 
         private void CycleHudDim_Click(object sender, RoutedEventArgs e)
         {
-            _hudDimLevel = (_hudDimLevel + 1) % 3;
-            if (HudDimScrim != null) HudDimScrim.Opacity = _hudDimLevel == 0 ? 0.0 : (_hudDimLevel == 1 ? 0.35 : 0.62);
-            if (HudDimText != null) HudDimText.Text = _hudDimLevel == 0 ? "B" : (_hudDimLevel == 1 ? "M" : "D");
+            _hudDimLevel = (_hudDimLevel + 1) % 4;
+            double[] ops = new double[] { 0.0, 0.32, 0.58, 0.78 };
+            string[] lbls = new string[] { "B", "M", "D", "U" };
+            if (HudDimScrim != null) HudDimScrim.Opacity = ops[_hudDimLevel];
+            if (HudDimText != null) HudDimText.Text = lbls[_hudDimLevel];
+        }
+
+        private static double ComputeBearingDeg(double lat1, double lon1, double lat2, double lon2)
+        {
+            double phi1 = lat1 * Math.PI / 180.0;
+            double phi2 = lat2 * Math.PI / 180.0;
+            double dLon = (lon2 - lon1) * Math.PI / 180.0;
+            double y = Math.Sin(dLon) * Math.Cos(phi2);
+            double x = Math.Cos(phi1) * Math.Sin(phi2) - Math.Sin(phi1) * Math.Cos(phi2) * Math.Cos(dLon);
+            double brng = Math.Atan2(y, x) * 180.0 / Math.PI;
+            return (brng + 360.0) % 360.0;
+        }
+
+        private static double DistanceToPolylineMeters(double lat, double lon, List<BasicGeoposition> pts)
+        {
+            if (pts == null || pts.Count == 0) return 0.0;
+            if (pts.Count == 1) return HaversineMeters(lat, lon, pts[0].Latitude, pts[0].Longitude);
+            double best = double.MaxValue;
+            double cosLat = Math.Cos(lat * Math.PI / 180.0);
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                double ax = (pts[i].Longitude - lon) * 111320.0 * cosLat;
+                double ay = (pts[i].Latitude - lat) * 111320.0;
+                double bx = (pts[i + 1].Longitude - lon) * 111320.0 * cosLat;
+                double by = (pts[i + 1].Latitude - lat) * 111320.0;
+                double dx = bx - ax, dy = by - ay;
+                double lenSq = dx * dx + dy * dy;
+                double t = lenSq > 1e-6 ? Math.Max(0.0, Math.Min(1.0, -(ax * dx + ay * dy) / lenSq)) : 0.0;
+                double px = ax + t * dx, py = ay + t * dy;
+                double d = Math.Sqrt(px * px + py * py);
+                if (d < best) best = d;
+            }
+            return best;
+        }
+
+        private void RenderHudVectorMap(double lat, double lon, double headingDeg)
+        {
+            if (HudVectorMapCanvas == null || !_hudActive) return;
+            long nowMs = TimelineService.NowUnixMs();
+            long minInterval = _ecoModeEnabled ? 250L : 80L;
+            if (nowMs - _lastHudMapDrawMs < minInterval) return;
+            _lastHudMapDrawMs = nowMs;
+
+            HudVectorMapCanvas.Children.Clear();
+            double W = 210.0, H = 186.0;
+            double cx = W * 0.5, cy = H * 0.78;
+            // Dynamic speed lookahead: 400m city -> 1500m highway
+            double speedKmh = _lastSpeedMps * 3.6;
+            double lookaheadM = Math.Max(400.0, Math.Min(1500.0, 400.0 + speedKmh * 10.0));
+            double pxPerM = (H * 0.70) / lookaheadM;
+            double rad = -headingDeg * Math.PI / 180.0;
+            double cosR = Math.Cos(rad), sinR = Math.Sin(rad);
+            double cosLat = Math.Cos(lat * Math.PI / 180.0);
+
+            Func<double, double, Windows.Foundation.Point> project = (plat, plon) =>
+            {
+                double eastM = (plon - lon) * 111320.0 * cosLat;
+                double northM = (plat - lat) * 111320.0;
+                // Rotate into heading-up frame
+                double rx = eastM * cosR - northM * sinR;
+                double ry = eastM * sinR + northM * cosR;
+                return new Windows.Foundation.Point(cx + rx * pxPerM, cy - ry * pxPerM);
+            };
+
+            if (_currentRoute != null && _currentRoute.Points != null && _currentRoute.Points.Count > 1)
+            {
+                // Draw upcoming route polyline with thick 5.5px anti-ghosting white stroke
+                var routePts = _currentRoute.Points;
+                int startIdx = 0;
+                double bestD = double.MaxValue;
+                for (int i = 0; i < routePts.Count; i++)
+                {
+                    double d = HaversineMeters(lat, lon, routePts[i].Latitude, routePts[i].Longitude);
+                    if (d < bestD) { bestD = d; startIdx = i; }
+                }
+
+                // Secondary route tail (slightly dimmer gray for depth past next turn)
+                var fullLine = new Windows.UI.Xaml.Shapes.Polyline
+                {
+                    Stroke = new SolidColorBrush(Color.FromArgb(145, 255, 255, 255)),
+                    StrokeThickness = 4.0,
+                    StrokeLineJoin = Windows.UI.Xaml.Media.PenLineJoin.Round,
+                    StrokeStartLineCap = Windows.UI.Xaml.Media.PenLineCap.Round,
+                    StrokeEndLineCap = Windows.UI.Xaml.Media.PenLineCap.Round
+                };
+                // Primary bold immediate corridor (next ~lookaheadM)
+                var nearLine = new Windows.UI.Xaml.Shapes.Polyline
+                {
+                    Stroke = new SolidColorBrush(Colors.White),
+                    StrokeThickness = 6.0,
+                    StrokeLineJoin = Windows.UI.Xaml.Media.PenLineJoin.Round,
+                    StrokeStartLineCap = Windows.UI.Xaml.Media.PenLineCap.Round,
+                    StrokeEndLineCap = Windows.UI.Xaml.Media.PenLineCap.Round
+                };
+
+                double accumM = 0.0;
+                double prevLat = lat, prevLon = lon;
+                int maxIdx = Math.Min(routePts.Count - 1, startIdx + 120);
+                var originPt = project(lat, lon);
+                nearLine.Points.Add(originPt);
+                fullLine.Points.Add(originPt);
+
+                for (int i = startIdx; i <= maxIdx; i++)
+                {
+                    var gp = routePts[i];
+                    accumM += HaversineMeters(prevLat, prevLon, gp.Latitude, gp.Longitude);
+                    prevLat = gp.Latitude;
+                    prevLon = gp.Longitude;
+                    var sp = project(gp.Latitude, gp.Longitude);
+                    if (sp.X < -60 || sp.X > W + 60 || sp.Y < -60 || sp.Y > H + 60)
+                    {
+                        if (accumM > lookaheadM * 1.15) break;
+                    }
+                    fullLine.Points.Add(sp);
+                    if (accumM <= lookaheadM * 0.72) nearLine.Points.Add(sp);
+                    if (accumM > lookaheadM * 1.4) break;
+                }
+                if (fullLine.Points.Count > 1) HudVectorMapCanvas.Children.Add(fullLine);
+                if (nearLine.Points.Count > 1) HudVectorMapCanvas.Children.Add(nearLine);
+
+                // Highlight next maneuver junction node
+                if (_currentRoute.Steps != null && _stepIndex >= 0 && _stepIndex < _currentRoute.Steps.Count)
+                {
+                    var step = _currentRoute.Steps[_stepIndex];
+                    var jp = project(step.Lat, step.Lon);
+                    if (jp.X >= 4 && jp.X <= W - 4 && jp.Y >= 4 && jp.Y <= H - 4)
+                    {
+                        var node = new Windows.UI.Xaml.Shapes.Ellipse
+                        {
+                            Width = 14, Height = 14,
+                            Fill = new SolidColorBrush(Color.FromArgb(255, 255, 176, 0)),
+                            Stroke = new SolidColorBrush(Colors.Black),
+                            StrokeThickness = 2
+                        };
+                        Canvas.SetLeft(node, jp.X - 7);
+                        Canvas.SetTop(node, jp.Y - 7);
+                        HudVectorMapCanvas.Children.Add(node);
+                    }
+                }
+            }
+            else
+            {
+                // Idle fallback forward horizon guide line
+                var idleLine = new Windows.UI.Xaml.Shapes.Line
+                {
+                    X1 = cx, Y1 = cy, X2 = cx, Y2 = 24,
+                    Stroke = new SolidColorBrush(Color.FromArgb(140, 255, 255, 255)),
+                    StrokeThickness = 5.0,
+                    StrokeDashArray = new DoubleCollection { 3, 2 }
+                };
+                HudVectorMapCanvas.Children.Add(idleLine);
+            }
+
+            // Crisp bottom-center vehicle chevron
+            var chevron = new Windows.UI.Xaml.Shapes.Polygon
+            {
+                Fill = new SolidColorBrush(Colors.White),
+                Stroke = new SolidColorBrush(Colors.Black),
+                StrokeThickness = 2
+            };
+            chevron.Points.Add(new Windows.Foundation.Point(cx, cy - 13));
+            chevron.Points.Add(new Windows.Foundation.Point(cx + 10, cy + 9));
+            chevron.Points.Add(new Windows.Foundation.Point(cx, cy + 3));
+            chevron.Points.Add(new Windows.Foundation.Point(cx - 10, cy + 9));
+            HudVectorMapCanvas.Children.Add(chevron);
         }
 
         private void SyncHudDisplay()
@@ -2675,6 +2964,21 @@ namespace MonoBeamW10M
             {
                 HudEtaText.Text = LandscapeNavEtaText.Text + " · " + LandscapeNavDistText.Text;
             }
+            if (HudBatteryWarnText != null)
+            {
+                try
+                {
+                    int pct = Windows.System.Power.PowerManager.RemainingChargePercent;
+                    if (pct <= 20)
+                    {
+                        HudBatteryWarnText.Text = "BAT " + pct + "%";
+                        HudBatteryWarnText.Visibility = Visibility.Visible;
+                    }
+                    else HudBatteryWarnText.Visibility = Visibility.Collapsed;
+                }
+                catch { HudBatteryWarnText.Visibility = Visibility.Collapsed; }
+            }
+            RenderHudVectorMap(_curLat, _curLon, _lastHeadingDeg);
         }
 
         private async void UpdateLiveGuidance(double lat, double lon)
@@ -2702,7 +3006,11 @@ namespace MonoBeamW10M
                 UpdateDisplayRequestState();
                 if (_navStartedAtMs > 0)
                 {
-                    DrivingDynamicsService.FinishTripTelemetry((TimelineService.NowUnixMs() - _navStartedAtMs) / 1000.0);
+                    long arrEndMs = TimelineService.NowUnixMs();
+                    double arrDurSec = (arrEndMs - _navStartedAtMs) / 1000.0;
+                    int arrDurMin = Math.Max(1, (int)Math.Round(arrDurSec / 60.0));
+                    _timeline.RecordTrip(_selectedPlace.Name, _selectedPlace.Subtitle, _selectedPlace.Lat, _selectedPlace.Lon, _navStartDistKm, arrDurMin, _travelMode, _navStartedAtMs, arrEndMs, arrDurMin / 2);
+                    DrivingDynamicsService.FinishTripTelemetry(arrDurSec);
                     RefreshDrivingDynamicsUi();
                     var _pubTask = PublishDrivingDynamicsAsync();
                 }
@@ -2713,15 +3021,97 @@ namespace MonoBeamW10M
                 await _audio.SpeakAsync(LocalizationService.T("arrived"), "mb_arrive.wav");
                 return;
             }
+            // P0: Off-route detection with hysteresis (3 consecutive fixes > 60m, 15s cooldown)
+            if (_currentRoute.Points != null && _currentRoute.Points.Count > 1)
+            {
+                double offRouteM = DistanceToPolylineMeters(lat, lon, _currentRoute.Points);
+                if (offRouteM > 60.0)
+                {
+                    _offRouteHits++;
+                    long nowRr = TimelineService.NowUnixMs();
+                    if (_offRouteHits >= 3 && (nowRr - _lastRerouteMs) >= 15000L)
+                    {
+                        _offRouteHits = 0;
+                        _lastRerouteMs = nowRr;
+                        _announced500 = false;
+                        _announced100 = false;
+                        _stepIndex = 0;
+                        _currentStepInitialDistM = 1.0;
+                        await _audio.SpeakAsync("Rerouting", "mb_reroute.wav");
+                        await RecalculateActiveRouteAsync();
+                        return;
+                    }
+                }
+                else
+                {
+                    _offRouteHits = 0;
+                }
+            }
+
+            // P0: Live _stepIndex advancement using real GPS distance to each maneuver
             var steps = _currentRoute.Steps;
             string instr = "Continue on route";
+            string curMod = "straight";
             double distTurn = distDest;
+            string thenInstr = "";
+            string thenMod = "straight";
             if (steps != null && steps.Count > 0)
             {
                 if (_stepIndex >= steps.Count) _stepIndex = steps.Count - 1;
+                while (_stepIndex < steps.Count - 1)
+                {
+                    double dStep = HaversineMeters(lat, lon, steps[_stepIndex].Lat, steps[_stepIndex].Lon);
+                    double dNext = HaversineMeters(lat, lon, steps[_stepIndex + 1].Lat, steps[_stepIndex + 1].Lon);
+                    if (dStep <= 35.0 || (dNext + 25.0 < dStep && dStep < 120.0))
+                    {
+                        _stepIndex++;
+                        _announced500 = false;
+                        _announced100 = false;
+                        _currentStepInitialDistM = Math.Max(50.0, steps[_stepIndex].DistanceMeters > 10 ? steps[_stepIndex].DistanceMeters : dNext);
+                    }
+                    else break;
+                }
                 var cur = steps[_stepIndex];
                 instr = string.IsNullOrWhiteSpace(cur.Instruction) ? "Continue" : cur.Instruction;
-                if (cur.DistanceMeters > 10) distTurn = Math.Min(distDest, cur.DistanceMeters);
+                curMod = string.IsNullOrWhiteSpace(cur.Modifier) ? "straight" : cur.Modifier;
+                double liveStepM = HaversineMeters(lat, lon, cur.Lat, cur.Lon);
+                distTurn = Math.Min(distDest, liveStepM > 1.0 ? liveStepM : (cur.DistanceMeters > 10 ? cur.DistanceMeters : distDest));
+                if (_currentStepInitialDistM < distTurn) _currentStepInitialDistM = Math.Max(50.0, distTurn);
+
+                if (_stepIndex + 1 < steps.Count)
+                {
+                    var nxt = steps[_stepIndex + 1];
+                    thenInstr = string.IsNullOrWhiteSpace(nxt.Road) ? (nxt.Instruction ?? "") : nxt.Road;
+                    thenMod = string.IsNullOrWhiteSpace(nxt.Modifier) ? "straight" : nxt.Modifier;
+                }
+            }
+
+            // Update OLED + HUD "Then" next-maneuver preview pills & turn countdown bar
+            string thenGlyph = thenMod.Contains("left") ? "↰" : (thenMod.Contains("right") ? "↱" : "↑");
+            if (OledThenPill != null && OledThenText != null && OledThenArrowText != null)
+            {
+                if (!string.IsNullOrWhiteSpace(thenInstr))
+                {
+                    OledThenPill.Visibility = Visibility.Visible;
+                    OledThenArrowText.Text = thenGlyph;
+                    OledThenText.Text = thenInstr;
+                }
+                else OledThenPill.Visibility = Visibility.Collapsed;
+            }
+            if (HudThenPill != null && HudThenText != null && HudThenArrowText != null)
+            {
+                if (!string.IsNullOrWhiteSpace(thenInstr))
+                {
+                    HudThenPill.Visibility = Visibility.Visible;
+                    HudThenArrowText.Text = thenGlyph;
+                    HudThenText.Text = thenInstr;
+                }
+                else HudThenPill.Visibility = Visibility.Collapsed;
+            }
+            if (HudTurnProgressFill != null)
+            {
+                double frac = _currentStepInitialDistM > 1.0 ? Math.Max(0.05, Math.Min(1.0, distTurn / _currentStepInitialDistM)) : 1.0;
+                HudTurnProgressFill.Width = 190.0 * frac;
             }
             double avgMps = _currentRoute.TotalDurationSeconds > 1.0
                 ? Math.Max(2.0, Math.Min(32.0, _currentRoute.TotalDistanceMeters / _currentRoute.TotalDurationSeconds))
@@ -2796,8 +3186,9 @@ namespace MonoBeamW10M
             ApplyOrientationChrome();
         }
 
-        private void TabOffline_Click(object sender, RoutedEventArgs e)
+        private async void TabOffline_Click(object sender, RoutedEventArgs e)
         {
+            await UpdateOfflineFreeSpaceAsync();
             if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
             if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
@@ -2866,6 +3257,51 @@ namespace MonoBeamW10M
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
         
             ApplyOrientationChrome();
+        }
+
+        private async Task UpdateOfflineFreeSpaceAsync()
+        {
+            if (OfflineFreeSpaceText == null) return;
+            try
+            {
+                var props = await ApplicationData.Current.LocalFolder.Properties.RetrievePropertiesAsync(new string[] { "System.FreeSpace" });
+                if (props != null && props.ContainsKey("System.FreeSpace") && props["System.FreeSpace"] != null)
+                {
+                    ulong freeBytes = Convert.ToUInt64(props["System.FreeSpace"]);
+                    double freeGb = freeBytes / (1024.0 * 1024.0 * 1024.0);
+                    OfflineFreeSpaceText.Text = string.Format(CultureInfo.InvariantCulture, "{0:0.00} GB free on phone", freeGb);
+                }
+            }
+            catch { }
+        }
+
+        private void OfflineSearchBox_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            string q = (OfflineSearchBox != null ? OfflineSearchBox.Text : "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(q))
+            {
+                ShowOfflineLevel(_offlineLevel);
+                return;
+            }
+            var hits = _districtCatalog.Where(r =>
+                (r.DisplayName ?? "").ToLowerInvariant().Contains(q) ||
+                (r.Country ?? "").ToLowerInvariant().Contains(q) ||
+                (r.State ?? "").ToLowerInvariant().Contains(q)).Take(40).ToList();
+            var rows = new List<OfflineRegionItem>();
+            foreach (var r in hits)
+            {
+                bool dl = _tiles.IsDistrictDownloaded(r.Slug);
+                rows.Add(new OfflineRegionItem
+                {
+                    Slug = r.Slug,
+                    DisplayName = r.DisplayName + " (" + r.Country + ")",
+                    IsFolder = false,
+                    IsDownloaded = dl,
+                    FolderSubtitle = dl ? "Ready offline" : "Tap to download"
+                });
+            }
+            OfflineListView.ItemsSource = rows;
+            OfflineStatusText.Text = rows.Count + " matching region(s)";
         }
 
         private void OfflineBrowseWorld_Click(object sender, RoutedEventArgs e) { ShowOfflineLevel(1); }
@@ -3646,8 +4082,28 @@ namespace MonoBeamW10M
                         var b = new Border { Background = cardBg, Padding = new Thickness(12), Margin = new Thickness(0, 0, 0, 8) };
                         var sp = new StackPanel();
                         sp.Children.Add(new TextBlock { Text = first.PlaceName, Foreground = white, FontSize = 16, FontWeight = Windows.UI.Text.FontWeights.Light });
-                        sp.Children.Add(new TextBlock { Text = g.Count() + " visit(s) \u00B7 " + first.CityName, Foreground = subBrush, FontSize = 12 });
+                        sp.Children.Add(new TextBlock { Text = g.Count() + " visit(s) \u00B7 " + first.CityName + " \u00B7 tap to route", Foreground = subBrush, FontSize = 12 });
                         b.Child = sp;
+                        var targetPlace = new PlaceItem { Name = first.PlaceName, Subtitle = first.CityName, Lat = first.Lat, Lon = first.Lon };
+                        b.Tapped += async (s, a) =>
+                        {
+                            CloseTimeline_Click(this, new RoutedEventArgs());
+                            TabMap_Click(this, new RoutedEventArgs());
+                            _selectedPlace = targetPlace;
+                            _viewLat = targetPlace.Lat;
+                            _viewLon = targetPlace.Lon;
+                            _zoom = 14;
+                            SyncMapStateToJs();
+                            RouteCard.Visibility = Visibility.Visible;
+                            RouteTitleText.Text = targetPlace.Name;
+                            RouteMetaText.Text = "Working out the best way there";
+                            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), targetPlace.Lat, targetPlace.Lon, _travelMode, GetTomTomKey());
+                            if (_currentRoute != null)
+                            {
+                                SyncMapStateToJs();
+                                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " \u00B7 " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " \u00B7 " + _currentRoute.SourceLabel;
+                            }
+                        };
                         TimelineContentPanel.Children.Add(b);
                     }
                 }

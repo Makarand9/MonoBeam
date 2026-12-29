@@ -113,11 +113,44 @@ namespace MonoBeamW10M.Services
             catch { }
         }
 
+        private static object _vibrationDevice;
+        private static System.Reflection.MethodInfo _vibrateMethod;
+        private static bool _vibrationResolved;
+
+        public void PulseHaptic(int durationMs = 70)
+        {
+            try
+            {
+                if (!_vibrationResolved)
+                {
+                    _vibrationResolved = true;
+                    var vibType = Type.GetType("Windows.Phone.Devices.Notification.VibrationDevice, Windows.Phone.PhoneContract, ContentType=WindowsRuntime");
+                    if (vibType != null)
+                    {
+                        var getDefault = vibType.GetMethod("GetDefault", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                        if (getDefault != null) _vibrationDevice = getDefault.Invoke(null, null);
+                        _vibrateMethod = vibType.GetMethod("Vibrate", new Type[] { typeof(TimeSpan) });
+                    }
+                }
+                if (_vibrationDevice != null && _vibrateMethod != null)
+                {
+                    _vibrateMethod.Invoke(_vibrationDevice, new object[] { TimeSpan.FromMilliseconds(Math.Max(20, Math.Min(400, durationMs))) });
+                }
+            }
+            catch { }
+        }
+
         public void PlayChime(string wavName)
         {
             if (Muted) return;
             try
             {
+                if (wavName == "mb_arrive.wav") PulseHaptic(220);
+                else if (wavName == "mb_reroute.wav") PulseHaptic(160);
+                else if (wavName == "mb_turn_prompt.wav") PulseHaptic(85);
+                else if (wavName == "mb_oled_toggle.wav") PulseHaptic(45);
+                else PulseHaptic(60);
+
                 _voicePlayer.Stop();
                 _chimePlayer.Stop();
                 _chimePlayer.Source = new Uri("ms-appx:///Assets/Audio/" + wavName);
