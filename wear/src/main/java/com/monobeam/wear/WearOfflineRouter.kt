@@ -13,19 +13,27 @@ import org.maplibre.android.geometry.LatLng
 import java.io.File
 import java.util.Locale
 import java.util.PriorityQueue
-import java.util.zip.ZipInputStream
 import kotlin.math.*
 
 /**
  * Full on-watch offline routing engine for Wear OS:
- * 1) Primary: GraphHopper 9.1 MMAP (< 15 MB Java heap, identical to Android!) over <slug>-routing/
- * 2) Fallback: Streaming hierarchical A* corridor router over <slug>-graph.txt
+ * 1) Primary: GraphHopper 9.1 MMAP (< 15 MB Java heap, identical to Android) over <slug>-routing/
+ *    with instant releaseOfflineCache() on low memory so Wear OS LMK never kills the watch app.
+ * 2) Fallback: Streaming hierarchical A* corridor router (45,000-node cap) over <slug>-graph.txt
  */
 object WearOfflineRouter {
     private data class Edge(val to: Int, val distM: Double, val costSec: Double)
+    private const val MAX_CORRIDOR_NODES = 45_000
 
     @Volatile private var cachedGhDir: String? = null
     @Volatile private var cachedGh: GraphHopper? = null
+
+    @Synchronized
+    fun releaseOfflineCache() {
+        runCatching { cachedGh?.close() }
+        cachedGh = null
+        cachedGhDir = null
+    }
 
     fun graphFile(context: Context, slug: String): File =
         File(WatchOfflineDownloader.packsDir(context), "$slug-graph.txt")
@@ -56,10 +64,10 @@ object WearOfflineRouter {
 
     fun tryRouteOffline(context: Context, from: LatLng, to: LatLng, mode: String = "drive"): Pair<List<LatLng>, Double>? {
         val m = mode.lowercase(Locale.US)
-        // 1. Try GraphHopper 9.1 MMAP first (drive = car, bike = motorized car*1.15, walk = foot!)
+        // 1. Try GraphHopper 9.1 MMAP first (drive = car, bike = motorized car*1.15, walk = foot)
         tryGraphHopperMmap(context, from, to, m)?.let { return it }
 
-        // 2. Fallback: Streaming hierarchical A* corridor router
+        // 2. Fallback: Streaming hierarchical A* corridor router (hard 45k-node RAM cap)
         val dir = WatchOfflineDownloader.packsDir(context)
         val graphs = dir.listFiles()?.filter { it.name.endsWith("-graph.txt") && it.length() > 512L } ?: return null
         if (graphs.isEmpty()) return null
@@ -87,7 +95,6 @@ object WearOfflineRouter {
 
     private fun tryGraphHopperMmap(context: Context, from: LatLng, to: LatLng, mode: String = "drive"): Pair<List<LatLng>, Double>? {
         val profileName = if (mode == "walk") "foot" else "car"
-        val etaScale = if (mode == "bike") 1.15 else 1.0
         val dir = WatchOfflineDownloader.packsDir(context)
         val rDirs = dir.listFiles()?.filter { it.isDirectory && it.name.endsWith("-routing") } ?: return null
         for (rd in rDirs) {
@@ -113,6 +120,8 @@ object WearOfflineRouter {
                     pts to calSec
                 } else null
             }.getOrNull()
+            // Release MMAP handle right after computing the route so Wear OS stays ultra-light on RAM
+            releaseOfflineCache()
             if (res != null) return res
         }
         return null
@@ -216,6 +225,7 @@ object WearOfflineRouter {
             val qLon = (lon * 2000.0).roundToLong()
             val key = (qLat shl 32) xor (qLon and 0xFFFFFFFFL)
             nodeIndex[key]?.let { return it }
+            if (nodeLat.size >= MAX_CORRIDOR_NODES) return -1
             val id = nodeLat.size
             nodeIndex[key] = id
             nodeLat.add(lat)
@@ -228,6 +238,7 @@ object WearOfflineRouter {
         file.bufferedReader().useLines { lines ->
             var first = true
             for (line in lines) {
+                if (nodeLat.size >= MAX_CORRIDOR_NODES) break
                 if (first) {
                     first = false
                     if (line.startsWith("BBOX|")) {
@@ -259,7 +270,7 @@ object WearOfflineRouter {
                     "secondary", "secondary_link" -> 11.0
                     else -> 8.5
                 }
-                val ptsRaw = p[3].split(';')
+                val ptsRaw = p.last().split(';')
                 if (ptsRaw.size < 2) continue
                 val p0 = ptsRaw[0].split(',')
                 if (p0.size < 2) continue
@@ -273,6 +284,7 @@ object WearOfflineRouter {
                 }
 
                 var prevId = getOrAdd(lat0, lon0)
+                if (prevId < 0) break
                 var prevLat = lat0
                 var prevLon = lon0
                 for (i in 1 until ptsRaw.size) {
@@ -281,6 +293,7 @@ object WearOfflineRouter {
                     val la = seg[0].toDoubleOrNull() ?: continue
                     val lo = seg[1].toDoubleOrNull() ?: continue
                     val id = getOrAdd(la, lo)
+                    if (id < 0) break
                     if (id != prevId) {
                         val d = haversineM(prevLat, prevLon, la, lo)
                         val c = d / speedMps

@@ -136,6 +136,12 @@ private fun BindWearRotaryScroll(scrollState: ScrollState) {
 private enum class WatchMapMode(val label: String) { DARK("Dark"), LIGHT("Light"), OLED("") }
 
 class WearMainActivity : ComponentActivity(), LocationListener {
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level == TRIM_MEMORY_UI_HIDDEN) {
+            WearOfflineRouter.releaseOfflineCache()
+        }
+    }
 
     private var activeMap: MapLibreMap? = null
     private val locationState = mutableStateOf<LatLng?>(null)
@@ -914,7 +920,7 @@ private fun WearMonoBeamRoot(
                         Button(
                             onClick = {
                                 browseOnline = true
-                                if (remoteCatalogue.isEmpty()) WatchOfflineDownloader.refreshCatalogue()
+                                if (worldPrebuiltCatalogue.isEmpty() || remoteCatalogue.size < 36) WatchOfflineDownloader.refreshCatalogue()
                             },
                             shape = RoundedCornerShape(20.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
@@ -927,7 +933,7 @@ private fun WearMonoBeamRoot(
 
                         if (localPacks.isEmpty()) {
                             Text(
-                                "No maps saved yet. Tap Download maps above on Wi-Fi (smallest: Goa 9.8 MB).",
+                                "No maps saved yet. Tap Download maps above on Wi-Fi to pick any Indian state or world country.",
                                 color = Color(0xFFB0B6BE),
                                 fontSize = 11.sp
                             )
@@ -1098,7 +1104,7 @@ private fun WearMonoBeamRoot(
                                     Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(rp.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(String.format("%.1f MB · Full offline", mb), color = Color(0xFF9FA6B0), fontSize = 10.sp)
+                                            Text(String.format("%.1f MB · %s", mb, rp.zoneLabel.ifBlank { "Full offline" }), color = Color(0xFF9FA6B0), fontSize = 10.sp)
                                         }
                                         if (isSaved) {
                                             IconButton(onClick = {
@@ -1567,6 +1573,7 @@ private fun WatchMapScreen(
                     setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 30)
                     getMapAsync { m ->
                         mapRef = m
+                        runCatching { m.isPrefetchTiles = false }
                         onMapReady(m)
                         m.uiSettings.apply {
                             isLogoEnabled = false

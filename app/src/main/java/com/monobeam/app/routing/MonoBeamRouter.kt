@@ -62,6 +62,13 @@ class MonoBeamRouter(
     private var cachedHopperDir: String? = null
     private var cachedHopper: GraphHopper? = null
 
+    @Synchronized
+    fun releaseOfflineCache() {
+        runCatching { cachedHopper?.close() }
+        cachedHopper = null
+        cachedHopperDir = null
+    }
+
     suspend fun searchPlaces(query: String, bias: LatLon?): List<SearchResult> = withContext(Dispatchers.IO) {
         val q = query.trim()
         if (q.length < 2) return@withContext emptyList()

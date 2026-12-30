@@ -36,44 +36,49 @@ private enum class BrowseLevel { DOWNLOADED, WORLD, CONTINENT, COUNTRY, STATE }
 
 private data class IndiaDistrictEntry(val district: String, val state: String)
 
-private val INDIA_STATE_TO_PACK_SLUG = linkedMapOf(
-    "Andaman and Nicobar Islands" to "eastern-zone",
-    "Andhra Pradesh" to "andhra-pradesh",
-    "Arunachal Pradesh" to "north-eastern-zone",
-    "Assam" to "assam",
-    "Bihar" to "bihar",
-    "Chandigarh" to "northern-zone",
-    "Chhattisgarh" to "chhattisgarh",
-    "Dadra and Nagar Haveli and Daman and Diu" to "western-zone",
-    "Delhi" to "delhi-ncr",
-    "Goa" to "goa",
-    "Gujarat" to "gujarat",
-    "Haryana" to "haryana",
-    "Himachal Pradesh" to "himachal-pradesh",
-    "Jammu and Kashmir" to "northern-zone",
-    "Jharkhand" to "jharkhand",
-    "Karnataka" to "karnataka",
-    "Kerala" to "kerala",
-    "Ladakh" to "northern-zone",
-    "Lakshadweep" to "kerala",
-    "Madhya Pradesh" to "madhya-pradesh",
-    "Maharashtra" to "maharashtra",
-    "Manipur" to "north-eastern-zone",
-    "Meghalaya" to "north-eastern-zone",
-    "Mizoram" to "north-eastern-zone",
-    "Nagaland" to "north-eastern-zone",
-    "Odisha" to "odisha",
-    "Puducherry" to "tamil-nadu",
-    "Punjab" to "punjab",
-    "Rajasthan" to "rajasthan",
-    "Sikkim" to "north-eastern-zone",
-    "Tamil Nadu" to "tamil-nadu",
-    "Telangana" to "telangana",
-    "Tripura" to "north-eastern-zone",
-    "Uttar Pradesh" to "uttar-pradesh",
-    "Uttarakhand" to "uttarakhand",
-    "West Bengal" to "west-bengal"
+private val INDIA_STATE_PACK_CANDIDATES: Map<String, Pair<String, String>> = linkedMapOf(
+    "Andaman and Nicobar Islands" to ("andaman-nicobar" to "india-east"),
+    "Andhra Pradesh" to ("andhra-pradesh" to "india-south"),
+    "Arunachal Pradesh" to ("arunachal-pradesh" to "india-northeast"),
+    "Assam" to ("assam" to "india-northeast"),
+    "Bihar" to ("bihar" to "india-east"),
+    "Chandigarh" to ("chandigarh" to "india-north"),
+    "Chhattisgarh" to ("chhattisgarh" to "india-central"),
+    "Dadra and Nagar Haveli and Daman and Diu" to ("dadra-daman" to "india-west"),
+    "Delhi" to ("delhi-ncr" to "india-north"),
+    "Goa" to ("goa" to "india-west"),
+    "Gujarat" to ("gujarat" to "india-west"),
+    "Haryana" to ("haryana" to "india-north"),
+    "Himachal Pradesh" to ("himachal-pradesh" to "india-north"),
+    "Jammu and Kashmir" to ("jammu-kashmir" to "india-north"),
+    "Jharkhand" to ("jharkhand" to "india-east"),
+    "Karnataka" to ("karnataka" to "india-south"),
+    "Kerala" to ("kerala" to "india-south"),
+    "Ladakh" to ("ladakh" to "india-north"),
+    "Lakshadweep" to ("lakshadweep" to "india-south"),
+    "Madhya Pradesh" to ("madhya-pradesh" to "india-central"),
+    "Maharashtra" to ("maharashtra" to "india-west"),
+    "Manipur" to ("manipur" to "india-northeast"),
+    "Meghalaya" to ("meghalaya" to "india-northeast"),
+    "Mizoram" to ("mizoram" to "india-northeast"),
+    "Nagaland" to ("nagaland" to "india-northeast"),
+    "Odisha" to ("odisha" to "india-east"),
+    "Puducherry" to ("puducherry" to "india-south"),
+    "Punjab" to ("punjab" to "india-north"),
+    "Rajasthan" to ("rajasthan" to "india-north"),
+    "Sikkim" to ("sikkim" to "india-northeast"),
+    "Tamil Nadu" to ("tamil-nadu" to "india-south"),
+    "Telangana" to ("telangana" to "india-south"),
+    "Tripura" to ("tripura" to "india-northeast"),
+    "Uttar Pradesh" to ("uttar-pradesh" to "india-north"),
+    "Uttarakhand" to ("uttarakhand" to "india-north"),
+    "West Bengal" to ("west-bengal" to "india-east")
 )
+
+private fun resolveIndiaPack(stateName: String, packsBySlug: Map<String, OfflinePack>): OfflinePack? {
+    val pair = INDIA_STATE_PACK_CANDIDATES[stateName] ?: return null
+    return packsBySlug[pair.first] ?: packsBySlug[pair.second] ?: packsBySlug["central-zone"]
+}
 
 @Composable
 fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
@@ -459,8 +464,7 @@ fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                         }.take(40)
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(matchedDistricts) { d ->
-                                val slug = INDIA_STATE_TO_PACK_SLUG[d.state]
-                                val pack = slug?.let { packsBySlug[it] }
+                                val pack = resolveIndiaPack(d.state, packsBySlug)
                                 HierarchyRowCard(
                                     title = d.district,
                                     subtitle = "${d.state} · ${if (pack?.downloaded == true) "Downloaded offline" else "Tap to download state pack"}",
@@ -472,12 +476,11 @@ fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
                             }
                         }
                     } else {
-                        val allStates = INDIA_STATE_TO_PACK_SLUG.keys.toList()
+                        val allStates = INDIA_STATE_PACK_CANDIDATES.keys.toList()
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(allStates) { stateName ->
                                 val dCount = districtsByState[stateName]?.size ?: 0
-                                val slug = INDIA_STATE_TO_PACK_SLUG[stateName]
-                                val pack = slug?.let { packsBySlug[it] }
+                                val pack = resolveIndiaPack(stateName, packsBySlug)
                                 val statusTag = when {
                                     pack?.downloaded == true -> "Downloaded"
                                     pack?.downloading == true -> "Downloading ${(pack.progress * 100).toInt()}%"
@@ -499,8 +502,7 @@ fun OfflineMapsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
             }
 
             BrowseLevel.STATE -> {
-                val slug = INDIA_STATE_TO_PACK_SLUG[selectedState]
-                val pack = slug?.let { packsBySlug[it] }
+                val pack = resolveIndiaPack(selectedState, packsBySlug)
                 val stateDistricts = districtsByState[selectedState].orEmpty()
 
                 if (pack != null) {

@@ -104,6 +104,13 @@ import org.maplibre.geojson.Point
 import java.util.Date
 
 class MainActivity : ComponentActivity() {
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            runCatching { (application as? MonoBeamApp)?.router?.releaseOfflineCache() }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val app = application as MonoBeamApp

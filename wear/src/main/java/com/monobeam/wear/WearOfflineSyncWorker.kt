@@ -37,7 +37,8 @@ data class WatchRemotePack(
     val graphUrl: String = "",
     val placesUrl: String = "",
     val demUrl: String = "",
-    val extraSizeBytes: Long = 0L
+    val extraSizeBytes: Long = 0L,
+    val zoneLabel: String = ""
 )
 
 data class WatchDownloadState(
@@ -54,7 +55,7 @@ object WatchOfflineDownloader {
     private var activeJob: Job? = null
 
     val downloadState = MutableStateFlow(WatchDownloadState())
-    val catalogue = MutableStateFlow<List<WatchRemotePack>>(emptyList())
+    val catalogue = MutableStateFlow<List<WatchRemotePack>>(buildAllIndiaList(builtInIndiaBaseline()))
     val worldCatalogue = MutableStateFlow<List<WatchRemotePack>>(emptyList())
     val loadingCatalogue = MutableStateFlow(false)
 
@@ -152,7 +153,99 @@ object WatchOfflineDownloader {
                         graphUrl = o.optString("w10mUrl", ""),
                         placesUrl = o.optString("placesUrl", ""),
                         demUrl = o.optString("demUrl", ""),
-                        extraSizeBytes = o.optLong("routingSize", 0L) + o.optLong("w10mSize", 0L) + o.optLong("placesSize", 0L) + o.optLong("demSize", 0L)
+                        extraSizeBytes = o.optLong("w10mSize", 0L) + o.optLong("placesSize", 0L) + o.optLong("demSize", 0L)
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    private fun builtInIndiaBaseline(): LinkedHashMap<String, WatchRemotePack> {
+        val baseDl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs"
+        fun mk(slug: String, name: String, tSize: Long, rSize: Long, gSize: Long, pSize: Long, dSize: Long, hasPlaces: Boolean = true) =
+            WatchRemotePack(
+                slug = slug,
+                name = name,
+                tilesUrl = "$baseDl/$slug-tiles.pmtiles",
+                tilesSizeBytes = tSize,
+                updatedAt = "2026-12-08",
+                continent = "India",
+                country = "India",
+                routingUrl = "$baseDl/$slug-routing.zip",
+                graphUrl = "$baseDl/$slug-w10m-graph.txt",
+                placesUrl = if (hasPlaces) "$baseDl/$slug-places.gz" else "",
+                demUrl = "$baseDl/$slug-dem.pmtiles",
+                extraSizeBytes = gSize + pSize + dSize
+            )
+        return linkedMapOf(
+            "maharashtra" to mk("maharashtra", "Maharashtra", 229878887L, 190247202L, 62325228L, 2512173L, 37695785L),
+            "india-west" to mk("india-west", "India West", 300893724L, 296837825L, 84763084L, 3312493L, 32660031L),
+            "india-south" to mk("india-south", "India South", 661252916L, 625842877L, 161865489L, 12017067L, 35373114L),
+            "india-north" to mk("india-north", "India North", 365492957L, 387917773L, 61725774L, 3099006L, 47283244L),
+            "india-central" to mk("india-central", "India Central", 455972876L, 434208586L, 95852197L, 2189994L, 20926924L),
+            "india-east" to mk("india-east", "India East", 272565224L, 311854438L, 54918485L, 0L, 21332725L, hasPlaces = false),
+            "india-northeast" to mk("india-northeast", "India Northeast", 130599732L, 73634829L, 34098259L, 610957L, 21935895L)
+        )
+    }
+
+    // All 36 Indian States & Union Territories -> (DisplayName, PrimaryStateSlug, CoveringZoneSlug)
+    private fun allIndiaStates(): List<Triple<String, String, String>> = listOf(
+        Triple("Andaman & Nicobar", "andaman-nicobar", "india-east"),
+        Triple("Andhra Pradesh", "andhra-pradesh", "india-south"),
+        Triple("Arunachal Pradesh", "arunachal-pradesh", "india-northeast"),
+        Triple("Assam", "assam", "india-northeast"),
+        Triple("Bihar", "bihar", "india-east"),
+        Triple("Chandigarh", "chandigarh", "india-north"),
+        Triple("Chhattisgarh", "chhattisgarh", "india-central"),
+        Triple("Dadra & Daman", "dadra-daman", "india-west"),
+        Triple("Delhi", "delhi-ncr", "india-north"),
+        Triple("Goa", "goa", "india-west"),
+        Triple("Gujarat", "gujarat", "india-west"),
+        Triple("Haryana", "haryana", "india-north"),
+        Triple("Himachal Pradesh", "himachal-pradesh", "india-north"),
+        Triple("Jammu & Kashmir", "jammu-kashmir", "india-north"),
+        Triple("Jharkhand", "jharkhand", "india-east"),
+        Triple("Karnataka", "karnataka", "india-south"),
+        Triple("Kerala", "kerala", "india-south"),
+        Triple("Ladakh", "ladakh", "india-north"),
+        Triple("Lakshadweep", "lakshadweep", "india-south"),
+        Triple("Madhya Pradesh", "madhya-pradesh", "india-central"),
+        Triple("Maharashtra", "maharashtra", "india-west"),
+        Triple("Manipur", "manipur", "india-northeast"),
+        Triple("Meghalaya", "meghalaya", "india-northeast"),
+        Triple("Mizoram", "mizoram", "india-northeast"),
+        Triple("Nagaland", "nagaland", "india-northeast"),
+        Triple("Odisha", "odisha", "india-east"),
+        Triple("Puducherry", "puducherry", "india-south"),
+        Triple("Punjab", "punjab", "india-north"),
+        Triple("Rajasthan", "rajasthan", "india-north"),
+        Triple("Sikkim", "sikkim", "india-northeast"),
+        Triple("Tamil Nadu", "tamil-nadu", "india-south"),
+        Triple("Telangana", "telangana", "india-south"),
+        Triple("Tripura", "tripura", "india-northeast"),
+        Triple("Uttar Pradesh", "uttar-pradesh", "india-north"),
+        Triple("Uttarakhand", "uttarakhand", "india-north"),
+        Triple("West Bengal", "west-bengal", "india-east")
+    )
+
+    private fun buildAllIndiaList(bySlug: Map<String, WatchRemotePack>): List<WatchRemotePack> {
+        val out = mutableListOf<WatchRemotePack>()
+        allIndiaStates().forEach { (stateLabel, primarySlug, fallbackZoneSlug) ->
+            val direct = bySlug[primarySlug]
+            val base = direct ?: bySlug[fallbackZoneSlug] ?: bySlug["central-zone"]
+            if (base != null) {
+                val zLabel = if (direct != null) {
+                    "Dedicated pack"
+                } else {
+                    base.name.ifBlank { fallbackZoneSlug.replace("-", " ").replaceFirstChar { it.uppercase() } }
+                }
+                out.add(
+                    base.copy(
+                        name = stateLabel,
+                        continent = "India",
+                        country = "India",
+                        zoneLabel = zLabel
                     )
                 )
             }
@@ -165,124 +258,56 @@ object WatchOfflineDownloader {
         scope.launch {
             loadingCatalogue.value = true
             try {
-                val req = Request.Builder()
-                    .url("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs")
-                    .header("Accept", "application/vnd.github+json")
-                    .header("User-Agent", "MonoBeam-Wear/11.21")
-                    .build()
-                val body = runCatching {
-                    client.newCall(req).execute().use { resp ->
+                // Seed with verified live India baseline so all 36 States & UTs are ALWAYS present
+                val mergedBySlug = builtInIndiaBaseline()
+
+                // 1. Fetch static world-catalog.json FIRST (zero GitHub API rate limit!)
+                val worldCat = fetchWorldCatalogPacks()
+                worldCat.filter { it.continent == "India" }.forEach { mergedBySlug[it.slug] = it }
+
+                // 2. Secondary check on map-packs GitHub release API for any newer individual state packs
+                runCatching {
+                    val req = Request.Builder()
+                        .url("https://api.github.com/repos/Makarand9/MonoBeam/releases/tags/map-packs")
+                        .header("Accept", "application/vnd.github+json")
+                        .header("User-Agent", "MonoBeam-Wear/0.0.10")
+                        .build()
+                    val body = client.newCall(req).execute().use { resp ->
                         if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
                     }
-                }.getOrDefault("")
-                val assets = if (body.isNotBlank()) runCatching { JSONObject(body).optJSONArray("assets") }.getOrNull() else null
-                val list = mutableListOf<WatchRemotePack>()
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val a = assets.getJSONObject(i)
-                        val name = a.getString("name")
-                        if (name.endsWith("-tiles.pmtiles")) {
-                            val slug = name.removeSuffix("-tiles.pmtiles")
-                            list.add(
-                                WatchRemotePack(
-                                    slug = slug,
-                                    name = slug.split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } },
-                                    tilesUrl = a.getString("browser_download_url"),
-                                    tilesSizeBytes = a.getLong("size"),
-                                    updatedAt = a.optString("updated_at", "").take(10)
-                                )
-                            )
+                    val assets = if (body.isNotBlank()) JSONObject(body).optJSONArray("assets") else null
+                    if (assets != null) {
+                        for (i in 0 until assets.length()) {
+                            val a = assets.getJSONObject(i)
+                            val name = a.getString("name")
+                            if (name.endsWith("-tiles.pmtiles")) {
+                                val slug = name.removeSuffix("-tiles.pmtiles")
+                                if (!mergedBySlug.containsKey(slug)) {
+                                    mergedBySlug[slug] = WatchRemotePack(
+                                        slug = slug,
+                                        name = slug.split("-").joinToString(" ") { w -> w.replaceFirstChar { it.uppercase() } },
+                                        tilesUrl = a.getString("browser_download_url"),
+                                        tilesSizeBytes = a.getLong("size"),
+                                        updatedAt = a.optString("updated_at", "").take(10)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                // Expand to explicitly list all 36 Indian States & Union Territories (mapped to their covering pack)
-                val bySlug = list.associateBy { it.slug }
-                val allIndiaMap = linkedMapOf(
-                    "Andaman & Nicobar" to "india-east",
-                    "Andhra Pradesh" to "andhra-pradesh",
-                    "Arunachal Pradesh" to "india-northeast",
-                    "Assam" to "assam",
-                    "Bihar" to "bihar",
-                    "Chandigarh" to "india-north",
-                    "Chhattisgarh" to "chhattisgarh",
-                    "Dadra & Daman" to "india-west",
-                    "Delhi" to "delhi-ncr",
-                    "Goa" to "goa",
-                    "Gujarat" to "gujarat",
-                    "Haryana" to "haryana",
-                    "Himachal Pradesh" to "himachal-pradesh",
-                    "Jammu & Kashmir" to "india-north",
-                    "Jharkhand" to "jharkhand",
-                    "Karnataka" to "karnataka",
-                    "Kerala" to "kerala",
-                    "Ladakh" to "india-north",
-                    "Lakshadweep" to "kerala",
-                    "Madhya Pradesh" to "madhya-pradesh",
-                    "Maharashtra" to "maharashtra",
-                    "Manipur" to "india-northeast",
-                    "Meghalaya" to "india-northeast",
-                    "Mizoram" to "india-northeast",
-                    "Nagaland" to "india-northeast",
-                    "Odisha" to "odisha",
-                    "Puducherry" to "tamil-nadu",
-                    "Punjab" to "punjab",
-                    "Rajasthan" to "rajasthan",
-                    "Sikkim" to "india-northeast",
-                    "Tamil Nadu" to "tamil-nadu",
-                    "Telangana" to "telangana",
-                    "Tripura" to "india-northeast",
-                    "Uttar Pradesh" to "uttar-pradesh",
-                    "Uttarakhand" to "uttarakhand",
-                    "West Bengal" to "west-bengal"
-                )
-                val expanded = mutableListOf<WatchRemotePack>()
-                allIndiaMap.forEach { (stateLabel, slug) ->
-                    val base = bySlug[slug]
-                    if (base != null) {
-                        val zoneNote = if (slug.endsWith("-zone") || (stateLabel == "Puducherry") || (stateLabel == "Lakshadweep")) {
-                            "$stateLabel (${base.name})"
-                        } else {
-                            stateLabel
-                        }
-                        expanded.add(base.copy(name = zoneNote))
-                    }
-                }
-                val worldCat = fetchWorldCatalogPacks()
-                val indiaFromWorld = worldCat.filter { it.continent == "India" }
-                val mergedBySlug = LinkedHashMap<String, WatchRemotePack>()
-                indiaFromWorld.forEach { mergedBySlug[it.slug] = it }
-                bySlug.forEach { (k, v) -> if (!mergedBySlug.containsKey(k)) mergedBySlug[k] = v }
 
-                val indiaExpanded = mutableListOf<WatchRemotePack>()
-                allIndiaMap.forEach { (stateLabel, slug) ->
-                    val base = mergedBySlug[slug]
-                    if (base != null) {
-                        val zoneNote = if (slug.endsWith("-zone") || (stateLabel == "Puducherry") || (stateLabel == "Lakshadweep")) {
-                            "$stateLabel (${base.name})"
-                        } else {
-                            stateLabel
-                        }
-                        indiaExpanded.add(base.copy(name = zoneNote, continent = "India", country = "India"))
-                    }
-                }
-                val finalIndia = if (indiaExpanded.isNotEmpty()) {
-                    indiaExpanded
-                } else if (indiaFromWorld.isNotEmpty()) {
-                    indiaFromWorld.sortedBy { it.name }
-                } else {
-                    list.sortedBy { it.tilesSizeBytes }
-                }
+                val finalIndia = buildAllIndiaList(mergedBySlug)
                 val finalWorld = worldCat
                     .filter { it.continent != "India" }
                     .sortedWith(compareBy<WatchRemotePack> { it.continent }.thenBy { it.name })
 
                 catalogue.value = finalIndia
                 worldCatalogue.value = finalWorld
-                if (finalIndia.isEmpty() && finalWorld.isEmpty()) {
-                    WearNavBus.syncStatus.value = "No map packs found online."
-                }
             } catch (e: Exception) {
-                WearNavBus.syncStatus.value = "Connect watch to Wi-Fi to browse maps."
+                if (catalogue.value.isEmpty()) {
+                    catalogue.value = buildAllIndiaList(builtInIndiaBaseline())
+                }
+                WearNavBus.syncStatus.value = "Connect watch to Wi-Fi to refresh world maps."
             } finally {
                 loadingCatalogue.value = false
             }
@@ -327,7 +352,7 @@ object WatchOfflineDownloader {
                 }
                 if (dest.exists()) dest.delete()
                 tmp.renameTo(dest)
-                // Grab GraphHopper 9.1 routing pack from the pack's actual continent release (if storage allows)
+                // Grab GraphHopper 9.1 MMAP routing pack when watch storage allows (> 450 MB free)
                 runCatching {
                     val rUrl = pack.routingUrl.ifBlank {
                         pack.tilesUrl.takeIf { it.endsWith("-tiles.pmtiles") }?.replace("-tiles.pmtiles", "-routing.zip")

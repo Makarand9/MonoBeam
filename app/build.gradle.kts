@@ -16,7 +16,7 @@ android {
         versionName = "0.0.10"
 
         ndk {
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64")
+            abiFilters += listOf("arm64-v8a")
         }
     }
 
