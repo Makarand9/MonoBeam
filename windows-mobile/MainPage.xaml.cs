@@ -261,6 +261,19 @@ namespace MonoBeamW10M
 
         private void ApplyThemeAndLoadMap()
         {
+            try
+            {
+                if (Windows.Foundation.Metadata.ApiInformation.IsTypePresent("Windows.UI.ViewManagement.StatusBar"))
+                {
+                    var sb = Windows.UI.ViewManagement.StatusBar.GetForCurrentView();
+                    if (sb != null)
+                    {
+                        sb.BackgroundOpacity = 0.0;
+                        sb.ForegroundColor = (_oledActive || _isDark) ? Colors.White : Color.FromArgb(255, 20, 22, 25);
+                    }
+                }
+            }
+            catch { }
             Color bg = _oledActive ? Colors.Black : (_isDark ? Color.FromArgb(255, 17, 19, 22) : Color.FromArgb(255, 244, 244, 242));
             Color barBg = _isDark ? Color.FromArgb(238, 20, 22, 25) : Color.FromArgb(245, 255, 255, 255);
             Color barFg = _isDark ? Colors.White : Color.FromArgb(255, 20, 22, 25);
@@ -2572,7 +2585,7 @@ namespace MonoBeamW10M
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
                 if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Visible;
             if (HudToggleBtn != null) HudToggleBtn.Visibility = Visibility.Visible;
-                if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Visible;
+                if (QuickMuteBtn != null) QuickMuteBtn.Visibility = Visibility.Collapsed; // Speaker icon lives cleanly in ActiveNavBottomBar
                 UpdateDisplayRequestState();
                 DrivingDynamicsService.StartTripTelemetry(_currentRoute.TotalDurationSeconds, _altitudeMeters.HasValue ? (double?)_altitudeMeters.Value : null);
                 _announced500 = false;
