@@ -268,13 +268,13 @@ namespace MonoBeamW10M
                     var sbType = Type.GetType("Windows.UI.ViewManagement.StatusBar, Windows, ContentType=WindowsRuntime");
                     if (sbType != null)
                     {
-                        var getMethod = sbType.GetMethod("GetForCurrentView", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                        var getMethod = System.Reflection.RuntimeReflectionExtensions.GetRuntimeMethod(sbType, "GetForCurrentView", new Type[0]);
                         var sb = getMethod != null ? getMethod.Invoke(null, null) : null;
                         if (sb != null)
                         {
-                            var bgOp = sbType.GetProperty("BackgroundOpacity");
+                            var bgOp = System.Reflection.RuntimeReflectionExtensions.GetRuntimeProperty(sbType, "BackgroundOpacity");
                             if (bgOp != null) bgOp.SetValue(sb, 0.0);
-                            var fgProp = sbType.GetProperty("ForegroundColor");
+                            var fgProp = System.Reflection.RuntimeReflectionExtensions.GetRuntimeProperty(sbType, "ForegroundColor");
                             if (fgProp != null) fgProp.SetValue(sb, (_oledActive || _isDark) ? Colors.White : Color.FromArgb(255, 20, 22, 25));
                         }
                     }
