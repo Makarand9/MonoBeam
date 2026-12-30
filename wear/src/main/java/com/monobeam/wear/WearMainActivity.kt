@@ -1573,7 +1573,7 @@ private fun WatchMapScreen(
                     setMaximumFps(if (mode == WatchMapMode.OLED) 5 else 30)
                     getMapAsync { m ->
                         mapRef = m
-                        runCatching { m.isPrefetchTiles = false }
+                        runCatching { m.setPrefetchesTiles(false) }
                         onMapReady(m)
                         m.uiSettings.apply {
                             isLogoEnabled = false
