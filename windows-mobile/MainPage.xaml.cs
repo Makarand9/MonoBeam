@@ -2090,7 +2090,7 @@ namespace MonoBeamW10M
             try { _searchDebounceTimer?.Stop(); } catch { }
             if (SearchResultsList != null)
             {
-                DismissSearchDropdown();
+                SearchResultsList.Visibility = Visibility.Collapsed;
                 SearchResultsList.SelectedItem = null;
             }
         }
@@ -2304,7 +2304,7 @@ namespace MonoBeamW10M
             if (item == null) return;
             _selectedPlace = item;
             SaveRecentSearch(item.Name);
-            SearchResultsList.Visibility = Visibility.Collapsed;
+            DismissSearchDropdown();
             try
             {
                 SearchBox.IsEnabled = false;
@@ -4015,6 +4015,12 @@ namespace MonoBeamW10M
                     SearchResultsList.Width = 300;
                     SearchResultsList.Margin = new Thickness(14, 12, 0, 0);
                 }
+                if (RouteCard != null)
+                {
+                    RouteCard.HorizontalAlignment = HorizontalAlignment.Left;
+                    RouteCard.Width = 340;
+                    RouteCard.Margin = new Thickness(10, 0, 0, 8);
+                }
                 if (_navigating)
                 {
                     NavTopBanner.Visibility = Visibility.Collapsed;
@@ -4059,6 +4065,12 @@ namespace MonoBeamW10M
                     SearchResultsList.HorizontalAlignment = HorizontalAlignment.Stretch;
                     SearchResultsList.Width = double.NaN;
                     SearchResultsList.Margin = new Thickness(12, 62, 12, 0);
+                }
+                if (RouteCard != null)
+                {
+                    RouteCard.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    RouteCard.Width = double.NaN;
+                    RouteCard.Margin = new Thickness(8, 0, 8, 48);
                 }
                 if (RightRailPanel != null)
                 {
