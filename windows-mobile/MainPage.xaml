@@ -202,7 +202,15 @@
                                VerticalAlignment="Center" Margin="2,0,14,0" />
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Light" />
-                        <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,8" />
+                        <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,4" />
+                        <TextBlock x:Name="NavThenText" Text="" Foreground="#9AA2AC" FontSize="12" Visibility="Collapsed" Margin="0,0,0,4" />
+                        <TextBlock x:Name="NavLanesText" Text="" Foreground="White" FontSize="14" FontWeight="SemiBold" Visibility="Collapsed" Margin="0,0,0,4" />
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <Button Content="+ Fuel" Tag="fuel" Click="AlongRouteCat_Click" Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="11" Padding="0,2,10,2" />
+                            <Button Content="+ Food" Tag="restaurant" Click="AlongRouteCat_Click" Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="11" Padding="0,2,10,2" />
+                            <Button Content="+ Hospital" Tag="hospital" Click="AlongRouteCat_Click" Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="11" Padding="0,2,10,2" />
+                        </StackPanel>
+                        <StackPanel x:Name="AlongRouteStopsPanel" Visibility="Collapsed" Margin="0,0,0,6" />
                         <Border HorizontalAlignment="Left" Background="#14171B" BorderThickness="0" CornerRadius="4" Padding="10,4">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,14,0" />
@@ -466,6 +474,7 @@
             <!-- Route Preview / Active Nav Footer -->
             <Border x:Name="RouteCard" VerticalAlignment="Bottom" Margin="10,0,10,56" Visibility="Collapsed"
                     Background="#F50A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="18" Padding="14">
+                <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
                     <!-- Choose Start Location Row (like Google Maps) -->
                     <Grid Margin="0,0,0,6">
@@ -489,6 +498,13 @@
                     </Grid>
                     <TextBlock x:Name="RouteTitleText" Text="Destination" Foreground="White" FontSize="18" FontWeight="Light" />
                     <TextBlock x:Name="RouteMetaText" Text="Working out the best way there" Foreground="#B0B6BE" FontSize="13" Margin="0,2,0,6" />
+                    <ScrollViewer HorizontalScrollMode="Enabled" HorizontalScrollBarVisibility="Hidden" VerticalScrollMode="Disabled" Margin="0,0,0,6">
+                        <StackPanel x:Name="RouteOptionsPanel" Orientation="Horizontal" Visibility="Collapsed" />
+                    </ScrollViewer>
+                    <StackPanel x:Name="WaypointsStatusPanel" Orientation="Horizontal" Visibility="Collapsed" Margin="0,0,0,6">
+                        <TextBlock x:Name="WaypointsStatusText" Text="" Foreground="#B0B6BE" FontSize="11" VerticalAlignment="Center" />
+                        <Button Content="Clear" Click="ClearWaypoints_Click" Background="Transparent" BorderThickness="0" Foreground="#FFB000" FontSize="11" Padding="8,0,0,0" />
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                         <Button x:Name="SetHomeBtn" Content="set home" Click="SetHomeFromSelected_Click"
                                 Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="12" FontWeight="Light" Padding="0,2,12,2" />
@@ -522,6 +538,7 @@
                                 Background="#262A30" Foreground="White" Margin="8,0,0,0" />
                     </Grid>
                 </StackPanel>
+                </ScrollViewer>
             </Border>
 
             <!-- Active Turn-by-Turn Bottom Bar (Replaces RouteCard & BottomNavBar during Navigation!) -->

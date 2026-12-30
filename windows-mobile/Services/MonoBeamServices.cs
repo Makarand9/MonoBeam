@@ -32,6 +32,7 @@ namespace MonoBeamW10M.Services
         public double DistanceMeters { get; set; }
         public double Lat { get; set; }
         public double Lon { get; set; }
+        public string Lanes { get; set; }
     }
 
     public class NavRouteResult
@@ -41,6 +42,8 @@ namespace MonoBeamW10M.Services
         public double TotalDistanceMeters { get; set; }
         public double TotalDurationSeconds { get; set; }
         public string SourceLabel { get; set; }
+        public string RouteTag { get; set; }
+        public string BadgeNote { get; set; }
     }
 
     public class OfflineRegionItem
@@ -201,7 +204,7 @@ namespace MonoBeamW10M.Services
                 string bt = await BluetoothBridgeClient.Instance.GetStringAsync(url);
                 if (bt != null) return bt;
             }
-            return await FetchStringSmartAsync(url);
+            return await _http.GetStringAsync(url);
         }
 
         private async Task<bool> DownloadToFileSmartAsync(string url, string destPath, Action<long, long> onProgress = null)
@@ -327,6 +330,32 @@ namespace MonoBeamW10M.Services
             if (results.Count == 0 && !string.IsNullOrWhiteSpace(query) && query.Trim().Length >= 2)
             {
                 string qLow = query.Trim().ToLowerInvariant();
+                // 0. Offline 6-digit Indian PIN code matching
+                if (qLow.Length == 6 && qLow.All(char.IsDigit))
+                {
+                    var pinMap = new List<Tuple<string, string, double, double>>
+                    {
+                        Tuple.Create("425302", "Sakli · Jalgaon, Maharashtra", 21.1585, 75.5682),
+                        Tuple.Create("425001", "Jalgaon, Maharashtra", 21.0077, 75.5626),
+                        Tuple.Create("425201", "Bhusawal · Jalgaon, Maharashtra", 21.0455, 75.7873),
+                        Tuple.Create("425405", "Chopda · Jalgaon, Maharashtra", 21.2494, 75.2952),
+                        Tuple.Create("431001", "Chhatrapati Sambhajinagar, Maharashtra", 19.8762, 75.3433),
+                        Tuple.Create("411001", "Pune, Maharashtra", 18.5204, 73.8567),
+                        Tuple.Create("400001", "Mumbai, Maharashtra", 19.0760, 72.8777),
+                        Tuple.Create("440001", "Nagpur, Maharashtra", 21.1458, 79.0882),
+                        Tuple.Create("422001", "Nashik, Maharashtra", 19.9975, 73.7898),
+                        Tuple.Create("110001", "New Delhi, Delhi", 28.6139, 77.2090),
+                        Tuple.Create("560001", "Bengaluru, Karnataka", 12.9716, 77.5946),
+                        Tuple.Create("500001", "Hyderabad, Telangana", 17.3850, 78.4867),
+                        Tuple.Create("600001", "Chennai, Tamil Nadu", 13.0827, 80.2707),
+                        Tuple.Create("700001", "Kolkata, West Bengal", 22.5726, 88.3639)
+                    };
+                    foreach (var pm in pinMap)
+                    {
+                        if (pm.Item1 == qLow || pm.Item1.StartsWith(qLow.Substring(0, 4)))
+                            results.Add(new PlaceItem { Name = pm.Item1 + " · " + pm.Item2, Subtitle = "Offline · PIN Code", Lat = pm.Item3, Lon = pm.Item4 });
+                    }
+                }
                 var majorCities = new List<PlaceItem>
                 {
                     new PlaceItem { Name = "Mumbai", Subtitle = "Offline \u00B7 Maharashtra, India", Lat = 19.0760, Lon = 72.8777 },
@@ -357,7 +386,7 @@ namespace MonoBeamW10M.Services
                     new PlaceItem { Name = "Sydney", Subtitle = "Offline \u00B7 Australia", Lat = -33.8688, Lon = 151.2093 },
                     new PlaceItem { Name = "Berlin", Subtitle = "Offline \u00B7 Germany", Lat = 52.5200, Lon = 13.4050 }
                 };
-                foreach (var mc in majorCities.Where(c => c.Name.ToLowerInvariant().Contains(qLow)).OrderBy(c => c.Name.ToLowerInvariant().StartsWith(qLow) ? 0 : 1))
+                foreach (var mc in majorCities.Where(c => c.Name.ToLowerInvariant().Contains(qLow) || (qLow.Length >= 4 && EditDistanceWithin2(qLow, c.Name.ToLowerInvariant().Split(' ')[0]))).OrderBy(c => c.Name.ToLowerInvariant().StartsWith(qLow) ? 0 : 1))
                 {
                     if (results.Count < 8) results.Add(mc);
                 }
@@ -383,7 +412,13 @@ namespace MonoBeamW10M.Services
                                         int b1 = line.IndexOf('|');
                                         if (b1 <= 0) continue;
                                         string nm = line.Substring(0, b1);
-                                        if (nm.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                        bool matched = nm.IndexOf(qLow, StringComparison.OrdinalIgnoreCase) >= 0;
+                                        if (!matched && qLow.Length >= 4 && results.Count < 5)
+                                        {
+                                            string firstTok = nm.Split(' ')[0].ToLowerInvariant();
+                                            matched = EditDistanceWithin2(qLow, firstTok);
+                                        }
+                                        if (!matched) continue;
                                         string[] p = line.Split('|');
                                         if (p.Length < 4) continue;
                                         double plat, plon;
@@ -467,6 +502,289 @@ namespace MonoBeamW10M.Services
                 }
             }
             return "";
+        }
+
+
+        private static bool EditDistanceWithin2(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            int m = a.Length, n = b.Length;
+            if (m < 4 || n < 4 || Math.Abs(m - n) > 2) return false;
+            int[] prev = new int[n + 1];
+            int[] curr = new int[n + 1];
+            for (int j = 0; j <= n; j++) prev[j] = j;
+            for (int i = 1; i <= m; i++)
+            {
+                curr[0] = i;
+                int rowMin = i;
+                for (int j = 1; j <= n; j++)
+                {
+                    int cost = (a[i - 1] == b[j - 1]) ? 0 : 1;
+                    int v = Math.Min(Math.Min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost);
+                    curr[j] = v;
+                    if (v < rowMin) rowMin = v;
+                }
+                if (rowMin > 2) return false;
+                var tmp = prev; prev = curr; curr = tmp;
+            }
+            return prev[n] <= 2;
+        }
+
+        private static string ParseOsrmLanes(JsonObject stepObj)
+        {
+            try
+            {
+                if (!stepObj.ContainsKey("intersections") || stepObj["intersections"].ValueType != JsonValueType.Array) return "";
+                JsonArray inters = stepObj.GetNamedArray("intersections");
+                if (inters.Count == 0) return "";
+                JsonObject i0 = inters.GetObjectAt(0);
+                if (!i0.ContainsKey("lanes") || i0["lanes"].ValueType != JsonValueType.Array) return "";
+                JsonArray lanes = i0.GetNamedArray("lanes");
+                var parts = new List<string>();
+                uint maxL = lanes.Count > 6 ? 6u : lanes.Count;
+                for (uint i = 0; i < maxL; i++)
+                {
+                    JsonObject l = lanes.GetObjectAt(i);
+                    bool valid = l.ContainsKey("valid") && l["valid"].ValueType == JsonValueType.Boolean && l.GetNamedBoolean("valid");
+                    string ind = "straight";
+                    if (l.ContainsKey("indications") && l["indications"].ValueType == JsonValueType.Array)
+                    {
+                        JsonArray inds = l.GetNamedArray("indications");
+                        if (inds.Count > 0 && inds[0].ValueType == JsonValueType.String) ind = inds.GetStringAt(0);
+                    }
+                    string sym = "\u2191";
+                    if (ind.Contains("uturn")) sym = "\u21B6";
+                    else if (ind.Contains("sharp left")) sym = "\u21B0";
+                    else if (ind.Contains("slight left")) sym = "\u2196";
+                    else if (ind.Contains("left")) sym = "\u2190";
+                    else if (ind.Contains("sharp right")) sym = "\u21B1";
+                    else if (ind.Contains("slight right")) sym = "\u2197";
+                    else if (ind.Contains("right")) sym = "\u2192";
+                    parts.Add(valid ? ("[" + sym + "]") : sym);
+                }
+                return string.Join(" ", parts);
+            }
+            catch { return ""; }
+        }
+
+        private static string InferLanesFromModifier(string mod)
+        {
+            if (string.IsNullOrEmpty(mod)) return "";
+            if (mod.Contains("uturn")) return "[\u21B6] \u2191";
+            if (mod.Contains("left")) return "[\u2190] \u2191 \u2192";
+            if (mod.Contains("right")) return "\u2190 \u2191 [\u2192]";
+            return "";
+        }
+
+        public static bool IsNightHours()
+        {
+            int hr = DateTime.Now.Hour;
+            return hr >= 19 || hr < 6;
+        }
+
+        private static double HaversineMetersLocal(double lat1, double lon1, double lat2, double lon2)
+        {
+            double dLat = (lat2 - lat1) * Math.PI / 180.0;
+            double dLon = (lon2 - lon1) * Math.PI / 180.0;
+            double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
+                Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) *
+                Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+            return 2.0 * 6371000.0 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
+        }
+
+        private static bool IsDistinctRoute(NavRouteResult a, NavRouteResult b)
+        {
+            double dRatio = Math.Abs(a.TotalDistanceMeters - b.TotalDistanceMeters) / Math.Max(100.0, a.TotalDistanceMeters);
+            if (dRatio > 0.04) return true;
+            if (a.Points == null || b.Points == null || a.Points.Count < 3 || b.Points.Count < 3) return false;
+            var ma = a.Points[a.Points.Count / 2];
+            var mb = b.Points[b.Points.Count / 2];
+            return HaversineMetersLocal(ma.Latitude, ma.Longitude, mb.Latitude, mb.Longitude) > 250.0;
+        }
+
+        public async Task<List<NavRouteResult>> CalculateRouteOptionsAsync(
+            double fLat, double fLon, double tLat, double tLon,
+            string mode, string tomTomKey, List<PlaceItem> waypoints = null)
+        {
+            var results = new List<NavRouteResult>();
+            if (waypoints != null && waypoints.Count > 0)
+            {
+                var stops = new List<Tuple<double, double>>();
+                stops.Add(Tuple.Create(fLat, fLon));
+                foreach (var wp in waypoints) stops.Add(Tuple.Create(wp.Lat, wp.Lon));
+                stops.Add(Tuple.Create(tLat, tLon));
+                var allPts = new List<BasicGeoposition>();
+                var allSteps = new List<RouteStepItem>();
+                double totDist = 0.0, totSec = 0.0;
+                string srcLbl = "Multi-stop";
+                for (int i = 0; i < stops.Count - 1; i++)
+                {
+                    var leg = await CalculateRouteAsync(stops[i].Item1, stops[i].Item2, stops[i + 1].Item1, stops[i + 1].Item2, mode, tomTomKey);
+                    if (leg == null) return results;
+                    if (allPts.Count > 0 && leg.Points.Count > 1) allPts.AddRange(leg.Points.Skip(1));
+                    else allPts.AddRange(leg.Points);
+                    if (leg.Steps != null) allSteps.AddRange(leg.Steps);
+                    totDist += leg.TotalDistanceMeters;
+                    totSec += leg.TotalDurationSeconds;
+                    srcLbl = leg.SourceLabel;
+                }
+                results.Add(new NavRouteResult
+                {
+                    Points = allPts,
+                    Steps = allSteps,
+                    TotalDistanceMeters = totDist,
+                    TotalDurationSeconds = totSec,
+                    SourceLabel = srcLbl,
+                    RouteTag = IsNightHours() ? "Night-Safe" : "Fastest",
+                    BadgeNote = waypoints.Count.ToString(CultureInfo.InvariantCulture) + (waypoints.Count > 1 ? " stops" : " stop")
+                });
+                return results;
+            }
+
+            // Try online OSRM multi-alternative routes first (up to 3 distinct paths)
+            string fLatS = fLat.ToString(CultureInfo.InvariantCulture);
+            string fLonS = fLon.ToString(CultureInfo.InvariantCulture);
+            string tLatS = tLat.ToString(CultureInfo.InvariantCulture);
+            string tLonS = tLon.ToString(CultureInfo.InvariantCulture);
+            string prof = mode == "Walk" ? "foot" : (mode == "Bike" ? "cycling" : "driving");
+            string deProf = mode == "Walk" ? "routed-foot" : (mode == "Bike" ? "routed-bike" : "routed-car");
+            string[] altUrls = new string[]
+            {
+                string.Format(CultureInfo.InvariantCulture, "http://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=3", deProf, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "http://router.project-osrm.org/route/v1/{0}/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=3", prof, fLonS, fLatS, tLonS, tLatS),
+                string.Format(CultureInfo.InvariantCulture, "https://routing.openstreetmap.de/{0}/route/v1/driving/{1},{2};{3},{4}?overview=full&geometries=geojson&steps=true&alternatives=3", deProf, fLonS, fLatS, tLonS, tLatS)
+            };
+            var rawList = new List<NavRouteResult>();
+            foreach (string u in altUrls)
+            {
+                try
+                {
+                    string raw = await GetStringWithRetryAsync(u, 1);
+                    JsonObject root = JsonObject.Parse(raw);
+                    if (!root.ContainsKey("routes") || root["routes"].ValueType != JsonValueType.Array) continue;
+                    JsonArray routes = root.GetNamedArray("routes");
+                    uint maxR = routes.Count > 3 ? 3u : routes.Count;
+                    for (uint ri = 0; ri < maxR; ri++)
+                    {
+                        JsonObject rObj = routes.GetObjectAt(ri);
+                        JsonArray coords = rObj.GetNamedObject("geometry").GetNamedArray("coordinates");
+                        var pts = new List<BasicGeoposition>();
+                        for (uint ci = 0; ci < coords.Count; ci++)
+                        {
+                            JsonArray c = coords.GetArrayAt(ci);
+                            pts.Add(new BasicGeoposition { Latitude = c.GetNumberAt(1), Longitude = c.GetNumberAt(0) });
+                        }
+                        var steps = new List<RouteStepItem>();
+                        if (rObj.ContainsKey("legs") && rObj["legs"].ValueType == JsonValueType.Array)
+                        {
+                            JsonArray legs = rObj.GetNamedArray("legs");
+                            if (legs.Count > 0 && legs.GetObjectAt(0).ContainsKey("steps"))
+                            {
+                                JsonArray sArr = legs.GetObjectAt(0).GetNamedArray("steps");
+                                for (uint si = 0; si < sArr.Count; si++)
+                                {
+                                    JsonObject s = sArr.GetObjectAt(si);
+                                    JsonObject m = s.GetNamedObject("maneuver");
+                                    JsonArray loc = m.GetNamedArray("location");
+                                    string mod = (m.ContainsKey("modifier") && m["modifier"].ValueType == JsonValueType.String) ? m.GetNamedString("modifier") : "straight";
+                                    string mtype = (m.ContainsKey("type") && m["type"].ValueType == JsonValueType.String) ? m.GetNamedString("type") : "";
+                                    string road = (s.ContainsKey("name") && s["name"].ValueType == JsonValueType.String) ? s.GetNamedString("name") : "";
+                                    if (string.IsNullOrEmpty(road) && s.ContainsKey("ref") && s["ref"].ValueType == JsonValueType.String) road = s.GetNamedString("ref");
+                                    int exitNum = (m.ContainsKey("exit") && m["exit"].ValueType == JsonValueType.Number) ? (int)m.GetNamedNumber("exit") : 0;
+                                    string txt = ((mtype == "roundabout" || mtype == "rotary") && exitNum > 0)
+                                        ? ("Take exit " + exitNum.ToString(CultureInfo.InvariantCulture) + " at roundabout" + (string.IsNullOrEmpty(road) ? "" : (" onto " + road)))
+                                        : LocalizationService.FormatManeuver(string.IsNullOrEmpty(mtype) ? "turn" : mtype, mod, road);
+                                    double sDist = (s.ContainsKey("distance") && s["distance"].ValueType == JsonValueType.Number) ? s.GetNamedNumber("distance") : 0.0;
+                                    string lStr = ParseOsrmLanes(s);
+                                    if (string.IsNullOrEmpty(lStr)) lStr = InferLanesFromModifier(mod);
+                                    steps.Add(new RouteStepItem { Instruction = txt, Road = road, Modifier = mod, DistanceMeters = sDist, Lat = loc.GetNumberAt(1), Lon = loc.GetNumberAt(0), Lanes = lStr });
+                                }
+                            }
+                        }
+                        double dM = rObj.GetNamedNumber("distance");
+                        double rS = rObj.GetNamedNumber("duration");
+                        double cS = DrivingDynamicsService.CalibrateRouteDurationSeconds(dM, rS, mode, steps.Count, false);
+                        rawList.Add(new NavRouteResult { Points = pts, Steps = steps, TotalDistanceMeters = dM, TotalDurationSeconds = cS, SourceLabel = "OpenStreetMap" });
+                    }
+                    if (rawList.Count > 0)
+                    {
+                        OfflineRoadRouter.SaveRouteToCache(fLat, fLon, tLat, tLon, mode, rawList[0]);
+                        break;
+                    }
+                }
+                catch { }
+            }
+
+            if (rawList.Count == 0)
+            {
+                var single = await CalculateRouteAsync(fLat, fLon, tLat, tLon, mode, tomTomKey);
+                if (single != null) rawList.Add(single);
+            }
+            if (rawList.Count == 0) return results;
+
+            var distinct = new List<NavRouteResult>();
+            foreach (var c in rawList)
+            {
+                bool dup = false;
+                foreach (var ex in distinct) { if (!IsDistinctRoute(ex, c)) { dup = true; break; } }
+                if (!dup) distinct.Add(c);
+                if (distinct.Count >= 3) break;
+            }
+
+            bool night = IsNightHours();
+            if (distinct.Count == 1)
+            {
+                distinct[0].RouteTag = night ? "Night-Safe" : "Fastest";
+                distinct[0].BadgeNote = night ? "Main roads" : "Best route";
+                return distinct;
+            }
+
+            var fastest = distinct.OrderBy(r => r.TotalDurationSeconds).First();
+            var eco = distinct.OrderBy(r => r.TotalDistanceMeters + (r.Steps != null ? r.Steps.Count : 0) * 180.0).First();
+            var nightSafe = distinct.OrderByDescending(r => (r.TotalDistanceMeters / Math.Max(1.0, r.TotalDurationSeconds)) - (r.Steps != null ? r.Steps.Count : 0) * 0.25).First();
+            var used = new HashSet<NavRouteResult>();
+
+            if (night && used.Add(nightSafe)) { nightSafe.RouteTag = "Night-Safe"; nightSafe.BadgeNote = "Main lit highways"; results.Add(nightSafe); }
+            if (used.Add(fastest)) { fastest.RouteTag = "Fastest"; fastest.BadgeNote = "Best ETA"; results.Add(fastest); }
+            if (used.Add(eco)) { eco.RouteTag = "Fuel-Efficient"; eco.BadgeNote = "Less stop-and-go"; results.Add(eco); }
+            if (!night && used.Add(nightSafe)) { nightSafe.RouteTag = "Night-Safe"; nightSafe.BadgeNote = "Main highways"; results.Add(nightSafe); }
+            foreach (var r in distinct)
+            {
+                if (results.Count >= 3) break;
+                if (used.Add(r)) { r.RouteTag = "Alternate"; r.BadgeNote = "Less turns"; results.Add(r); }
+            }
+            return results;
+        }
+
+        public async Task<List<PlaceItem>> SearchAlongRouteAsync(string category, List<BasicGeoposition> routePoints, string tomTomKey)
+        {
+            var outList = new List<PlaceItem>();
+            if (routePoints == null || routePoints.Count < 2) return outList;
+            var anchor = routePoints[routePoints.Count / 3];
+            var raw = await SearchAsync(category, anchor.Latitude, anchor.Longitude, tomTomKey);
+            int step = Math.Max(1, routePoints.Count / 60);
+            var sampled = new List<BasicGeoposition>();
+            for (int i = 0; i < routePoints.Count; i += step) sampled.Add(routePoints[i]);
+            sampled.Add(routePoints[routePoints.Count - 1]);
+
+            var ranked = new List<Tuple<double, PlaceItem>>();
+            foreach (var item in raw)
+            {
+                double bestM = double.PositiveInfinity;
+                foreach (var pt in sampled)
+                {
+                    double d = HaversineMetersLocal(item.Lat, item.Lon, pt.Latitude, pt.Longitude);
+                    if (d < bestM) bestM = d;
+                }
+                if (bestM <= 1800.0)
+                {
+                    int detourMin = Math.Max(1, (int)Math.Round((bestM * 2.0) / 550.0));
+                    item.Subtitle = "+" + detourMin.ToString(CultureInfo.InvariantCulture) + " min detour · " + (item.Subtitle ?? "");
+                    ranked.Add(Tuple.Create(bestM, item));
+                }
+            }
+            foreach (var t in ranked.OrderBy(x => x.Item1).Take(5)) outList.Add(t.Item2);
+            return outList;
         }
 
         public async Task<NavRouteResult> CalculateRouteAsync(double fLat, double fLon, double tLat, double tLon, string mode, string tomTomKey)
@@ -644,6 +962,8 @@ namespace MonoBeamW10M.Services
                                     steps[steps.Count - 1].DistanceMeters += sDist;
                                     continue;
                                 }
+                                string lanesStr = ParseOsrmLanes(s);
+                                if (string.IsNullOrEmpty(lanesStr)) lanesStr = InferLanesFromModifier(mod);
                                 steps.Add(new RouteStepItem
                                 {
                                     Instruction = txt,
@@ -651,7 +971,8 @@ namespace MonoBeamW10M.Services
                                     Modifier = mod,
                                     DistanceMeters = sDist,
                                     Lat = loc.GetNumberAt(1),
-                                    Lon = loc.GetNumberAt(0)
+                                    Lon = loc.GetNumberAt(0),
+                                    Lanes = lanesStr
                                 });
                             }
                         }
@@ -717,17 +1038,20 @@ namespace MonoBeamW10M.Services
                     for (uint i = 0; i < arr.Count; i++)
                     {
                         JsonObject o = arr.GetObjectAt(i);
-                        string slug = o.ContainsKey("slug") ? o.GetNamedString("slug") : "";
+                        string slug = (o.ContainsKey("slug") && o["slug"].ValueType == JsonValueType.String) ? o.GetNamedString("slug") : "";
                         if (string.IsNullOrWhiteSpace(slug)) continue;
-                        string gUrl = o.ContainsKey("w10mUrl") ? o.GetNamedString("w10mUrl") : "";
-                        string tUrl = o.ContainsKey("tilesUrl") ? o.GetNamedString("tilesUrl") : "";
-                        string pUrl = o.ContainsKey("placesUrl") ? o.GetNamedString("placesUrl") : "";
+                        string gUrl = (o.ContainsKey("w10mUrl") && o["w10mUrl"].ValueType == JsonValueType.String) ? o.GetNamedString("w10mUrl") : "";
+                        string tUrl = (o.ContainsKey("tilesUrl") && o["tilesUrl"].ValueType == JsonValueType.String) ? o.GetNamedString("tilesUrl") : "";
+                        string pUrl = (o.ContainsKey("placesUrl") && o["placesUrl"].ValueType == JsonValueType.String) ? o.GetNamedString("placesUrl") : "";
                         if (string.IsNullOrWhiteSpace(gUrl) && string.IsNullOrWhiteSpace(tUrl)) continue;
-                        string nm = o.ContainsKey("name") ? o.GetNamedString("name") : slug;
-                        string country = o.ContainsKey("country") ? o.GetNamedString("country") : "";
+                        string nm = (o.ContainsKey("name") && o["name"].ValueType == JsonValueType.String) ? o.GetNamedString("name") : slug;
+                        string country = (o.ContainsKey("country") && o["country"].ValueType == JsonValueType.String) ? o.GetNamedString("country") : "";
                         string disp = (!string.IsNullOrWhiteSpace(country) && !string.Equals(country, nm, StringComparison.OrdinalIgnoreCase)) ? (country + " — " + nm) : nm;
-                        long sz = o.ContainsKey("w10mSize") ? (long)o.GetNamedNumber("w10mSize") : (o.ContainsKey("tilesSize") ? (long)o.GetNamedNumber("tilesSize") : 0L);
-                        string upd = o.ContainsKey("updatedAt") ? o.GetNamedString("updatedAt") : "";
+                        long tSz = (o.ContainsKey("tilesSize") && o["tilesSize"].ValueType == JsonValueType.Number) ? (long)o.GetNamedNumber("tilesSize") : 0L;
+                        long gSz = (o.ContainsKey("w10mSize") && o["w10mSize"].ValueType == JsonValueType.Number) ? (long)o.GetNamedNumber("w10mSize") : 0L;
+                        long pSz = (o.ContainsKey("placesSize") && o["placesSize"].ValueType == JsonValueType.Number) ? (long)o.GetNamedNumber("placesSize") : 0L;
+                        long sz = (tSz > 0 ? tSz : 0L) + (gSz > 0 ? gSz : 0L) + (pSz > 0 ? pSz : 0L);
+                        string upd = (o.ContainsKey("updatedAt") && o["updatedAt"].ValueType == JsonValueType.String) ? o.GetNamedString("updatedAt") : "";
                         bool dl = File.Exists(OfflineRoadRouter.GetGraphPath(slug));
                         list.Add(new OfflineRegionItem
                         {

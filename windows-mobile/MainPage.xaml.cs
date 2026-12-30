@@ -113,6 +113,13 @@ namespace MonoBeamW10M
         private PlaceItem _customStartPlace;
         private bool _hasValidFix = false;
         private NavRouteResult _currentRoute;
+        private List<NavRouteResult> _routeOptions = new List<NavRouteResult>();
+        private int _selectedRouteOptionIndex = 0;
+        private List<PlaceItem> _waypoints = new List<PlaceItem>();
+        private long _lastZoomAdaptMs = 0;
+        private double _lastZoomAdaptKmh = -1.0;
+        private long _lastGpsFixUnixMs = 0;
+        private DispatcherTimer _tunnelCoastTimer;
         private List<PlaceItem> _savedPlaces = new List<PlaceItem>();
         private readonly OfflineTileEngine _tiles = new OfflineTileEngine();
         private readonly List<DistrictRegion> _districtCatalog = OfflineTileEngine.GetWorldCatalog();
@@ -1158,7 +1165,7 @@ namespace MonoBeamW10M
             bool ok = await BluetoothBridgeClient.Instance.ConnectAsync(selectedId);
             if (BtBridgeStatusText != null)
                 BtBridgeStatusText.Text = "status · " + BluetoothBridgeClient.Instance.LastStatus;
-            if (ok) ShowToast("Bluetooth Bridge connected: " + BluetoothBridgeClient.Instance.ConnectedDeviceName);
+            if (ok && BtBridgeStatusText != null) BtBridgeStatusText.Text = "status · connected to " + BluetoothBridgeClient.Instance.ConnectedDeviceName;
         }
 
         private void DisconnectBtBridge_Click(object sender, RoutedEventArgs e)
@@ -2277,14 +2284,9 @@ namespace MonoBeamW10M
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
 
-            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
-            if (_currentRoute != null)
-            {
-                SyncMapStateToJs();
-                double km = _currentRoute.TotalDistanceMeters / 1000.0;
-                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
-            }
-            else RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
+            _waypoints.Clear();
+            await LoadRouteOptionsAndRenderAsync(item.Lat, item.Lon);
+            if (_currentRoute == null) RouteMetaText.Text = "Couldn't find a route right now. Check your connection.";
         }
 
         private string FormatDistanceClean(double meters)
@@ -2352,13 +2354,8 @@ namespace MonoBeamW10M
         {
             if (_selectedPlace == null) return;
             RouteMetaText.Text = "Working out the best way there...";
-            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), _selectedPlace.Lat, _selectedPlace.Lon, _travelMode, GetTomTomKey());
-            if (_currentRoute != null)
-            {
-                SyncMapStateToJs();
-                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
-            }
-            else
+            await LoadRouteOptionsAndRenderAsync(_selectedPlace.Lat, _selectedPlace.Lon);
+            if (_currentRoute == null)
             {
                 RouteMetaText.Text = "Couldn't find a route right now.";
             }
@@ -2479,6 +2476,28 @@ namespace MonoBeamW10M
                 _navigating = true;
                 _navStartedAtMs = TimelineService.NowUnixMs();
                 _navStartDistKm = _currentRoute.TotalDistanceMeters / 1000.0;
+                _lastGpsFixUnixMs = TimelineService.NowUnixMs();
+                if (_tunnelCoastTimer == null)
+                {
+                    _tunnelCoastTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                    _tunnelCoastTimer.Tick += (ts, te) =>
+                    {
+                        if (!_navigating || _currentRoute == null || _currentRoute.Points == null || _currentRoute.Points.Count < 2) return;
+                        long silence = TimelineService.NowUnixMs() - _lastGpsFixUnixMs;
+                        double spdKmh = _lastSpeedMps * 3.6;
+                        if (silence >= 2500L && silence <= 8000L && spdKmh >= 22.0)
+                        {
+                            double rad = _lastHeadingDeg * Math.PI / 180.0;
+                            double dLat = (_lastSpeedMps * Math.Cos(rad)) / 111320.0;
+                            double dLon = (_lastSpeedMps * Math.Sin(rad)) / (111320.0 * Math.Max(0.1, Math.Cos(_curLat * Math.PI / 180.0)));
+                            var snapped = SnapToRoutePolyline(_curLat + dLat, _curLon + dLon, _currentRoute.Points, 60.0);
+                            _curLat = snapped.Latitude;
+                            _curLon = snapped.Longitude;
+                            SyncMapStateToJs();
+                        }
+                    };
+                }
+                _tunnelCoastTimer.Start();
                 _stepIndex = 0;
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Visibility = Visibility.Collapsed;
                 if (OledToggleBtn != null) OledToggleBtn.Visibility = Visibility.Visible;
@@ -3094,9 +3113,159 @@ namespace MonoBeamW10M
             }
         }
 
+
+        private async Task LoadRouteOptionsAndRenderAsync(double tLat, double tLon)
+        {
+            var opts = await _net.CalculateRouteOptionsAsync(RouteOriginLat(), RouteOriginLon(), tLat, tLon, _travelMode, GetTomTomKey(), _waypoints);
+            _routeOptions = opts ?? new List<NavRouteResult>();
+            _selectedRouteOptionIndex = 0;
+            _currentRoute = _routeOptions.Count > 0 ? _routeOptions[0] : null;
+            RenderRouteOptionPills();
+            UpdateWaypointsUi();
+            if (_currentRoute != null)
+            {
+                string tag = string.IsNullOrEmpty(_currentRoute.RouteTag) ? "" : (_currentRoute.RouteTag + " · ");
+                RouteMetaText.Text = tag + FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
+                SyncMapStateToJs();
+            }
+        }
+
+        private void RenderRouteOptionPills()
+        {
+            if (RouteOptionsPanel == null) return;
+            RouteOptionsPanel.Children.Clear();
+            if (_routeOptions == null || _routeOptions.Count == 0)
+            {
+                RouteOptionsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            RouteOptionsPanel.Visibility = Visibility.Visible;
+            for (int i = 0; i < _routeOptions.Count; i++)
+            {
+                int idx = i;
+                var opt = _routeOptions[i];
+                bool sel = (idx == _selectedRouteOptionIndex);
+                string tag = string.IsNullOrEmpty(opt.RouteTag) ? "Route" : opt.RouteTag;
+                string label = tag + " · " + FormatDurationClean(opt.TotalDurationSeconds);
+                if (!string.IsNullOrEmpty(opt.BadgeNote)) label += "\n" + opt.BadgeNote;
+                var btn = new Button
+                {
+                    Content = label,
+                    Background = new SolidColorBrush(sel ? Windows.UI.Colors.White : Windows.UI.Color.FromArgb(220, 32, 36, 42)),
+                    Foreground = new SolidColorBrush(sel ? Windows.UI.Colors.Black : Windows.UI.Colors.White),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11,
+                    Padding = new Thickness(10, 5, 10, 5),
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                btn.Click += (s, ev) =>
+                {
+                    _selectedRouteOptionIndex = idx;
+                    _currentRoute = _routeOptions[idx];
+                    RenderRouteOptionPills();
+                    RouteMetaText.Text = (string.IsNullOrEmpty(_currentRoute.RouteTag) ? "" : (_currentRoute.RouteTag + " · ")) +
+                        FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
+                    SyncMapStateToJs();
+                };
+                RouteOptionsPanel.Children.Add(btn);
+            }
+        }
+
+        private void UpdateWaypointsUi()
+        {
+            if (WaypointsStatusPanel == null || WaypointsStatusText == null) return;
+            if (_waypoints.Count == 0)
+            {
+                WaypointsStatusPanel.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                WaypointsStatusPanel.Visibility = Visibility.Visible;
+                WaypointsStatusText.Text = "Stops: " + string.Join(" -> ", _waypoints.Select(w => w.Name));
+            }
+        }
+
+        private async void ClearWaypoints_Click(object sender, RoutedEventArgs e)
+        {
+            _waypoints.Clear();
+            UpdateWaypointsUi();
+            if (_selectedPlace != null) await LoadRouteOptionsAndRenderAsync(_selectedPlace.Lat, _selectedPlace.Lon);
+        }
+
+        private async void AlongRouteCat_Click(object sender, RoutedEventArgs e)
+        {
+            var btn = sender as Button;
+            string cat = btn != null && btn.Tag != null ? btn.Tag.ToString() : "fuel";
+            if (_currentRoute == null || _currentRoute.Points == null || _currentRoute.Points.Count < 2 || AlongRouteStopsPanel == null) return;
+            AlongRouteStopsPanel.Children.Clear();
+            AlongRouteStopsPanel.Visibility = Visibility.Visible;
+            AlongRouteStopsPanel.Children.Add(new TextBlock { Text = "Finding along route...", Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(180, 255, 255, 255)), FontSize = 11 });
+            var stops = await _net.SearchAlongRouteAsync(cat, _currentRoute.Points, GetTomTomKey());
+            AlongRouteStopsPanel.Children.Clear();
+            if (stops.Count == 0)
+            {
+                AlongRouteStopsPanel.Visibility = Visibility.Collapsed;
+                return;
+            }
+            foreach (var st in stops.Take(3))
+            {
+                var captured = st;
+                var stopBtn = new Button
+                {
+                    Content = "+ " + captured.Name + " · " + captured.Subtitle,
+                    Background = new SolidColorBrush(Windows.UI.Color.FromArgb(200, 24, 28, 34)),
+                    Foreground = new SolidColorBrush(Windows.UI.Colors.White),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                    Margin = new Thickness(0, 2, 0, 2),
+                    Padding = new Thickness(8, 4, 8, 4)
+                };
+                stopBtn.Click += async (s2, e2) =>
+                {
+                    AlongRouteStopsPanel.Visibility = Visibility.Collapsed;
+                    if (_waypoints.Count < 3) _waypoints.Add(captured);
+                    UpdateWaypointsUi();
+                    if (_selectedPlace != null) await LoadRouteOptionsAndRenderAsync(_selectedPlace.Lat, _selectedPlace.Lon);
+                };
+                AlongRouteStopsPanel.Children.Add(stopBtn);
+            }
+        }
+
+        private BasicGeoposition SnapToRoutePolyline(double lat, double lon, List<BasicGeoposition> pts, double maxSnapMeters)
+        {
+            double bestLat = lat, bestLon = lon, bestDist = double.PositiveInfinity;
+            double cosLat = Math.Max(0.1, Math.Cos(lat * Math.PI / 180.0));
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                double ax = pts[i].Longitude * cosLat, ay = pts[i].Latitude;
+                double bx = pts[i + 1].Longitude * cosLat, by = pts[i + 1].Latitude;
+                double px = lon * cosLat, py = lat;
+                double dx = bx - ax, dy = by - ay;
+                double len2 = dx * dx + dy * dy;
+                double t = len2 > 1e-12 ? Math.Max(0.0, Math.Min(1.0, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0.0;
+                double pLat = ay + t * dy;
+                double pLon = (ax + t * dx) / cosLat;
+                double d = HaversineMeters(lat, lon, pLat, pLon);
+                if (d < bestDist) { bestDist = d; bestLat = pLat; bestLon = pLon; }
+            }
+            if (bestDist <= maxSnapMeters) return new BasicGeoposition { Latitude = bestLat, Longitude = bestLon };
+            return new BasicGeoposition { Latitude = lat, Longitude = lon };
+        }
+
         private async void UpdateLiveGuidance(double lat, double lon)
         {
             if (_currentRoute == null || _selectedPlace == null) return;
+            _lastGpsFixUnixMs = TimelineService.NowUnixMs();
+            if (_currentRoute.Points != null && _currentRoute.Points.Count >= 2)
+            {
+                var snapped = SnapToRoutePolyline(lat, lon, _currentRoute.Points, 35.0);
+                lat = snapped.Latitude;
+                lon = snapped.Longitude;
+                _curLat = lat;
+                _curLon = lon;
+            }
             long nowSnap = TimelineService.NowUnixMs();
             if (nowSnap - _lastSnapToRoadMs >= 45000L && (_lastSnapLat == 0.0 || HaversineMeters(_lastSnapLat, _lastSnapLon, lat, lon) >= 250.0))
             {
@@ -3246,6 +3415,43 @@ namespace MonoBeamW10M
             OledStreetText.Text = instr;
             NavDistanceText.Text = distLabel;
             NavInstructionText.Text = instr;
+            if (NavThenText != null)
+            {
+                if (!string.IsNullOrWhiteSpace(thenInstr))
+                {
+                    NavThenText.Text = "Then " + thenGlyph + " " + thenInstr;
+                    NavThenText.Visibility = Visibility.Visible;
+                }
+                else NavThenText.Visibility = Visibility.Collapsed;
+            }
+            if (NavLanesText != null)
+            {
+                string curLanes = (steps != null && _stepIndex >= 0 && _stepIndex < steps.Count) ? (steps[_stepIndex].Lanes ?? "") : "";
+                if (!string.IsNullOrWhiteSpace(curLanes))
+                {
+                    NavLanesText.Text = curLanes;
+                    NavLanesText.Visibility = Visibility.Visible;
+                }
+                else NavLanesText.Visibility = Visibility.Collapsed;
+            }
+            // Throttled Speed-Adaptive Auto-Zoom (paused automatically in OLED Power-Saving Mode)
+            if (!_oledActive)
+            {
+                long nowZ = TimelineService.NowUnixMs();
+                double spdKmh = _lastSpeedMps * 3.6;
+                bool nearTurn = distTurn <= 220.0;
+                if (nearTurn || (nowZ - _lastZoomAdaptMs >= 4500L && Math.Abs(spdKmh - _lastZoomAdaptKmh) >= 12.0))
+                {
+                    int targetZoom = nearTurn ? 17 : (spdKmh >= 75.0 ? 15 : (spdKmh >= 45.0 ? 16 : 16));
+                    if (_zoom != targetZoom)
+                    {
+                        _zoom = targetZoom;
+                        SyncMapStateToJs();
+                    }
+                    _lastZoomAdaptMs = nowZ;
+                    _lastZoomAdaptKmh = spdKmh;
+                }
+            }
             UpdateTurnArrows(steps != null && steps.Count > 0 ? steps[_stepIndex].Modifier : "straight", instr);
             ActiveNavEtaText.Text = etaFormatted;
             ActiveNavSubText.Text = remDistLabel + " · " + arrClock + " · " + curSpd;
@@ -3337,13 +3543,8 @@ namespace MonoBeamW10M
             RouteCard.Visibility = Visibility.Visible;
             RouteTitleText.Text = item.Name;
             RouteMetaText.Text = "Working out the best way there";
-            _currentRoute = await _net.CalculateRouteAsync(RouteOriginLat(), RouteOriginLon(), item.Lat, item.Lon, _travelMode, GetTomTomKey());
-            if (_currentRoute != null)
-            {
-                SyncMapStateToJs();
-                double km = _currentRoute.TotalDistanceMeters / 1000.0;
-                RouteMetaText.Text = FormatDurationClean(_currentRoute.TotalDurationSeconds) + " · " + FormatDistanceClean(_currentRoute.TotalDistanceMeters) + " · " + _currentRoute.SourceLabel;
-            }
+            _waypoints.Clear();
+            await LoadRouteOptionsAndRenderAsync(item.Lat, item.Lon);
         }
 
 
