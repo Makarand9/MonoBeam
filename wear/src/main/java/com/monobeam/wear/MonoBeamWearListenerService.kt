@@ -30,7 +30,10 @@ data class WearNavState(
     val etaClock: String = "",
     val remainingDist: String = "",
     val steps: List<String> = emptyList(),
-    val syncedWithPhone: Boolean = false
+    val syncedWithPhone: Boolean = false,
+    val nextTurn: String = "",
+    val lanes: String = "",
+    val routeTag: String = ""
 )
 
 data class WearHandoffEvent(
@@ -383,7 +386,10 @@ class MonoBeamWearListenerService : WearableListenerService() {
                         etaClock = etaClock,
                         remainingDist = remDist,
                         steps = if (stepsList.isNotEmpty()) stepsList else cur.steps,
-                        syncedWithPhone = nav
+                        syncedWithPhone = nav,
+                        nextTurn = o.optString("nextTurn", cur.nextTurn),
+                        lanes = o.optString("lanes", cur.lanes),
+                        routeTag = o.optString("routeTag", cur.routeTag)
                     )
 
                     if (nav) {

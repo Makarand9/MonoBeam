@@ -411,8 +411,7 @@ fun SettingsScreen(app: MonoBeamApp, onNextTab: () -> Unit = {}) {
 
         // UNIVERSAL BLUETOOTH BRIDGE (ANY LUMIA / W10M)
         run {
-            val ctx = LocalContext.current
-            val btState = LumiaBluetoothBridgeService.state.collectAsState().value
+            val btState = LumiaBluetoothBridgeService.state.collectAsStateWithLifecycle().value
             val btPermLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { granted ->

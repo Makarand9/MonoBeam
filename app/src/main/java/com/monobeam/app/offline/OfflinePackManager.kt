@@ -110,6 +110,7 @@ class OfflinePackManager(
                 "india-northeast" to ("$baseDl/india-northeast-routing.zip" to 73634829L)
             )
             val placesMap = mutableMapOf<String, String>()
+            val extraSizeMap = mutableMapOf<String, Long>()
             val metaMap = mutableMapOf<String, Triple<String, String, String>>() // slug -> (displayName, country, continent)
 
             // 1. Fetch static world-catalog.json FIRST (zero api.github.com rate limit, covers ALL continents & subdivisions!)
@@ -132,6 +133,7 @@ class OfflinePackManager(
                     val rUrl = o.optString("routingUrl")
                     val rSize = o.optLong("routingSize", 0L)
                     val pUrl = o.optString("placesUrl")
+                    val exSize = o.optLong("placesSize", 0L) + o.optLong("demSize", 0L)
                     val upd = o.optString("updatedAt", "").take(10)
                     val disp = o.optString("name", slug.replace("-", " "))
                     val country = o.optString("country", "India")
@@ -139,6 +141,7 @@ class OfflinePackManager(
                     if (tUrl.isNotBlank()) tilesMap[slug] = Triple(tUrl, tSize, upd)
                     if (rUrl.isNotBlank()) routeMap[slug] = rUrl to rSize
                     if (pUrl.isNotBlank()) placesMap[slug] = pUrl
+                    if (exSize > 0L) extraSizeMap[slug] = exSize
                     metaMap[slug] = Triple(disp, country, cont)
                 }
             }
@@ -210,6 +213,7 @@ class OfflinePackManager(
                     tilesSizeBytes = tSize,
                     routingUrl = rUrl,
                     routingSizeBytes = rSize,
+                    extraSizeBytes = extraSizeMap[slug] ?: 0L,
                     updatedAt = updatedAt,
                     downloaded = downloaded,
                     updateAvailable = updateAvail,

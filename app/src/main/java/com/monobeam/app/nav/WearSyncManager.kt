@@ -29,7 +29,10 @@ object WearSyncManager {
         etaClock: String = "",
         remainingDistText: String = "",
         stepsSummary: List<String> = emptyList(),
-        tomTomKey: String = ""
+        tomTomKey: String = "",
+        nextTurn: String = "",
+        lanes: String = "",
+        routeTag: String = ""
     ) {
         val payload = JSONObject().apply {
             put("navigating", navigating)
@@ -43,6 +46,9 @@ object WearSyncManager {
             if (etaClock.isNotBlank()) put("etaClock", etaClock)
             if (remainingDistText.isNotBlank()) put("remainingDist", remainingDistText)
             if (tomTomKey.isNotBlank()) put("tomTomKey", tomTomKey)
+            if (nextTurn.isNotBlank()) put("nextTurn", nextTurn)
+            if (lanes.isNotBlank()) put("lanes", lanes)
+            if (routeTag.isNotBlank()) put("routeTag", routeTag)
             if (stepsSummary.isNotEmpty()) {
                 val arr = JSONArray()
                 stepsSummary.take(25).forEach { arr.put(it) }

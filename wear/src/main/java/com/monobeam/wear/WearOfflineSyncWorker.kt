@@ -30,7 +30,14 @@ data class WatchRemotePack(
     val name: String,
     val tilesUrl: String,
     val tilesSizeBytes: Long,
-    val updatedAt: String
+    val updatedAt: String,
+    val continent: String = "India",
+    val country: String = "India",
+    val routingUrl: String = "",
+    val graphUrl: String = "",
+    val placesUrl: String = "",
+    val demUrl: String = "",
+    val extraSizeBytes: Long = 0L
 )
 
 data class WatchDownloadState(
@@ -48,6 +55,7 @@ object WatchOfflineDownloader {
 
     val downloadState = MutableStateFlow(WatchDownloadState())
     val catalogue = MutableStateFlow<List<WatchRemotePack>>(emptyList())
+    val worldCatalogue = MutableStateFlow<List<WatchRemotePack>>(emptyList())
     val loadingCatalogue = MutableStateFlow(false)
 
     private val client = OkHttpClient.Builder()
@@ -63,9 +71,11 @@ object WatchOfflineDownloader {
         val dDest = File(dir, "$slug-dem.pmtiles")
         if (dDest.exists() && dDest.length() > 1024L) return
         runCatching {
-            val dUrl = tilesUrl?.takeIf { it.endsWith("-tiles.pmtiles") }
-                ?.replace("-tiles.pmtiles", "-dem.pmtiles")
-                ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-dem.pmtiles"
+            val dUrl = when {
+                tilesUrl != null && tilesUrl.endsWith("-dem.pmtiles") -> tilesUrl
+                tilesUrl != null && tilesUrl.endsWith("-tiles.pmtiles") -> tilesUrl.replace("-tiles.pmtiles", "-dem.pmtiles")
+                else -> "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/$slug-dem.pmtiles"
+            }
             val req = Request.Builder().url(dUrl).header("User-Agent", "MonoBeam-Wear/11.33").build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
@@ -107,7 +117,7 @@ object WatchOfflineDownloader {
         runCatching {
             val req = Request.Builder()
                 .url("https://github.com/Makarand9/MonoBeam/releases/download/map-packs/world-catalog.json")
-                .header("User-Agent", "MonoBeam-Wear/11.29")
+                .header("User-Agent", "MonoBeam-Wear/0.0.10")
                 .build()
             val body = client.newCall(req).execute().use { r -> if (r.isSuccessful) r.body?.string().orEmpty() else "" }
             val arr = JSONObject(body).optJSONArray("packs") ?: return@runCatching
@@ -120,9 +130,31 @@ object WatchOfflineDownloader {
                 val tSize = o.optLong("tilesSize", 0L)
                 val name = o.optString("name", slug.replace("-", " "))
                 val country = o.optString("country", "")
-                val label = if (country.isNotBlank() && !country.equals(name, ignoreCase = true) && country != "India") "$country — $name" else name
+                val relTag = o.optString("releaseTag", "")
+                val isIndia = country.equals("India", ignoreCase = true) || relTag == "map-packs" || slug.startsWith("india-") || slug == "maharashtra" || slug == "central-zone"
+                val rawCont = o.optString("continent", if (isIndia) "India" else "World").ifBlank { if (isIndia) "India" else "World" }
+                val normCont = if (isIndia) "India" else when (rawCont) {
+                    "Americas" -> "North America"
+                    else -> rawCont
+                }
+                val label = if (country.isNotBlank() && !country.equals(name, ignoreCase = true) && !isIndia) "$country — $name" else name
                 val upd = o.optString("updatedAt", "").take(10)
-                out.add(WatchRemotePack(slug, label, tUrl, tSize, upd))
+                out.add(
+                    WatchRemotePack(
+                        slug = slug,
+                        name = label,
+                        tilesUrl = tUrl,
+                        tilesSizeBytes = tSize,
+                        updatedAt = upd,
+                        continent = normCont,
+                        country = if (isIndia) "India" else country.ifBlank { name },
+                        routingUrl = o.optString("routingUrl", ""),
+                        graphUrl = o.optString("w10mUrl", ""),
+                        placesUrl = o.optString("placesUrl", ""),
+                        demUrl = o.optString("demUrl", ""),
+                        extraSizeBytes = o.optLong("routingSize", 0L) + o.optLong("w10mSize", 0L) + o.optLong("placesSize", 0L) + o.optLong("demSize", 0L)
+                    )
+                )
             }
         }
         return out
@@ -138,11 +170,12 @@ object WatchOfflineDownloader {
                     .header("Accept", "application/vnd.github+json")
                     .header("User-Agent", "MonoBeam-Wear/11.21")
                     .build()
-                val body = client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                    resp.body?.string().orEmpty()
-                }
-                val assets = JSONObject(body).optJSONArray("assets")
+                val body = runCatching {
+                    client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+                    }
+                }.getOrDefault("")
+                val assets = if (body.isNotBlank()) runCatching { JSONObject(body).optJSONArray("assets") }.getOrNull() else null
                 val list = mutableListOf<WatchRemotePack>()
                 if (assets != null) {
                     for (i in 0 until assets.length()) {
@@ -215,13 +248,37 @@ object WatchOfflineDownloader {
                     }
                 }
                 val worldCat = fetchWorldCatalogPacks()
-                val baseList = if (expanded.isNotEmpty()) expanded.toMutableList() else list.sortedBy { it.tilesSizeBytes }.toMutableList()
-                if (worldCat.isNotEmpty()) {
-                    val seen = baseList.map { it.slug }.toHashSet()
-                    worldCat.forEach { if (seen.add(it.slug)) baseList.add(it) }
+                val indiaFromWorld = worldCat.filter { it.continent == "India" }
+                val mergedBySlug = LinkedHashMap<String, WatchRemotePack>()
+                indiaFromWorld.forEach { mergedBySlug[it.slug] = it }
+                bySlug.forEach { (k, v) -> if (!mergedBySlug.containsKey(k)) mergedBySlug[k] = v }
+
+                val indiaExpanded = mutableListOf<WatchRemotePack>()
+                allIndiaMap.forEach { (stateLabel, slug) ->
+                    val base = mergedBySlug[slug]
+                    if (base != null) {
+                        val zoneNote = if (slug.endsWith("-zone") || (stateLabel == "Puducherry") || (stateLabel == "Lakshadweep")) {
+                            "$stateLabel (${base.name})"
+                        } else {
+                            stateLabel
+                        }
+                        indiaExpanded.add(base.copy(name = zoneNote, continent = "India", country = "India"))
+                    }
                 }
-                catalogue.value = baseList
-                if (list.isEmpty()) {
+                val finalIndia = if (indiaExpanded.isNotEmpty()) {
+                    indiaExpanded
+                } else if (indiaFromWorld.isNotEmpty()) {
+                    indiaFromWorld.sortedBy { it.name }
+                } else {
+                    list.sortedBy { it.tilesSizeBytes }
+                }
+                val finalWorld = worldCat
+                    .filter { it.continent != "India" }
+                    .sortedWith(compareBy<WatchRemotePack> { it.continent }.thenBy { it.name })
+
+                catalogue.value = finalIndia
+                worldCatalogue.value = finalWorld
+                if (finalIndia.isEmpty() && finalWorld.isEmpty()) {
                     WearNavBus.syncStatus.value = "No map packs found online."
                 }
             } catch (e: Exception) {
@@ -235,7 +292,7 @@ object WatchOfflineDownloader {
     fun startDirectDownload(context: Context, pack: WatchRemotePack) {
         if (activeJob?.isActive == true) return
         val dir = packsDir(context)
-        val needMb = (pack.tilesSizeBytes / (1024L * 1024L)) + 40L
+        val needMb = ((pack.tilesSizeBytes + pack.extraSizeBytes) / (1024L * 1024L)) + 40L
         val freeMb = freeSpaceMb(context)
         if (freeMb < needMb) {
             WearNavBus.syncStatus.value = "Need ${needMb} MB free (${freeMb} MB left on watch)"
@@ -270,9 +327,12 @@ object WatchOfflineDownloader {
                 }
                 if (dest.exists()) dest.delete()
                 tmp.renameTo(dest)
-                // Grab GraphHopper 9.1 routing pack for identical Android-grade on-watch offline routing (if storage allows)
+                // Grab GraphHopper 9.1 routing pack from the pack's actual continent release (if storage allows)
                 runCatching {
-                    val rUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-routing.zip"
+                    val rUrl = pack.routingUrl.ifBlank {
+                        pack.tilesUrl.takeIf { it.endsWith("-tiles.pmtiles") }?.replace("-tiles.pmtiles", "-routing.zip")
+                            ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-routing.zip"
+                    }
                     val rTmp = File(dir, "${pack.slug}-routing.zip.tmp")
                     if (freeSpaceMb(context) > 450L) {
                         downloadResumable(rUrl, rTmp, 0L) {}
@@ -282,9 +342,12 @@ object WatchOfflineDownloader {
                         }
                     }
                 }
-                // Also grab compact road graph as lightweight backup!
+                // Also grab compact road graph, places index, and topography DEM from the pack's actual release!
                 runCatching {
-                    val gUrl = "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-w10m-graph.txt"
+                    val gUrl = pack.graphUrl.ifBlank {
+                        pack.tilesUrl.takeIf { it.endsWith("-tiles.pmtiles") }?.replace("-tiles.pmtiles", "-w10m-graph.txt")
+                            ?: "https://github.com/Makarand9/MonoBeam/releases/download/map-packs/${pack.slug}-w10m-graph.txt"
+                    }
                     val gTmp = File(dir, "${pack.slug}-graph.tmp")
                     val gDest = WearOfflineRouter.graphFile(context, pack.slug)
                     downloadResumable(gUrl, gTmp, 0L) {}
@@ -293,6 +356,20 @@ object WatchOfflineDownloader {
                         gTmp.renameTo(gDest)
                     }
                 }
+                runCatching {
+                    val pUrl = pack.placesUrl.ifBlank {
+                        pack.tilesUrl.takeIf { it.endsWith("-tiles.pmtiles") }?.replace("-tiles.pmtiles", "-places.gz") ?: ""
+                    }
+                    if (pUrl.isNotBlank()) {
+                        val pDest = File(dir, "${pack.slug}-places.gz")
+                        if (!pDest.exists() || pDest.length() <= 64L) {
+                            val pTmp = File(dir, "${pack.slug}-places.gz.tmp")
+                            downloadResumable(pUrl, pTmp, 0L) {}
+                            if (pTmp.exists() && pTmp.length() > 64L) pTmp.renameTo(pDest) else pTmp.delete()
+                        }
+                    }
+                }
+                downloadDemIfMissing(context, pack.slug, pack.demUrl.ifBlank { pack.tilesUrl })
                 context.getSharedPreferences("monobeam_wear", Context.MODE_PRIVATE)
                     .edit().putString("watch_pack_date_${pack.slug}", pack.updatedAt).apply()
                 WearNavBus.syncStatus.value = "${pack.name} ready offline!"

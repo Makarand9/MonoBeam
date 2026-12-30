@@ -147,11 +147,60 @@ object OfflineGazetteer {
             ?.filter { it.isFile && it.name.endsWith("-places.gz") && it.length() > 64L }
             .orEmpty()
 
+
+    private val indianPinPrefixes = listOf(
+        Triple("425302", "Sakli · Jalgaon, Maharashtra", 21.1585 to 75.5682),
+        Triple("425001", "Jalgaon, Maharashtra", 21.0077 to 75.5626),
+        Triple("425201", "Bhusawal · Jalgaon, Maharashtra", 21.0455 to 75.7873),
+        Triple("425405", "Chopda · Jalgaon, Maharashtra", 21.2494 to 75.2952),
+        Triple("431001", "Chhatrapati Sambhajinagar, Maharashtra", 19.8762 to 75.3433),
+        Triple("411001", "Pune, Maharashtra", 18.5204 to 73.8567),
+        Triple("400001", "Mumbai, Maharashtra", 19.0760 to 72.8777),
+        Triple("440001", "Nagpur, Maharashtra", 21.1458 to 79.0882),
+        Triple("422001", "Nashik, Maharashtra", 19.9975 to 73.7898),
+        Triple("110001", "New Delhi, Delhi", 28.6139 to 77.2090),
+        Triple("560001", "Bengaluru, Karnataka", 12.9716 to 77.5946),
+        Triple("500001", "Hyderabad, Telangana", 17.3850 to 78.4867),
+        Triple("600001", "Chennai, Tamil Nadu", 13.0827 to 80.2707),
+        Triple("700001", "Kolkata, West Bengal", 22.5726 to 88.3639)
+    )
+
+    private fun editDistanceWithin2(a: String, b: String): Boolean {
+        if (abs(a.length - b.length) > 2) return false
+        val m = a.length; val n = b.length
+        if (m < 4 || n < 4) return false
+        var prev = IntArray(n + 1) { it }
+        var curr = IntArray(n + 1)
+        for (i in 1..m) {
+            curr[0] = i
+            var rowMin = i
+            for (j in 1..n) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                curr[j] = min(min(prev[j] + 1, curr[j - 1] + 1), prev[j - 1] + cost)
+                if (curr[j] < rowMin) rowMin = curr[j]
+            }
+            if (rowMin > 2) return false
+            val tmp = prev; prev = curr; curr = tmp
+        }
+        return prev[n] <= 2
+    }
+
     fun search(context: Context, query: String, bias: LatLon?): List<SearchResult> {
         val q = query.trim().lowercase(Locale.US)
         if (q.length < 2) return emptyList()
 
         val hits = ArrayList<RankedHit>(32)
+
+        // 0. Indian 6-digit PIN code match (offline)
+        if (q.length == 6 && q.all { it.isDigit() }) {
+            for ((pin, label, ll) in indianPinPrefixes) {
+                if (pin == q || pin.startsWith(q.take(4))) {
+                    val tier = if (pin == q) 0 else 1
+                    val dSq = if (bias != null) approxDist(bias.lat, bias.lon, ll.first, ll.second) else 0.0
+                    hits.add(RankedHit("$pin · $label", "Offline · PIN Code", ll.first, ll.second, tier, 1, dSq))
+                }
+            }
+        }
 
         // 1. Stream EVERY downloaded full-OSM <slug>-places.gz index (every town, village, taluka, POI, road!)
         for (pf in packPlacesFiles(context)) {
@@ -166,6 +215,7 @@ object OfflineGazetteer {
                             nameLow == q -> 0
                             nameLow.startsWith(q) -> 1
                             nameLow.contains(q) -> 2
+                            q.length >= 4 && hits.size < 12 && editDistanceWithin2(q, nameLow.substringBefore(' ')) -> 3
                             else -> continue
                         }
                         val p = line.split('|')

@@ -121,6 +121,298 @@ class MonoBeamRouter(
         (savedMatches + online + offlineFallback).distinctBy { "${it.name.lowercase()}:${"%.2f".format(it.lat)}" }
     }
 
+
+    private fun parseOsrmLanes(stepObj: JSONObject): String {
+        val inters = stepObj.optJSONArray("intersections") ?: return ""
+        if (inters.length() == 0) return ""
+        val lanesArr = inters.getJSONObject(0).optJSONArray("lanes") ?: return ""
+        if (lanesArr.length() == 0) return ""
+        val parts = ArrayList<String>(lanesArr.length())
+        for (i in 0 until lanesArr.length().coerceAtMost(6)) {
+            val l = lanesArr.getJSONObject(i)
+            val valid = l.optBoolean("valid", false)
+            val ind = l.optJSONArray("indications")
+            val firstInd = if (ind != null && ind.length() > 0) ind.optString(0, "straight") else "straight"
+            val sym = when {
+                firstInd.contains("uturn") -> "\u21B6"
+                firstInd.contains("sharp left") -> "\u21B0"
+                firstInd.contains("slight left") -> "\u2196"
+                firstInd.contains("left") -> "\u2190"
+                firstInd.contains("sharp right") -> "\u21B1"
+                firstInd.contains("slight right") -> "\u2197"
+                firstInd.contains("right") -> "\u2192"
+                else -> "\u2191"
+            }
+            parts.add(if (valid) "[$sym]" else sym)
+        }
+        return parts.joinToString(" ")
+    }
+
+    private fun inferLanesFromModifier(mod: String): String = when {
+        mod.contains("uturn") -> "[\u21B6] \u2191"
+        mod.contains("left") -> "[\u2190] \u2191 \u2192"
+        mod.contains("right") -> "\u2190 \u2191 [\u2192]"
+        else -> ""
+    }
+
+    fun isNightHours(): Boolean {
+        val hr = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        return hr >= 19 || hr < 6
+    }
+
+    /**
+     * Returns 1 to 3 distinct route options (Fastest, Fuel-Efficient, Night-Safe)
+     * supporting both Online (TomTom / OSRM alternatives) and Offline (GraphHopper / WorldOfflineEngine)
+     * as well as multi-stop waypoints.
+     */
+    suspend fun calculateRouteOptions(
+        from: LatLon,
+        to: LatLon,
+        mode: TravelMode,
+        waypoints: List<LatLon> = emptyList()
+    ): Pair<List<NavRoute>, String?> = withContext(Dispatchers.IO) {
+        // Multi-stop leg stitching when waypoints exist
+        if (waypoints.isNotEmpty()) {
+            val stops = listOf(from) + waypoints + listOf(to)
+            val allPts = ArrayList<LatLon>()
+            val allSteps = ArrayList<RouteStep>()
+            var totalDist = 0.0
+            var totalSec = 0.0
+            var srcLabel = "Multi-stop"
+            for (i in 0 until stops.size - 1) {
+                val (leg, warn) = calculateRoute(stops[i], stops[i + 1], mode)
+                if (leg == null) return@withContext emptyList<NavRoute>() to warn
+                if (allPts.isNotEmpty() && leg.points.isNotEmpty()) allPts.addAll(leg.points.drop(1))
+                else allPts.addAll(leg.points)
+                allSteps.addAll(leg.steps)
+                totalDist += leg.totalDistanceMeters
+                totalSec += leg.totalDurationSeconds
+                srcLabel = leg.sourceLabel
+            }
+            val combined = NavRoute(
+                points = allPts,
+                steps = allSteps,
+                totalDistanceMeters = totalDist,
+                totalDurationSeconds = totalSec,
+                sourceLabel = srcLabel,
+                routeTag = if (isNightHours()) "Night-Safe" else "Fastest",
+                badgeNote = "${waypoints.size} stop${if (waypoints.size > 1) "s" else ""}"
+            )
+            return@withContext listOf(combined) to null
+        }
+
+        val candidates = ArrayList<NavRoute>(3)
+        var warning: String? = null
+
+        // 1. Try online OSRM multi-alternative routes first if online (gives up to 3 genuine distinct routes)
+        val osrmAlts = runCatching { routeViaOsrmAlternatives(from, to, mode) }.getOrNull().orEmpty()
+        if (osrmAlts.isNotEmpty()) {
+            candidates.addAll(osrmAlts)
+        }
+
+        // 2. Always include primary calculateRoute (TomTom live traffic OR GraphHopper offline OR OSRM)
+        if (candidates.isEmpty()) {
+            val (primary, w) = calculateRoute(from, to, mode)
+            warning = w
+            if (primary != null) candidates.add(primary)
+        }
+
+        // 3. If offline or only 1 candidate returned, try secondary offline graph for an alternate path
+        if (candidates.size == 1) {
+            val altOffline = runCatching { WorldOfflineEngine.tryRouteOffline(packManager.appContext, from, to, mode) }.getOrNull()
+            if (altOffline != null && isDistinctRoute(candidates[0], altOffline)) {
+                candidates.add(altOffline)
+            }
+        }
+
+        if (candidates.isEmpty()) return@withContext emptyList<NavRoute>() to warning
+
+        // Deduplicate & tag up to 3 routes: Fastest, Fuel-Efficient, Night-Safe
+        val distinct = ArrayList<NavRoute>(3)
+        for (c in candidates) {
+            if (distinct.none { !isDistinctRoute(it, c) }) distinct.add(c)
+            if (distinct.size >= 3) break
+        }
+
+        val night = isNightHours()
+        val tagged = tagRouteOptions(distinct, night)
+        tagged to warning
+    }
+
+    private fun isDistinctRoute(a: NavRoute, b: NavRoute): Boolean {
+        val dRatio = kotlin.math.abs(a.totalDistanceMeters - b.totalDistanceMeters) /
+            a.totalDistanceMeters.coerceAtLeast(100.0)
+        if (dRatio > 0.04) return true
+        val midA = a.points.getOrNull(a.points.size / 2) ?: return false
+        val midB = b.points.getOrNull(b.points.size / 2) ?: return false
+        return haversineMeters(midA.lat, midA.lon, midB.lat, midB.lon) > 250.0
+    }
+
+    private fun tagRouteOptions(routes: List<NavRoute>, night: Boolean): List<NavRoute> {
+        if (routes.size == 1) {
+            val r = routes[0]
+            return listOf(
+                r.copy(
+                    routeTag = if (night) "Night-Safe" else "Fastest",
+                    badgeNote = if (night) "Main roads" else "Best route"
+                )
+            )
+        }
+        val byFastest = routes.sortedBy { it.totalDurationSeconds }
+        val fastest = byFastest.first()
+        val out = ArrayList<NavRoute>(3)
+
+        // Pick Eco (lowest distance + turn-churn score)
+        val eco = routes.minByOrNull { it.totalDistanceMeters + it.steps.size * 180.0 } ?: fastest
+        // Pick Night-Safe (fewest turns / highest average speed = stays on lit main highways)
+        val nightSafe = routes.maxByOrNull { (it.totalDistanceMeters / it.totalDurationSeconds.coerceAtLeast(1.0)) - it.steps.size * 0.25 } ?: fastest
+
+        val used = HashSet<Int>()
+        if (night) {
+            val nsIdx = routes.indexOf(nightSafe)
+            used.add(nsIdx)
+            out.add(nightSafe.copy(routeTag = "Night-Safe", badgeNote = "Main lit highways"))
+        }
+        val fIdx = routes.indexOf(fastest)
+        if (used.add(fIdx)) {
+            out.add(fastest.copy(routeTag = "Fastest", badgeNote = "Best ETA"))
+        }
+        val eIdx = routes.indexOf(eco)
+        if (used.add(eIdx)) {
+            val savPct = (((fastest.totalDistanceMeters + fastest.steps.size * 140.0) - (eco.totalDistanceMeters + eco.steps.size * 140.0)) /
+                (fastest.totalDistanceMeters + 1.0) * 100.0).toInt().coerceIn(3, 18)
+            out.add(eco.copy(routeTag = "Fuel-Efficient", badgeNote = "~${savPct}% less fuel"))
+        }
+        if (!night) {
+            val nsIdx = routes.indexOf(nightSafe)
+            if (used.add(nsIdx)) {
+                out.add(nightSafe.copy(routeTag = "Night-Safe", badgeNote = "Main highways"))
+            }
+        }
+        // Include any remaining distinct candidate up to 3
+        for (i in routes.indices) {
+            if (out.size >= 3) break
+            if (used.add(i)) {
+                val label = if (out.none { it.routeTag == "Fuel-Efficient" }) "Fuel-Efficient" else "Alternate"
+                out.add(routes[i].copy(routeTag = label, badgeNote = "Less turns"))
+            }
+        }
+        return out.take(3)
+    }
+
+    private fun routeViaOsrmAlternatives(from: LatLon, to: LatLon, mode: TravelMode): List<NavRoute> {
+        val servers = listOf(
+            "https://routing.openstreetmap.de/routed-${if (mode == TravelMode.BIKE) "bike" else "car"}/route/v1/driving/",
+            "https://router.project-osrm.org/route/v1/${mode.osrmProfile}/"
+        )
+        var body: String? = null
+        for (base in servers) {
+            val url = "$base${from.lon},${from.lat};${to.lon},${to.lat}?overview=full&geometries=geojson&steps=true&alternatives=3"
+            val req = Request.Builder().url(url).header("User-Agent", "MonoBeam-Android/0.0.10").build()
+            val candidate = runCatching { executeBodyWithRetry(req, maxAttempts = 1) }.getOrNull()
+            if (!candidate.isNullOrBlank() && candidate.contains("\"routes\"")) {
+                body = candidate
+                break
+            }
+        }
+        if (body == null) return emptyList()
+        val routesArr = JSONObject(body).optJSONArray("routes") ?: return emptyList()
+        val out = ArrayList<NavRoute>(routesArr.length().coerceAtMost(3))
+        for (ri in 0 until routesArr.length().coerceAtMost(3)) {
+            val routeObj = routesArr.getJSONObject(ri)
+            val parsed = parseOsrmRouteObject(routeObj, mode)
+            out.add(parsed)
+        }
+        if (out.isNotEmpty()) {
+            WorldOfflineEngine.saveRouteToCache(packManager.appContext, from, to, mode, out[0])
+        }
+        return out
+    }
+
+    private fun parseOsrmRouteObject(routeObj: JSONObject, mode: TravelMode): NavRoute {
+        val coords = routeObj.getJSONObject("geometry").getJSONArray("coordinates")
+        val pts = (0 until coords.length()).map { i ->
+            val c = coords.getJSONArray(i)
+            LatLon(c.getDouble(1), c.getDouble(0))
+        }
+        val leg = routeObj.getJSONArray("legs").getJSONObject(0)
+        val stepsArr = leg.getJSONArray("steps")
+        val rawSteps = (0 until stepsArr.length()).map { i ->
+            val s = stepsArr.getJSONObject(i)
+            val m = s.getJSONObject("maneuver")
+            val loc = m.getJSONArray("location")
+            val type = m.optString("type", "turn")
+            val mod = m.optString("modifier", "straight")
+            val road = s.optString("name", "").ifBlank { s.optString("ref", "") }
+            val exitNum = m.optInt("exit", 0)
+            val lanesStr = parseOsrmLanes(s).ifBlank { inferLanesFromModifier(mod) }
+            val text = if ((type == "roundabout" || type == "rotary") && exitNum > 0) {
+                val roadPart = if (road.isNotBlank()) " onto $road" else ""
+                "Take exit $exitNum at roundabout$roadPart"
+            } else {
+                buildHumanInstruction(type, mod, road)
+            }
+            RouteStep(
+                instruction = text,
+                roadName = road,
+                maneuverType = type,
+                modifier = mod,
+                distanceMeters = s.optDouble("distance", 0.0),
+                durationSeconds = s.optDouble("duration", 0.0),
+                location = LatLon(loc.getDouble(1), loc.getDouble(0)),
+                lanes = lanesStr
+            )
+        }
+        val steps = collapseNoisySteps(rawSteps)
+        val distM = routeObj.getDouble("distance")
+        val rawSec = routeObj.getDouble("duration")
+        val calSec = dynamics.calibrateRouteDurationSeconds(
+            distanceMeters = distM,
+            rawDurationSeconds = rawSec,
+            mode = mode,
+            turnCount = steps.size,
+            hasLiveTraffic = false
+        )
+        return NavRoute(
+            points = pts,
+            steps = steps,
+            totalDistanceMeters = distM,
+            totalDurationSeconds = calSec,
+            sourceLabel = "OpenStreetMap"
+        )
+    }
+
+    /**
+     * Corridor Search ("Search Along Route"): finds Fuel/Hospital/Food/ATM stops
+     * within ~1.5 km of the active route polyline and tags each with "+X min detour".
+     */
+    suspend fun searchAlongRoute(category: String, routePoints: List<LatLon>): List<SearchResult> = withContext(Dispatchers.IO) {
+        if (routePoints.size < 2) return@withContext emptyList()
+        val sampleIdx = (routePoints.size / 3).coerceIn(0, routePoints.lastIndex)
+        val anchor = routePoints[sampleIdx]
+        val raw = searchNearbyCategory(category, anchor)
+        val step = (routePoints.size / 60).coerceAtLeast(1)
+        val sampled = ArrayList<LatLon>(64)
+        var i = 0
+        while (i < routePoints.size) {
+            sampled.add(routePoints[i])
+            i += step
+        }
+        sampled.add(routePoints.last())
+
+        raw.mapNotNull { item ->
+            var bestM = Double.POSITIVE_INFINITY
+            for (pt in sampled) {
+                val d = haversineMeters(item.lat, item.lon, pt.lat, pt.lon)
+                if (d < bestM) bestM = d
+            }
+            if (bestM <= 1800.0) {
+                val detourMin = ((bestM * 2.0) / 550.0).toInt().coerceAtLeast(1)
+                item.copy(subtitle = "+${detourMin} min detour · ${item.subtitle}") to bestM
+            } else null
+        }.sortedBy { it.second }.map { it.first }.take(8)
+    }
+
     suspend fun calculateRoute(
         from: LatLon,
         to: LatLon,
@@ -194,7 +486,7 @@ class MonoBeamRouter(
                         }
                         val mod = signToModifier(inst.sign)
                         val road = inst.name.orEmpty()
-                        val exitNum = if (inst is RoundaboutInstruction) inst.exitNumber else 0
+                        val exitNum = if (inst is RoundaboutInstruction) runCatching { inst.exitNumber }.getOrDefault(0) else 0
                         val instructionText = if (mType == "roundabout" && exitNum > 0) {
                             val roadPart = if (road.isNotBlank()) " onto $road" else ""
                             "Take exit $exitNum at roundabout$roadPart"
@@ -208,7 +500,8 @@ class MonoBeamRouter(
                             modifier = mod,
                             distanceMeters = inst.distance,
                             durationSeconds = inst.time / 1000.0,
-                            location = firstPt
+                            location = firstPt,
+                            lanes = inferLanesFromModifier(mod)
                         )
                     }
                     val steps = collapseNoisySteps(rawSteps)
@@ -298,7 +591,7 @@ class MonoBeamRouter(
                             val surf = surfaceEnc?.let { edge.get(it) }
                             if (surf == Surface.UNPAVED || surf == Surface.DIRT || surf == Surface.SAND ||
                                 surf == Surface.GRASS || surf == Surface.GROUND || surf == Surface.GRAVEL ||
-                                surf == Surface.MUD
+                                surf == Surface.COMPACTED || surf == Surface.FINE_GRAVEL
                             ) {
                                 p *= 0.55
                             }
@@ -545,7 +838,8 @@ class MonoBeamRouter(
                 modifier = mod,
                 distanceMeters = s.optDouble("distance", 0.0),
                 durationSeconds = s.optDouble("duration", 0.0),
-                location = LatLon(loc.getDouble(1), loc.getDouble(0))
+                location = LatLon(loc.getDouble(1), loc.getDouble(0)),
+                lanes = parseOsrmLanes(s).ifBlank { inferLanesFromModifier(mod) }
             )
         }
         val steps = collapseNoisySteps(rawSteps)

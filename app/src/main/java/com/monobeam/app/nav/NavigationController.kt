@@ -56,6 +56,10 @@ class NavigationController(
     private var announced100m = false
     private var lastRerouteMs = 0L
     private var offRouteStreak = 0
+    private var lastZoomUpdateMs = 0L
+    private var lastZoomSpeedKmh = -1
+    private var lastGpsFixMs = 0L
+    private var tunnelCoastJob: kotlinx.coroutines.Job? = null
     private var reroutingInFlight = false
     @Volatile private var activeSessionId: String = "" 
 
@@ -130,29 +134,66 @@ class NavigationController(
             it.copy(
                 selectedPlace = null,
                 route = null,
+                routeOptions = emptyList(),
+                selectedRouteIndex = 0,
+                waypoints = emptyList(),
+                nextTurnPreview = "",
+                activeLanes = "",
                 outOfOfflineAreaWarning = null,
                 statusMessage = "Ready when you are"
             )
         }
     }
 
+    fun selectRouteOption(index: Int) {
+        val opts = _state.value.routeOptions
+        if (index !in opts.indices) return
+        val picked = opts[index]
+        _state.update {
+            it.copy(
+                selectedRouteIndex = index,
+                route = picked,
+                remainingDistanceMeters = picked.totalDistanceMeters,
+                remainingSeconds = picked.totalDurationSeconds,
+                currentStepIndex = 0
+            )
+        }
+    }
+
+    fun addWaypoint(place: SearchResult) {
+        val cur = _state.value.waypoints
+        if (cur.size >= 3) return
+        _state.update { it.copy(waypoints = cur + place) }
+        requestRoute()
+    }
+
+    fun clearWaypoints() {
+        if (_state.value.waypoints.isEmpty()) return
+        _state.update { it.copy(waypoints = emptyList()) }
+        requestRoute()
+    }
+
     fun requestRoute() {
         val dest = _state.value.selectedPlace ?: return
         val origin = _state.value.currentLocation ?: LatLon(19.8762, 75.3433)
+        val wps = _state.value.waypoints.map { LatLon(it.lat, it.lon) }
         scope.launch {
             _state.update { it.copy(calculatingRoute = true, statusMessage = "Working out the best way there") }
             val destLatLon = LatLon(dest.lat, dest.lon)
-            val (primaryRoute, primaryWarning) = router.calculateRoute(origin, destLatLon, _state.value.travelMode)
-            val route = if (primaryRoute != null) {
-                WorldOfflineEngine.saveRouteToCache(context, origin, destLatLon, _state.value.travelMode, primaryRoute)
-                primaryRoute
+            val (options, primaryWarning) = router.calculateRouteOptions(origin, destLatLon, _state.value.travelMode, wps)
+            val finalOptions = if (options.isNotEmpty()) {
+                options
             } else {
-                WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
+                val fallback = WorldOfflineEngine.tryRouteOffline(context, origin, destLatLon, _state.value.travelMode)
+                if (fallback != null) listOf(fallback) else emptyList()
             }
+            val route = finalOptions.firstOrNull()
             val warning = if (route != null) null else primaryWarning
             _state.update {
                 it.copy(
                     calculatingRoute = false,
+                    routeOptions = finalOptions,
+                    selectedRouteIndex = 0,
                     route = route,
                     outOfOfflineAreaWarning = warning,
                     remainingDistanceMeters = route?.totalDistanceMeters ?: 0.0,
@@ -294,6 +335,8 @@ class NavigationController(
                 tomTomKey = currentTomTomKey()
             )
         }
+        lastGpsFixMs = System.currentTimeMillis()
+        startTunnelCoastLoop()
         runCatching {
             val svc = Intent(context, MonoBeamNavService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(svc)
@@ -363,11 +406,16 @@ class NavigationController(
             val roomCode = (context.applicationContext as com.monobeam.app.MonoBeamApp).store.syncRoomCode.value
             SyncRoomManager.publishEnd(context, roomCode, endedSession)
         }
+        tunnelCoastJob?.cancel()
+        tunnelCoastJob = null
         context.stopService(Intent(context, MonoBeamNavService::class.java))
     }
 
     override fun onLocationChanged(location: Location) {
-        val raw = LatLon(location.latitude, location.longitude)
+        lastGpsFixMs = System.currentTimeMillis()
+        val rawFix = LatLon(location.latitude, location.longitude)
+        val activePts = if (_state.value.navigating) _state.value.route?.points.orEmpty() else emptyList()
+        val raw = if (activePts.size >= 2) snapToRoutePolyline(rawFix, activePts, 35.0) else rawFix
         if (_state.value.navigating) {
             val prevTrack = lastNavTrackLoc
             if (prevTrack != null) {
@@ -483,12 +531,43 @@ class NavigationController(
             mode = s.travelMode
         ) ?: (remDist / baseSpeedMps)
 
+        val followingStep = steps.getOrNull(idx + 2)
+        val nextTurnText = if (followingStep != null && targetStep != null && followingStep.maneuverType != "arrive" &&
+            targetStep.distanceMeters in 1.0..220.0
+        ) {
+            "Then ${followingStep.instruction}"
+        } else ""
+        val laneArrows = targetStep?.lanes.orEmpty()
+
+        // Throttled Speed-Adaptive Auto-Zoom (paused in OLED Power-Saving Mode to protect battery)
+        var nextZoom = s.recommendedZoom
+        if (!s.oledPowerSavingActive) {
+            val nowZ = System.currentTimeMillis()
+            val nearTurn = distToTurn <= 220.0
+            val speedDelta = kotlin.math.abs(s.speedKmh - lastZoomSpeedKmh)
+            if (nearTurn || (nowZ - lastZoomUpdateMs >= 4500L && speedDelta >= 12)) {
+                nextZoom = when {
+                    nearTurn -> 17.4
+                    s.speedKmh >= 75 -> 15.2
+                    s.speedKmh >= 45 -> 16.0
+                    else -> 16.6
+                }
+                lastZoomUpdateMs = nowZ
+                lastZoomSpeedKmh = s.speedKmh
+            }
+        } else {
+            nextZoom = 16.5
+        }
+
         _state.update {
             it.copy(
                 currentStepIndex = idx,
                 distanceToNextTurnMeters = distToTurn,
                 remainingDistanceMeters = remDist,
-                remainingSeconds = remSec
+                remainingSeconds = remSec,
+                nextTurnPreview = nextTurnText,
+                activeLanes = laneArrows,
+                recommendedZoom = nextZoom
             )
         }
 
@@ -504,7 +583,10 @@ class NavigationController(
             destinationName = dest.name,
             etaClock = formatEtaClock(remSec),
             remainingDistText = formatDistance(remDist),
-            tomTomKey = currentTomTomKey()
+            tomTomKey = currentTomTomKey(),
+            nextTurn = nextTurnText,
+            lanes = laneArrows,
+            routeTag = route.routeTag
         )
 
         // Speed-adaptive turn announcements (highway ~24s look-ahead, action ~7.5s warning)
@@ -578,6 +660,54 @@ class NavigationController(
                     }
                 } finally {
                     reroutingInFlight = false
+                }
+            }
+        }
+    }
+
+    
+    private fun snapToRoutePolyline(pos: LatLon, pts: List<LatLon>, maxSnapMeters: Double): LatLon {
+        var bestLat = pos.lat
+        var bestLon = pos.lon
+        var bestDist = Double.POSITIVE_INFINITY
+        val cosLat = kotlin.math.cos(Math.toRadians(pos.lat)).coerceAtLeast(0.1)
+        for (i in 0 until pts.size - 1) {
+            val ax = pts[i].lon * cosLat; val ay = pts[i].lat
+            val bx = pts[i + 1].lon * cosLat; val by = pts[i + 1].lat
+            val px = pos.lon * cosLat; val py = pos.lat
+            val dx = bx - ax; val dy = by - ay
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 > 1e-12) (((px - ax) * dx + (py - ay) * dy) / len2).coerceIn(0.0, 1.0) else 0.0
+            val projLat = ay + t * dy
+            val projLon = (ax + t * dx) / cosLat
+            val d = haversineMeters(pos, LatLon(projLat, projLon))
+            if (d < bestDist) {
+                bestDist = d
+                bestLat = projLat
+                bestLon = projLon
+            }
+        }
+        return if (bestDist <= maxSnapMeters) LatLon(bestLat, bestLon) else pos
+    }
+
+    private fun startTunnelCoastLoop() {
+        tunnelCoastJob?.cancel()
+        tunnelCoastJob = scope.launch {
+            while (_state.value.navigating) {
+                kotlinx.coroutines.delay(1000L)
+                val st = _state.value
+                val silenceMs = System.currentTimeMillis() - lastGpsFixMs
+                // Math-only dead reckoning (2.5s..8s of GPS tunnel loss while moving >= 22 km/h; zero extra sensors)
+                if (silenceMs in 2500L..8000L && st.speedKmh >= 22 && st.currentLocation != null) {
+                    val cur = st.currentLocation
+                    val spdMps = st.speedKmh / 3.6
+                    val rad = Math.toRadians(st.headingDegrees.toDouble())
+                    val dLat = (spdMps * kotlin.math.cos(rad)) / 111320.0
+                    val dLon = (spdMps * kotlin.math.sin(rad)) / (111320.0 * kotlin.math.cos(Math.toRadians(cur.lat)).coerceAtLeast(0.1))
+                    val rawEst = LatLon(cur.lat + dLat, cur.lon + dLon)
+                    val pts = st.route?.points.orEmpty()
+                    val snapped = if (pts.size >= 2) snapToRoutePolyline(rawEst, pts, 60.0) else rawEst
+                    _state.update { it.copy(currentLocation = snapped) }
                 }
             }
         }

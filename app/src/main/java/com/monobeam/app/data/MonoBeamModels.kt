@@ -38,7 +38,8 @@ data class RouteStep(
     val modifier: String,
     val distanceMeters: Double,
     val durationSeconds: Double,
-    val location: LatLon
+    val location: LatLon,
+    val lanes: String = ""
 )
 
 data class NavRoute(
@@ -47,7 +48,9 @@ data class NavRoute(
     val totalDistanceMeters: Double,
     val totalDurationSeconds: Double,
     val sourceLabel: String,
-    val trafficDelaySeconds: Int = 0
+    val trafficDelaySeconds: Int = 0,
+    val routeTag: String = "Fastest",
+    val badgeNote: String = ""
 )
 
 data class OfflinePack(
@@ -60,6 +63,7 @@ data class OfflinePack(
     val tilesSizeBytes: Long,
     val routingUrl: String?,
     val routingSizeBytes: Long,
+    val extraSizeBytes: Long = 0L,
     val updatedAt: String,
     val downloaded: Boolean = false,
     val updateAvailable: Boolean = false,
@@ -89,5 +93,11 @@ data class NavUiState(
     val remainingDistanceMeters: Double = 0.0,
     val remainingSeconds: Double = 0.0,
     val outOfOfflineAreaWarning: String? = null,
-    val oledPowerSavingActive: Boolean = false
+    val oledPowerSavingActive: Boolean = false,
+    val routeOptions: List<NavRoute> = emptyList(),
+    val selectedRouteIndex: Int = 0,
+    val waypoints: List<SearchResult> = emptyList(),
+    val nextTurnPreview: String = "",
+    val activeLanes: String = "",
+    val recommendedZoom: Double = 16.5
 )

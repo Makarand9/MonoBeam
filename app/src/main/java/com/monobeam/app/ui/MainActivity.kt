@@ -800,7 +800,7 @@ private fun MapTabScreen(
                         CameraUpdateFactory.newCameraPosition(
                             CameraPosition.Builder()
                                 .target(LatLng(loc.lat, loc.lon))
-                                .zoom(16.5)
+                                .zoom(state.recommendedZoom)
                                 .bearing(state.headingDegrees.toDouble())
                                 .tilt(if (tilted) 45.0 else 0.0)
                                 .build()
@@ -892,6 +892,8 @@ private fun MapTabScreen(
 
         val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
         var landscapeTurnCollapsed by remember { mutableStateOf(false) }
+    var alongRouteStops by remember { mutableStateOf<List<SearchResult>>(emptyList()) }
+    var loadingAlongRoute by remember { mutableStateOf(false) }
 
         val onOpenOffline: () -> Unit = { onSelectTab(1) }
 
@@ -1334,6 +1336,12 @@ private fun MapTabScreen(
                                     Icon(Icons.Default.Close, "Hide", tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(17.dp))
                                 }
                             }
+                            if (state.nextTurnPreview.isNotBlank()) {
+                                Text(state.nextTurnPreview, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (state.activeLanes.isNotBlank()) {
+                                Text(state.activeLanes, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            }
                             HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
 
                             if (searchResults.isNotEmpty()) {
@@ -1535,6 +1543,64 @@ private fun MapTabScreen(
                                 }
                             )
                         }
+                        if (state.routeOptions.isNotEmpty() && !state.calculatingRoute) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                state.routeOptions.forEachIndexed { idx, opt ->
+                                    val isSel = idx == state.selectedRouteIndex
+                                    Surface(
+                                        onClick = { app.navController.selectRouteOption(idx) },
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (isSel) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                                        contentColor = if (isSel) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface,
+                                        border = null
+                                    ) {
+                                        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                            Text(
+                                                "${opt.routeTag} · ${NavigationController.formatDuration(opt.totalDurationSeconds)}",
+                                                fontSize = 11.sp,
+                                                fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                            if (opt.badgeNote.isNotBlank()) {
+                                                Text(
+                                                    "${opt.badgeNote} · ${NavigationController.formatDistance(opt.totalDistanceMeters, useImperial)}",
+                                                    fontSize = 9.sp,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (state.waypoints.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Stops: ${state.waypoints.joinToString(" -> ") { it.name }}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    "clear",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.clickable { app.navController.clearWaypoints() }.padding(start = 8.dp)
+                                )
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                             TravelMode.entries.forEach { mode ->
                                 val sel = state.travelMode == mode
@@ -1676,15 +1742,82 @@ private fun MapTabScreen(
                         .fillMaxWidth()
                         .combinedClickable(onClick = {}, onLongClick = openOled)
                 ) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(turnIcon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial), color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
-                            Text(step?.instruction ?: "Continue straight", fontSize = 13.sp, fontWeight = FontWeight.Light, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(turnIcon, null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(28.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(NavigationController.formatDistance(state.distanceToNextTurnMeters, useImperial), color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp, fontWeight = FontWeight.SemiBold, lineHeight = 23.sp)
+                                Text(step?.instruction ?: "Continue straight", fontSize = 13.sp, fontWeight = FontWeight.Light, maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f))
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            if (state.activeLanes.isNotBlank()) {
+                                Text(state.activeLanes, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                            } else {
+                                LaneGuidanceBar(step?.modifier ?: "straight")
+                            }
                         }
-                        Spacer(Modifier.width(6.dp))
-                        LaneGuidanceBar(step?.modifier ?: "straight")
+                        if (state.nextTurnPreview.isNotBlank()) {
+                            Text(
+                                state.nextTurnPreview,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf("Fuel", "Food", "Hospital").forEach { cat ->
+                                Text(
+                                    "+ $cat",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
+                                    modifier = Modifier.clickable {
+                                        val rPts = state.route?.points.orEmpty()
+                                        if (rPts.size >= 2) {
+                                            loadingAlongRoute = true
+                                            scope.launch {
+                                                alongRouteStops = app.router.searchAlongRoute(cat, rPts)
+                                                loadingAlongRoute = false
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                            if (loadingAlongRoute) {
+                                Text("finding...", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
+                            } else if (alongRouteStops.isNotEmpty()) {
+                                Text(
+                                    "hide",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                    modifier = Modifier.clickable { alongRouteStops = emptyList() }
+                                )
+                            }
+                        }
+                        if (alongRouteStops.isNotEmpty()) {
+                            alongRouteStops.take(if (isLandscape) 2 else 3).forEach { stop ->
+                                Row(
+                                    Modifier.fillMaxWidth().clickable {
+                                        app.navController.addWaypoint(stop)
+                                        alongRouteStops = emptyList()
+                                    }.padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${stop.name} · ${stop.subtitle}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text("+ stop", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                            }
+                        }
                     }
                 }
 

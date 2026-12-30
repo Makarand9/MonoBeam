@@ -605,11 +605,16 @@ private fun PackRowCard(
 ) {
     val tilesMb = pack.tilesSizeBytes / (1024.0 * 1024.0)
     val routingMb = pack.routingSizeBytes / (1024.0 * 1024.0)
-    val selectedMb = tilesMb + if (includeRouting && !pack.routingUrl.isNullOrBlank()) routingMb else 0.0
+    val extraMb = pack.extraSizeBytes / (1024.0 * 1024.0)
+    val selectedMb = tilesMb + extraMb + if (includeRouting && !pack.routingUrl.isNullOrBlank()) routingMb else 0.0
     val sizeText = if (includeRouting && routingMb > 0.1) {
-        String.format("%.1f MB (Map %.1f + Routing %.1f) · %s", selectedMb, tilesMb, routingMb, pack.updatedAt.ifBlank { "OSM" })
+        if (extraMb > 0.1) {
+            String.format("%.1f MB (Map %.1f + Route %.1f + Topo/POI %.1f) · %s", selectedMb, tilesMb, routingMb, extraMb, pack.updatedAt.ifBlank { "OSM" })
+        } else {
+            String.format("%.1f MB (Map %.1f + Routing %.1f) · %s", selectedMb, tilesMb, routingMb, pack.updatedAt.ifBlank { "OSM" })
+        }
     } else {
-        String.format("%.1f MB (Map only) · %s", tilesMb, pack.updatedAt.ifBlank { "OSM" })
+        String.format("%.1f MB (Map + Topo/POI) · %s", tilesMb + extraMb, pack.updatedAt.ifBlank { "OSM" })
     }
 
     Surface(

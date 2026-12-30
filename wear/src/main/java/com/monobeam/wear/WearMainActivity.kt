@@ -538,7 +538,7 @@ private fun WearMonoBeamRoot(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(hubScroll)
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 26.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -858,6 +858,7 @@ private fun WearMonoBeamRoot(
                 var browseOnline by remember { mutableStateOf(false) }
                 val dlState by WatchOfflineDownloader.downloadState.collectAsState()
                 val remoteCatalogue by WatchOfflineDownloader.catalogue.collectAsState()
+                val worldPrebuiltCatalogue by WatchOfflineDownloader.worldCatalogue.collectAsState()
                 val loadingCat by WatchOfflineDownloader.loadingCatalogue.collectAsState()
 
                 val localPacks = remember(syncStatus, packRefresh, dlState.activeSlug) {
@@ -871,7 +872,7 @@ private fun WearMonoBeamRoot(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(offlineScroll)
-                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                        .padding(horizontal = 16.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -973,13 +974,13 @@ private fun WearMonoBeamRoot(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(4.dp)
-                            ) { Text("India (36)", fontSize = 10.sp, color = if (!showWorldList) Color(0xFFFFB000) else Color.White) }
+                            ) { Text(if (remoteCatalogue.isNotEmpty()) "India (${remoteCatalogue.size})" else "India", fontSize = 10.sp, color = if (!showWorldList) Color(0xFFFFB000) else Color.White) }
                             OutlinedButton(
                                 onClick = { showWorldList = true },
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(4.dp)
-                            ) { Text("World (249)", fontSize = 10.sp, color = if (showWorldList) Color(0xFFFFB000) else Color.White) }
+                            ) { Text("World (${worldPrebuiltCatalogue.size + worldList.size})", fontSize = 10.sp, color = if (showWorldList) Color(0xFFFFB000) else Color.White) }
                         }
                         if (showWorldList) {
                             var selectedCont by remember { mutableStateOf("") }
@@ -991,8 +992,10 @@ private fun WearMonoBeamRoot(
                             }
                             if (selectedCont.isEmpty()) {
                                 val byCont = remember(worldList) { worldList.groupBy { it.continent } }
+                                val prebuiltByCont = remember(worldPrebuiltCatalogue) { worldPrebuiltCatalogue.groupBy { it.continent } }
                                 listOf("Asia", "Europe", "Africa", "North America", "South America", "Oceania", "Antarctica").forEach { cont ->
-                                    val cnt = byCont[cont]?.size ?: 0
+                                    val pbCnt = prebuiltByCont[cont]?.size ?: 0
+                                    val cnt = (byCont[cont]?.size ?: 0) + pbCnt
                                     if (cnt > 0) {
                                         Surface(
                                             onClick = { selectedCont = cont },
@@ -1014,7 +1017,42 @@ private fun WearMonoBeamRoot(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentPadding = PaddingValues(4.dp)
                                 ) { Text("← Continents ($selectedCont)", fontSize = 10.sp, color = Color.White) }
-                                worldList.filter { it.continent == selectedCont }.forEach { wc ->
+                                val prebuiltInCont = worldPrebuiltCatalogue.filter { it.continent == selectedCont }
+                                val prebuiltSlugs = prebuiltInCont.map { it.slug.lowercase() }.toSet()
+                                if (prebuiltInCont.isNotEmpty()) {
+                                    Text("READY PACKS (${prebuiltInCont.size})", color = Color(0xFFFFB000), fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                    prebuiltInCont.forEach { rp ->
+                                        val localFile = File(packsDir, "${rp.slug}-tiles.pmtiles")
+                                        val isSaved = localFile.exists() && localFile.length() > 1024
+                                        val mb = (rp.tilesSizeBytes + rp.extraSizeBytes) / (1024.0 * 1024.0)
+                                        Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(rp.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(String.format("%.1f MB · Full offline", mb), color = Color(0xFF9FA6B0), fontSize = 10.sp)
+                                                }
+                                                if (isSaved) {
+                                                    IconButton(onClick = {
+                                                        localFile.delete()
+                                                        packRefresh++
+                                                        WearNavBus.syncStatus.value = "Removed ${rp.name}"
+                                                    }, modifier = Modifier.size(32.dp)) {
+                                                        Icon(Icons.Default.Delete, "Delete", tint = Color(0xFFFFB000), modifier = Modifier.size(18.dp))
+                                                    }
+                                                } else {
+                                                    IconButton(
+                                                        onClick = { WatchOfflineDownloader.startDirectDownload(context, rp) },
+                                                        enabled = dlState.activeSlug == null,
+                                                        modifier = Modifier.size(32.dp)
+                                                    ) {
+                                                        Icon(Icons.Default.Download, "Download", tint = Color.White, modifier = Modifier.size(18.dp))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                worldList.filter { it.continent == selectedCont && !prebuiltSlugs.contains(it.slug.lowercase()) }.forEach { wc ->
                                     val saved = savedSlugs.contains(wc.slug)
                                     Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
                                         Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1055,12 +1093,12 @@ private fun WearMonoBeamRoot(
                             remoteCatalogue.forEach { rp ->
                                 val localFile = File(packsDir, "${rp.slug}-tiles.pmtiles")
                                 val isSaved = localFile.exists() && localFile.length() > 1024
-                                val mb = rp.tilesSizeBytes / (1024.0 * 1024.0)
+                                val mb = (rp.tilesSizeBytes + rp.extraSizeBytes) / (1024.0 * 1024.0)
                                 Surface(shape = RoundedCornerShape(16.dp), color = Color(0xFF1A1D22), modifier = Modifier.fillMaxWidth()) {
                                     Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f)) {
                                             Text(rp.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(String.format("%.1f MB · Map only", mb), color = Color(0xFF9FA6B0), fontSize = 10.sp)
+                                            Text(String.format("%.1f MB · Full offline", mb), color = Color(0xFF9FA6B0), fontSize = 10.sp)
                                         }
                                         if (isSaved) {
                                             IconButton(onClick = {
@@ -1095,7 +1133,7 @@ private fun WearMonoBeamRoot(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(settingsScroll)
-                        .padding(horizontal = 18.dp, vertical = 20.dp),
+                        .padding(horizontal = 18.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -1717,6 +1755,15 @@ private fun WatchMapScreen(
                         Text(nav.distance, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     }
                     Text(nav.instruction, color = Color(0xFFE0E4EA), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (nav.lanes.isNotBlank()) {
+                        Text(nav.lanes, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (nav.nextTurn.isNotBlank()) {
+                        Text(nav.nextTurn, color = Color(0xFFB8C0CC), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (nav.routeTag.isNotBlank()) {
+                        Text(nav.routeTag, color = Color(0xFFFFB000), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    }
                     // Map icon pill button
                     Surface(
                         onClick = { navViewMode = 0 },
