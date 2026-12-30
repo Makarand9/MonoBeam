@@ -160,11 +160,41 @@ namespace MonoBeamW10M
             this.InitializeComponent();
             this.SizeChanged += MainPage_SizeChanged;
             Windows.UI.Core.SystemNavigationManager.GetForCurrentView().BackRequested += MainPage_BackRequested;
+            try { Windows.System.MemoryManager.AppMemoryUsageIncreased += MemoryManager_AppMemoryUsageIncreased; } catch { }
             _audio = new MonoBeamAudioService(VoicePlayer, ChimePlayer);
             LoadSettings();
             ApplyThemeAndLoadMap();
             InitLocation();
             PushLiveTileUpdate();
+        }
+
+        private async void MemoryManager_AppMemoryUsageIncreased(object sender, object e)
+        {
+            try
+            {
+                var lvl = Windows.System.MemoryManager.AppMemoryUsageLevel;
+                if (lvl == Windows.System.AppMemoryUsageLevel.High || lvl == Windows.System.AppMemoryUsageLevel.OverLimit)
+                {
+                    await Dispatcher.RunAsync(Windows.UI.Core.CoreDispatcherPriority.High, () =>
+                    {
+                        try
+                        {
+                            foreach (var img in _activeTopoImages.Values) img.Source = null;
+                            TopoLayerCanvas.Children.Clear();
+                            _activeTopoImages.Clear();
+                            foreach (var child in TrafficLayerCanvas.Children)
+                            {
+                                var im = child as Image;
+                                if (im != null) im.Source = null;
+                            }
+                            TrafficLayerCanvas.Children.Clear();
+                            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, false);
+                        }
+                        catch { }
+                    });
+                }
+            }
+            catch { }
         }
 
         private void LoadSettings()
@@ -355,7 +385,7 @@ namespace MonoBeamW10M
                                     Width = 256,
                                     Height = 256,
                                     Stretch = Stretch.Fill,
-                                    Source = new BitmapImage(new Uri(localUri)) { DecodePixelWidth = 512, DecodePixelHeight = 512 }
+                                    Source = new BitmapImage(new Uri(localUri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 }
                                 };
                                 Canvas.SetLeft(img, left);
                                 Canvas.SetTop(img, top);
@@ -380,6 +410,7 @@ namespace MonoBeamW10M
                 var stale = _activeTileImages.Keys.Where(k => !neededKeys.Contains(k)).ToList();
                 foreach (var k in stale)
                 {
+                    _activeTileImages[k].Source = null;
                     TileLayerCanvas.Children.Remove(_activeTileImages[k]);
                     _activeTileImages.Remove(k);
                 }
@@ -429,7 +460,7 @@ namespace MonoBeamW10M
                                 string localHill = _tiles.GetCachedHillshadeTileUri(tz, wtx, ty);
                                 if (localHill != null)
                                 {
-                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) { DecodePixelWidth = 512, DecodePixelHeight = 512 } };
+                                    tpImg = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(localHill)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
                                     Canvas.SetLeft(tpImg, left);
                                     Canvas.SetTop(tpImg, top);
                                     TopoLayerCanvas.Children.Add(tpImg);
@@ -451,6 +482,7 @@ namespace MonoBeamW10M
                     var staleTp = _activeTopoImages.Keys.Where(k => !neededTopo.Contains(k)).ToList();
                     foreach (var k in staleTp)
                     {
+                        _activeTopoImages[k].Source = null;
                         TopoLayerCanvas.Children.Remove(_activeTopoImages[k]);
                         _activeTopoImages.Remove(k);
                     }
@@ -707,7 +739,7 @@ namespace MonoBeamW10M
                         double h = NativeMapHost.ActualHeight > 0 ? NativeMapHost.ActualHeight : 600.0;
                         double ox = OfflineTileEngine.LonToTileXDouble(_viewLon, _zoom) * 256.0 - w / 2.0;
                         double oy = OfflineTileEngine.LatToTileYDouble(_viewLat, _zoom) * 256.0 - h / 2.0;
-                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 512, DecodePixelHeight = 512 } };
+                        var img = new Image { Width = tilePx, Height = tilePx, Stretch = Stretch.Fill, Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256 } };
                         Canvas.SetLeft(img, Math.Round(gridX * (double)tilePx - ox));
                         Canvas.SetTop(img, Math.Round(ty * (double)tilePx - oy));
                         TopoLayerCanvas.Children.Add(img);
@@ -749,7 +781,7 @@ namespace MonoBeamW10M
                                 Height = 256,
                                 Stretch = Stretch.Fill,
                                 UseLayoutRounding = true,
-                                Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 512, DecodePixelHeight = 512, CreateOptions = BitmapCreateOptions.IgnoreImageCache }
+                                Source = new BitmapImage(new Uri(uri)) { DecodePixelWidth = 256, DecodePixelHeight = 256, CreateOptions = BitmapCreateOptions.IgnoreImageCache }
                             };
                             Canvas.SetLeft(img, liveLeft);
                             Canvas.SetTop(img, liveTop);

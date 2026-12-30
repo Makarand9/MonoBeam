@@ -402,6 +402,7 @@ namespace MonoBeamW10M.Services
                             int nid;
                             if (!nodeKeyToId.TryGetValue(key, out nid))
                             {
+                                if (nodeLat.Count >= 55000) break;
                                 nid = nodeLat.Count;
                                 nodeKeyToId[key] = nid;
                                 nodeLat.Add(lat);
