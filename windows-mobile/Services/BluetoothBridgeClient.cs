@@ -355,7 +355,7 @@ namespace MonoBeamW10M.Services
                         if (chunk == 0) throw new IOException("RFCOMM truncated payload");
                         byte[] part = new byte[chunk];
                         _reader.ReadBytes(part);
-                        Buffer.BlockCopy(part, 0, payload, offset, (int)chunk);
+                        System.Buffer.BlockCopy(part, 0, payload, offset, (int)chunk);
                         offset += (int)chunk;
                     }
                 }

@@ -541,7 +541,7 @@ namespace MonoBeamW10M.Services
                 if (!i0.ContainsKey("lanes") || i0["lanes"].ValueType != JsonValueType.Array) return "";
                 JsonArray lanes = i0.GetNamedArray("lanes");
                 var parts = new List<string>();
-                uint maxL = lanes.Count > 6 ? 6u : lanes.Count;
+                uint maxL = lanes.Count > 6 ? 6u : (uint)lanes.Count;
                 for (uint i = 0; i < maxL; i++)
                 {
                     JsonObject l = lanes.GetObjectAt(i);
@@ -663,7 +663,7 @@ namespace MonoBeamW10M.Services
                     JsonObject root = JsonObject.Parse(raw);
                     if (!root.ContainsKey("routes") || root["routes"].ValueType != JsonValueType.Array) continue;
                     JsonArray routes = root.GetNamedArray("routes");
-                    uint maxR = routes.Count > 3 ? 3u : routes.Count;
+                    uint maxR = routes.Count > 3 ? 3u : (uint)routes.Count;
                     for (uint ri = 0; ri < maxR; ri++)
                     {
                         JsonObject rObj = routes.GetObjectAt(ri);
@@ -815,7 +815,7 @@ namespace MonoBeamW10M.Services
                     {
                         JsonObject cand = ttRoutes.GetObjectAt(ri);
                         double cDur = cand.GetNamedObject("summary").GetNamedNumber("travelTimeInSeconds");
-                        uint cTurns = (cand.ContainsKey("guidance") && cand.GetNamedObject("guidance").ContainsKey("instructions"))
+                        int cTurns = (cand.ContainsKey("guidance") && cand.GetNamedObject("guidance").ContainsKey("instructions"))
                             ? cand.GetNamedObject("guidance").GetNamedArray("instructions").Count : 0;
                         double cScore = cDur + cTurns * 6.0;
                         if (cScore < bestTtScore) { bestTtScore = cScore; r0 = cand; }
