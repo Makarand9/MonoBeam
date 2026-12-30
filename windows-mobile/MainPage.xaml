@@ -123,14 +123,14 @@
             </Border>
 
             <!-- Search Results Dropdown -->
-            <ListView x:Name="SearchResultsList" VerticalAlignment="Top" Margin="12,62,12,0" MaxHeight="220"
+            <ListView x:Name="SearchResultsList" Canvas.ZIndex="75" VerticalAlignment="Top" Margin="12,62,12,0" MaxHeight="220"
                       Background="#F50A0C0F" BorderThickness="0" Visibility="Collapsed"
                       SelectionChanged="SearchResultsList_SelectionChanged" />
 
 
 
             <!-- Borderless #000000 Metro Nearby Quick-Search Pop-Up (8 Wear OS Categories, 15 km max) -->
-            <Border x:Name="NearbyQuickSearchOverlay" Visibility="Collapsed" Background="#E6000000" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="18">
+            <Border x:Name="NearbyQuickSearchOverlay" Canvas.ZIndex="85" Visibility="Collapsed" Background="#E6000000" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" Padding="18">
                 <Border VerticalAlignment="Center" Background="#000000" BorderThickness="0" Padding="16">
                     <StackPanel>
                         <Grid Margin="0,0,0,10">
@@ -191,8 +191,8 @@
             </Border>
 
             <!-- Top Turn Banner (Active Normal Navigation) -->
-            <Border x:Name="NavTopBanner" VerticalAlignment="Top" Margin="12,10,12,0" Visibility="Collapsed"
-                    Background="#F00A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="18" Padding="14,12">
+            <Border x:Name="NavTopBanner" Canvas.ZIndex="60" VerticalAlignment="Top" Margin="12,8,12,0" Visibility="Collapsed"
+                    Background="#F00A0C0F" BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="16" Padding="12,9">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -201,7 +201,7 @@
                     <TextBlock x:Name="NavTurnArrowText" Text="&#x21B0;" Foreground="White" FontSize="34" FontWeight="Light"
                                VerticalAlignment="Center" Margin="2,0,14,0" />
                     <StackPanel Grid.Column="1">
-                        <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="26" FontWeight="Light" />
+                        <TextBlock x:Name="NavDistanceText" Text="150 m" Foreground="White" FontSize="22" FontWeight="SemiBold" />
                         <TextBlock x:Name="NavInstructionText" Text="Continue on route" Foreground="#C8CDD4" FontSize="15" TextWrapping="Wrap" Margin="0,1,0,4" />
                         <TextBlock x:Name="NavThenText" Text="" Foreground="#9AA2AC" FontSize="12" Visibility="Collapsed" Margin="0,0,0,4" />
                         <TextBlock x:Name="NavLanesText" Text="" Foreground="White" FontSize="14" FontWeight="SemiBold" Visibility="Collapsed" Margin="0,0,0,4" />
@@ -211,7 +211,7 @@
                             <Button Content="+ Hospital" Tag="hospital" Click="AlongRouteCat_Click" Background="Transparent" BorderThickness="0" Foreground="#CCFFFFFF" FontSize="11" Padding="0,2,10,2" />
                         </StackPanel>
                         <StackPanel x:Name="AlongRouteStopsPanel" Visibility="Collapsed" Margin="0,0,0,6" />
-                        <Border HorizontalAlignment="Left" Background="#14171B" BorderThickness="0" CornerRadius="4" Padding="10,4">
+                        <Border x:Name="LegacyLaneIconsBox" HorizontalAlignment="Left" Background="#14171B" BorderThickness="0" CornerRadius="4" Padding="8,3">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock x:Name="LaneLeftIcon" Text="&#x21B0;" Foreground="White" FontSize="16" FontWeight="Light" Margin="0,0,14,0" />
                                 <TextBlock x:Name="LaneStraightIcon" Text="&#x2191;" Foreground="#5A6068" FontSize="16" FontWeight="Light" Margin="0,0,14,0" />
@@ -556,8 +556,10 @@
                         <TextBlock x:Name="ActiveNavEtaText" Text="12 min" Foreground="White" FontSize="22" FontWeight="Light" HorizontalAlignment="Center" />
                         <TextBlock x:Name="ActiveNavSubText" Text="5.4 km · 12:15 · 0 km/h" Foreground="#9FA6B0" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                    <Button x:Name="ActiveNavVoiceBtn" Grid.Column="2" Content="&#x1F50A;" Click="QuickMute_Click" Width="44" Height="44"
-                            Background="Transparent" Foreground="White" BorderThickness="0" FontSize="18" />
+                    <Button x:Name="ActiveNavVoiceBtn" Grid.Column="2" Click="QuickMute_Click" Width="44" Height="44"
+                            Background="Transparent" Foreground="White" BorderThickness="0" Padding="0">
+                        <FontIcon x:Name="ActiveNavVoiceIcon" FontFamily="Segoe MDL2 Assets" Glyph="&#xE767;" FontSize="18" Foreground="White" />
+                    </Button>
                 </Grid>
             </Border>
         </Grid>
@@ -813,7 +815,7 @@
                     </Grid.ColumnDefinitions>
                     <Button Grid.Column="0" Click="SelectUnitKm_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Padding="0">
                         <Border x:Name="UnitKmPill" Background="White" CornerRadius="4" Padding="10,11">
-                            <TextBlock x:Name="UnitKmPillText" Text="kilometers (km/h)" Foreground="#000000" FontSize="13" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="UnitKmPillText" Text="kilometers (km/h)" Foreground="#000000" FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Center" />
                         </Border>
                     </Button>
                     <Button Grid.Column="1" Click="SelectUnitMi_Click" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Margin="4,0,0,0" Background="Transparent" BorderThickness="0" Padding="0">
@@ -842,11 +844,16 @@
 
                 <!-- TRAVEL MODE -->
                 <TextBlock Text="TRAVEL MODE" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,8" />
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,22">
-                    <RadioButton x:Name="ModeDriveRadio" Content="Drive" GroupName="TravelMode" IsChecked="True" Foreground="White" Checked="TravelModeRadio_Checked" Margin="0,0,14,0" />
-                    <RadioButton x:Name="ModeBikeRadio" Content="Bike" GroupName="TravelMode" Foreground="White" Checked="TravelModeRadio_Checked" Margin="0,0,14,0" />
-                    <RadioButton x:Name="ModeWalkRadio" Content="Walk" GroupName="TravelMode" Foreground="White" Checked="TravelModeRadio_Checked" />
-                </StackPanel>
+                <Grid Margin="0,0,0,22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <RadioButton Grid.Column="0" x:Name="ModeDriveRadio" Content="Car" GroupName="TravelMode" IsChecked="True" Foreground="White" MinWidth="0" Padding="6,0,0,0" Checked="TravelModeRadio_Checked" />
+                    <RadioButton Grid.Column="1" x:Name="ModeBikeRadio" Content="Bike" GroupName="TravelMode" Foreground="White" MinWidth="0" Padding="6,0,0,0" Checked="TravelModeRadio_Checked" />
+                    <RadioButton Grid.Column="2" x:Name="ModeWalkRadio" Content="Walk" GroupName="TravelMode" Foreground="White" MinWidth="0" Padding="6,0,0,0" Checked="TravelModeRadio_Checked" />
+                </Grid>
 
                 <!-- VOICE AND CHIMES (1:1 Android 1000106788.png Metro Squares) -->
                 <TextBlock Text="VOICE AND CHIMES" Foreground="#7A808A" FontSize="11" FontWeight="Light" CharacterSpacing="140" Margin="0,0,0,12" />
@@ -1074,7 +1081,7 @@
             <Grid x:Name="OledDimScrim" Background="#000000" Opacity="0" IsHitTestVisible="False" />
 
             <!-- Minimalist HUD Top Turn Pill + Secondary "Then" Pill (stacked so wrapped streets never overlap) -->
-            <StackPanel VerticalAlignment="Top" Margin="14,12,14,0" IsHitTestVisible="False">
+            <StackPanel VerticalAlignment="Top" HorizontalAlignment="Left" MaxWidth="340" Margin="14,12,14,0" IsHitTestVisible="False">
                 <Border Background="#E60A0A0A"
                         BorderBrush="#26FFFFFF" BorderThickness="0" CornerRadius="22" Padding="14,12">
                     <Grid>
@@ -1158,7 +1165,7 @@
                     <!-- LEFT ZONE: Thick Speed-Limit Ring + Giant Tabular Speed -->
                     <StackPanel x:Name="HudLeftZone" Grid.Row="0" Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="0,0,14,0">
                         <Border x:Name="HudSpeedLimitRing" Width="50" Height="50" CornerRadius="25"
-                                Background="#000000" BorderBrush="#E53935" BorderThickness="0"
+                                Background="#000000" BorderBrush="#E53935" BorderThickness="2.5"
                                 HorizontalAlignment="Center" Margin="0,0,0,6">
                             <TextBlock x:Name="HudSpeedLimitText" Text="80" Foreground="White" FontSize="18" FontWeight="SemiBold"
                                        HorizontalAlignment="Center" VerticalAlignment="Center" />

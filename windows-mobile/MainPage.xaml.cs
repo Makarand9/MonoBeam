@@ -61,6 +61,7 @@ namespace MonoBeamW10M
         private bool _btBridgeAutoLoaded = false;
         private List<BridgeDeviceItem> _discoveredBtBridges = new List<BridgeDeviceItem>();
         private DispatcherTimer _searchDebounceTimer;
+        private int _searchSeq = 0;
         private List<WorldLanguageItem> _filteredLanguages = new List<WorldLanguageItem>();
         private bool _timelineTabPlacesTappable = true;
         private double _lastSpeedMps = 0.0;
@@ -2012,6 +2013,7 @@ namespace MonoBeamW10M
             string vGlyph = _voiceModeIdx == 0 ? "\uE767" : (_voiceModeIdx == 1 ? "\uEA8F" : "\uE74F");
             if (QuickMuteIcon != null) QuickMuteIcon.Text = vGlyph;
             if (LandscapeVoiceIcon != null) LandscapeVoiceIcon.Text = vGlyph;
+            if (ActiveNavVoiceIcon != null) ActiveNavVoiceIcon.Glyph = vGlyph;
         }
 
         private void QuickMute_Click(object sender, RoutedEventArgs e)
@@ -2082,10 +2084,30 @@ namespace MonoBeamW10M
             SyncMapStateToJs();
         }
 
+        private void DismissSearchDropdown()
+        {
+            _searchSeq++;
+            try { _searchDebounceTimer?.Stop(); } catch { }
+            if (SearchResultsList != null)
+            {
+                DismissSearchDropdown();
+                SearchResultsList.SelectedItem = null;
+            }
+        }
+
         private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (_navigating || SearchBarPanel == null || SearchBarPanel.Visibility != Visibility.Visible)
+            {
+                DismissSearchDropdown();
+                return;
+            }
             string q = (SearchBox != null ? SearchBox.Text : "").Trim();
-            if (q.Length < 3) return;
+            if (q.Length < 3)
+            {
+                DismissSearchDropdown();
+                return;
+            }
             if (_searchDebounceTimer == null)
             {
                 _searchDebounceTimer = new DispatcherTimer();
@@ -2093,7 +2115,8 @@ namespace MonoBeamW10M
                 _searchDebounceTimer.Tick += async (s, ev) =>
                 {
                     _searchDebounceTimer.Stop();
-                    if (SearchBox != null && SearchBox.Text.Trim().Length >= 3)
+                    if (!_navigating && SearchBarPanel != null && SearchBarPanel.Visibility == Visibility.Visible &&
+                        SearchBox != null && SearchBox.Text.Trim().Length >= 3)
                         await RunSearchAsync();
                 };
             }
@@ -2106,7 +2129,18 @@ namespace MonoBeamW10M
 
         private async System.Threading.Tasks.Task RunSearchAsync()
         {
+            if (_navigating || SearchBarPanel == null || SearchBarPanel.Visibility != Visibility.Visible)
+            {
+                DismissSearchDropdown();
+                return;
+            }
+            int seq = ++_searchSeq;
             var items = await _net.SearchAsync(SearchBox.Text, _curLat, _curLon, GetTomTomKey());
+            if (seq != _searchSeq || _navigating || SearchBarPanel == null || SearchBarPanel.Visibility != Visibility.Visible)
+            {
+                SearchResultsList.Visibility = Visibility.Collapsed;
+                return;
+            }
             SearchResultsList.ItemsSource = items;
             SearchResultsList.Visibility = items.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -2437,8 +2471,11 @@ namespace MonoBeamW10M
             if (_navigating && _selectedPlace != null && _navStartedAtMs > 0)
             {
                 long endMs = TimelineService.NowUnixMs();
-                int durMin = Math.Max(1, (int)((endMs - _navStartedAtMs) / 60000L));
-                _timeline.RecordTrip(_selectedPlace.Name, _selectedPlace.Subtitle, _selectedPlace.Lat, _selectedPlace.Lon, _navStartDistKm, durMin, _travelMode, _navStartedAtMs, endMs, durMin / 2);
+                if (endMs - _navStartedAtMs >= 120000L)
+                {
+                    int durMin = Math.Max(1, (int)((endMs - _navStartedAtMs) / 60000L));
+                    _timeline.RecordTrip(_selectedPlace.Name, _selectedPlace.Subtitle, _selectedPlace.Lat, _selectedPlace.Lon, _navStartDistKm, durMin, _travelMode, _navStartedAtMs, endMs, durMin / 2);
+                }
                 _navStartedAtMs = 0;
             }
             _navigating = false;
@@ -2473,6 +2510,7 @@ namespace MonoBeamW10M
         {
             if (!_navigating && _currentRoute != null)
             {
+                DismissSearchDropdown();
                 _navigating = true;
                 _navStartedAtMs = TimelineService.NowUnixMs();
                 _navStartDistKm = _currentRoute.TotalDistanceMeters / 1000.0;
@@ -3148,13 +3186,19 @@ namespace MonoBeamW10M
                 string tag = string.IsNullOrEmpty(opt.RouteTag) ? "Route" : opt.RouteTag;
                 string label = tag + " · " + FormatDurationClean(opt.TotalDurationSeconds);
                 if (!string.IsNullOrEmpty(opt.BadgeNote)) label += "\n" + opt.BadgeNote;
+                var pillText = new TextBlock
+                {
+                    Text = label,
+                    Foreground = new SolidColorBrush(sel ? Windows.UI.Colors.Black : Windows.UI.Colors.White),
+                    FontSize = 11,
+                    FontWeight = sel ? Windows.UI.Text.FontWeights.SemiBold : Windows.UI.Text.FontWeights.Normal
+                };
                 var btn = new Button
                 {
-                    Content = label,
+                    Content = pillText,
                     Background = new SolidColorBrush(sel ? Windows.UI.Colors.White : Windows.UI.Color.FromArgb(220, 32, 36, 42)),
                     Foreground = new SolidColorBrush(sel ? Windows.UI.Colors.Black : Windows.UI.Colors.White),
                     BorderThickness = new Thickness(0),
-                    FontSize = 11,
                     Padding = new Thickness(10, 5, 10, 5),
                     Margin = new Thickness(0, 0, 6, 0)
                 };
@@ -3431,8 +3475,13 @@ namespace MonoBeamW10M
                 {
                     NavLanesText.Text = curLanes;
                     NavLanesText.Visibility = Visibility.Visible;
+                    if (LegacyLaneIconsBox != null) LegacyLaneIconsBox.Visibility = Visibility.Collapsed;
                 }
-                else NavLanesText.Visibility = Visibility.Collapsed;
+                else
+                {
+                    NavLanesText.Visibility = Visibility.Collapsed;
+                    if (LegacyLaneIconsBox != null) LegacyLaneIconsBox.Visibility = Visibility.Visible;
+                }
             }
             // Throttled Speed-Adaptive Auto-Zoom (paused automatically in OLED Power-Saving Mode)
             if (!_oledActive)
@@ -3496,11 +3545,34 @@ namespace MonoBeamW10M
             return 2.0 * R * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1.0 - a));
         }
 
+        private void UpdateBottomTabHighlight(int activeIndex)
+        {
+            var activeBg = new SolidColorBrush(Color.FromArgb(255, 26, 29, 36));
+            var clearBg = new SolidColorBrush(Colors.Transparent);
+            var whiteFg = new SolidColorBrush(Colors.White);
+            var dimFg = new SolidColorBrush(Color.FromArgb(255, 122, 128, 138));
+            Border[] pills = new Border[] { TabMapPill, TabOfflinePill, TabSavedPill, TabSettingsPill };
+            TextBlock[] icons = new TextBlock[] { TabMapIcon, TabOfflineIcon, TabSavedIcon, TabSettingsIcon };
+            TextBlock[] labels = new TextBlock[] { TabMapLabel, TabOfflineLabel, TabSavedLabel, TabSettingsLabel };
+            for (int i = 0; i < 4; i++)
+            {
+                bool on = (i == activeIndex);
+                if (pills[i] != null) pills[i].Background = on ? activeBg : clearBg;
+                if (icons[i] != null) icons[i].Foreground = on ? whiteFg : dimFg;
+                if (labels[i] != null)
+                {
+                    labels[i].Foreground = on ? whiteFg : dimFg;
+                    labels[i].FontWeight = on ? Windows.UI.Text.FontWeights.SemiBold : Windows.UI.Text.FontWeights.Light;
+                }
+            }
+        }
+
         private void TabMap_Click(object sender, RoutedEventArgs e)
         {
             if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
             if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Visible; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
+            UpdateBottomTabHighlight(0);
         
             ApplyOrientationChrome();
         }
@@ -3511,6 +3583,7 @@ namespace MonoBeamW10M
             if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
             if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Visible; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Collapsed;
+            UpdateBottomTabHighlight(1);
             ShowOfflineLevel(0);
         
             ApplyOrientationChrome();
@@ -3522,6 +3595,7 @@ namespace MonoBeamW10M
             if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             UpdateHomeWorkButtons();
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Visible; SettingsTab.Visibility = Visibility.Collapsed;
+            UpdateBottomTabHighlight(2);
             SavedListView.ItemsSource = null;
             SavedListView.ItemsSource = _savedPlaces;
             SavedStatusText.Text = _savedPlaces.Count == 0 ? "Tap Save on any place to keep it here." : (_savedPlaces.Count + " saved place(s)");
@@ -3569,6 +3643,7 @@ namespace MonoBeamW10M
             if (TimelineOverlay != null) TimelineOverlay.Visibility = Visibility.Collapsed;
             if (DirectionsPlannerOverlay != null) DirectionsPlannerOverlay.Visibility = Visibility.Collapsed;
             MapTab.Visibility = Visibility.Collapsed; OfflineTab.Visibility = Visibility.Collapsed; SavedTab.Visibility = Visibility.Collapsed; SettingsTab.Visibility = Visibility.Visible;
+            UpdateBottomTabHighlight(3);
         
             ApplyOrientationChrome();
         }
@@ -3911,19 +3986,15 @@ namespace MonoBeamW10M
 
         private void ApplyOrientationChrome()
         {
-            // Always hide legacy opaque edge-handles so nothing is hidden or trapped in landscape
-            if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
-            if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
-            if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
-            if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
-            if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
-            _rightFanExpanded = false;
-
             bool onMap = MapTab.Visibility == Visibility.Visible && !_oledActive && !_hudActive;
             if (!onMap)
             {
+                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
-                // Keep BottomNavBar visible on Offline / Saved / Settings tabs in BOTH orientations!
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
                 if (!_oledActive && !_hudActive && BottomNavBar != null)
                 {
                     BottomNavBar.Visibility = Visibility.Visible;
@@ -3934,20 +4005,24 @@ namespace MonoBeamW10M
 
             if (_isLandscapeMode)
             {
-                // Sleek, frameless, non-hiding horizontal layout (Lumia 930 & 1020)
-                if (RightRailPanel != null)
+                // Exact 1:1 Android landscape map chrome: only symmetrical 3-dot + icon edge handles!
+                BottomNavBar.Visibility = Visibility.Collapsed;
+                SearchBarPanel.Visibility = Visibility.Collapsed;
+                RightRailPanel.Visibility = Visibility.Collapsed;
+                if (SearchResultsList != null)
                 {
-                    RightRailPanel.Visibility = Visibility.Visible;
-                    RightRailPanel.Margin = new Thickness(0, 0, 6, 42);
+                    SearchResultsList.HorizontalAlignment = HorizontalAlignment.Left;
+                    SearchResultsList.Width = 300;
+                    SearchResultsList.Margin = new Thickness(14, 12, 0, 0);
                 }
                 if (_navigating)
                 {
                     NavTopBanner.Visibility = Visibility.Collapsed;
                     ActiveNavBottomBar.Visibility = Visibility.Collapsed;
                     HomeSpeedBadge.Visibility = Visibility.Collapsed;
-                    BottomNavBar.Visibility = Visibility.Collapsed;
-                    SearchBarPanel.Visibility = Visibility.Collapsed;
                     if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Visible;
+                    if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                    if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 }
                 else
                 {
@@ -3955,30 +4030,51 @@ namespace MonoBeamW10M
                     ActiveNavBottomBar.Visibility = Visibility.Collapsed;
                     HomeSpeedBadge.Visibility = Visibility.Collapsed;
                     if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
-
-                    // Keep compact top-left search pill + slim bottom tab strip so map fills >85% of screen
-                    SearchBarPanel.Visibility = Visibility.Visible;
-                    SearchBarPanel.HorizontalAlignment = HorizontalAlignment.Left;
-                    SearchBarPanel.Width = 300;
-                    SearchBarPanel.Margin = new Thickness(8, 6, 0, 0);
-                    if (QuickSearchStrip != null) QuickSearchStrip.Visibility = Visibility.Collapsed;
-
-                    BottomNavBar.Visibility = Visibility.Visible;
-                    BottomNavBar.Height = 36;
+                    if (LandscapeLeftHandle != null)
+                        LandscapeLeftHandle.Visibility = (LandscapeLeftDrawer != null && LandscapeLeftDrawer.Visibility == Visibility.Visible) ? Visibility.Collapsed : Visibility.Visible;
                 }
-                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 8, 44);
-                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(8, 0, 0, 44);
-                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(8, 0, 0, 80);
+                if (LandscapeRightHandle != null)
+                    LandscapeRightHandle.Visibility = _rightFanExpanded ? Visibility.Collapsed : Visibility.Visible;
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = _rightFanExpanded ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeVoiceBtn != null) LandscapeVoiceBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeHudBtn != null) LandscapeHudBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeHudModeBtn != null) LandscapeHudModeBtn.Visibility = _navigating ? Visibility.Visible : Visibility.Collapsed;
+                if (LandscapeThemeIcon != null && ThemeToggleIcon != null) LandscapeThemeIcon.Text = ThemeToggleIcon.Text;
+                if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 12, 12);
+                if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(12, 0, 0, 12);
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(12, 0, 0, 52);
             }
             else
             {
+                if (LandscapeLeftHandle != null) LandscapeLeftHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeRightHandle != null) LandscapeRightHandle.Visibility = Visibility.Collapsed;
+                if (LandscapeLeftDrawer != null) LandscapeLeftDrawer.Visibility = Visibility.Collapsed;
                 if (LandscapeNavCard != null) LandscapeNavCard.Visibility = Visibility.Collapsed;
+                if (LandscapeRightCloseBtn != null) LandscapeRightCloseBtn.Visibility = Visibility.Collapsed;
+                if (LandscapeRightFanPanel != null) LandscapeRightFanPanel.Visibility = Visibility.Collapsed;
+                _rightFanExpanded = false;
+                if (SearchResultsList != null)
+                {
+                    SearchResultsList.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    SearchResultsList.Width = double.NaN;
+                    SearchResultsList.Margin = new Thickness(12, 62, 12, 0);
+                }
                 if (RightRailPanel != null)
                 {
                     RightRailPanel.Visibility = Visibility.Visible;
-                    RightRailPanel.Margin = new Thickness(0, 0, 8, 0);
+                    if (_navigating)
+                    {
+                        RightRailPanel.VerticalAlignment = VerticalAlignment.Bottom;
+                        RightRailPanel.Margin = new Thickness(0, 0, 8, 92);
+                    }
+                    else
+                    {
+                        RightRailPanel.VerticalAlignment = VerticalAlignment.Center;
+                        RightRailPanel.Margin = new Thickness(0, 0, 8, 0);
+                    }
                 }
-                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(10, 0, 0, 136);
+                if (NorthCompassBtn != null) NorthCompassBtn.Margin = new Thickness(10, 0, 0, _navigating ? 156 : 136);
                 if (DirectionsFabBtn != null) DirectionsFabBtn.Margin = new Thickness(0, 0, 10, 62);
                 if (AltitudeBadge != null) AltitudeBadge.Margin = new Thickness(10, 0, 0, 78);
                 if (_navigating)
